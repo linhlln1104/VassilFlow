@@ -94,6 +94,66 @@ test("user can create a scheduled task from the page", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("duplicate fills the create form without creating a task", async ({
+  page,
+}) => {
+  let createRequests = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/api/scheduled-tasks")
+    ) {
+      createRequests += 1;
+    }
+  });
+  mockLangGraphAPI(page, {
+    threads: [],
+    scheduledTasks: [
+      {
+        id: "task-copy-source",
+        thread_id: "thread-copy-source",
+        context_mode: "reuse_thread",
+        title: "Daily summary",
+        prompt: "Summarize this conversation",
+        schedule_type: "cron",
+        schedule_spec: { cron: "0 18 * * *" },
+        timezone: "UTC",
+        status: "enabled",
+        next_run_at: "2026-08-28T18:00:00Z",
+        last_run_at: null,
+        last_run_id: null,
+        last_thread_id: null,
+        last_error: null,
+        run_count: 0,
+        created_at: "2026-08-01T00:00:00Z",
+        updated_at: "2026-08-01T00:00:00Z",
+      },
+    ],
+  });
+
+  await page.goto("/workspace/scheduled-tasks");
+  await page
+    .getByTestId("scheduled-task-detail")
+    .getByRole("button", { name: "Duplicate" })
+    .click();
+
+  const createForm = page.getByTestId("scheduled-task-create-form");
+  await expect(createForm.getByPlaceholder("Task title")).toHaveValue(
+    "Daily summary (Copy)",
+  );
+  await expect(createForm.getByPlaceholder("Prompt")).toHaveValue(
+    "Summarize this conversation",
+  );
+  await expect(createForm.getByPlaceholder("Thread ID")).toHaveValue(
+    "thread-copy-source",
+  );
+  await expect(createForm.getByTestId("schedule-preview")).toHaveText(
+    "Every day at 18:00 (UTC)",
+  );
+  await expect(createForm.getByPlaceholder("Task title")).toBeFocused();
+  expect(createRequests).toBe(0);
+});
+
 test("user can pause a scheduled task from the detail pane", async ({
   page,
 }) => {
@@ -221,4 +281,44 @@ test("detail pane falls back to a visible task after filters hide the selected t
   await expect(page.getByTestId("scheduled-task-item-task-paused")).toHaveCount(
     0,
   );
+});
+
+test("shows the next runs and flags an invalid cron expression", async ({
+  page,
+}) => {
+  mockLangGraphAPI(page, { threads: [], scheduledTasks: [] });
+  await page.goto("/workspace/scheduled-tasks");
+  const form = page.getByTestId("scheduled-task-create-form");
+  await form.getByTestId("schedule-timezone").click();
+  await page.getByRole("option", { name: "Asia/Tokyo", exact: true }).click();
+  await expect(form.getByTestId("schedule-next-runs")).toContainText("06:00");
+
+  await form.getByTestId("schedule-preset").click();
+  await page.getByRole("option", { name: "Custom cron" }).click();
+  await form.getByLabel("Cron expression").fill("not a cron");
+  await expect(form.getByRole("alert")).toContainText("could not be previewed");
+});
+
+test("creates an interval task", async ({ page }) => {
+  mockLangGraphAPI(page, { threads: [], scheduledTasks: [] });
+  await page.goto("/workspace/scheduled-tasks");
+  const form = page.getByTestId("scheduled-task-create-form");
+  await form.getByPlaceholder("Task title").fill("Ping");
+  await form.getByPlaceholder("Prompt").fill("Say hi");
+  await form.getByRole("button", { name: "Interval", exact: true }).click();
+  await form.getByRole("spinbutton", { name: "Every" }).fill("90");
+  await expect(form.getByTestId("schedule-preview")).toHaveText(
+    "Every 90 minutes",
+  );
+
+  const created = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" &&
+      request.url().endsWith("/api/scheduled-tasks"),
+  );
+  await form.getByRole("button", { name: "Create", exact: true }).click();
+  expect((await created).postDataJSON()).toMatchObject({
+    schedule_type: "interval",
+    schedule_spec: { every_seconds: 5400 },
+  });
 });

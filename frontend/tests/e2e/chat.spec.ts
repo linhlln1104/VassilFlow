@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-import { handleRunStream, mockLangGraphAPI } from "./utils/mock-api";
+import {
+  handleRunStream,
+  handleRunStreamValues,
+  mockLangGraphAPI,
+} from "./utils/mock-api";
 
 test.describe("Chat workspace", () => {
   test.beforeEach(async ({ page }) => {
@@ -543,5 +547,130 @@ test.describe("Chat workspace", () => {
     });
     await page.waitForTimeout(1000);
     expect(suggestionsFetched).toBe(false);
+  });
+
+  test("restores a draft after reload and clears it after sending", async ({
+    page,
+  }) => {
+    await page.goto("/workspace/chats/new");
+    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    await expect(textarea).toBeVisible({ timeout: 15_000 });
+    await textarea.fill("Keep this unfinished draft");
+
+    await page.reload();
+    await expect(textarea).toHaveValue("Keep this unfinished draft");
+
+    await textarea.press("Enter");
+    await expect(page.getByText("Hello from VassilFlow!")).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.goto("/workspace/chats/new");
+    await expect(textarea).toBeVisible({ timeout: 15_000 });
+    await expect(textarea).toHaveValue("");
+  });
+
+  test("keeps the next message typed while a new chat is being created", async ({
+    page,
+  }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Like the gateway, create the thread under the id the browser chose.
+    await page.route("**/api/langgraph/threads", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            json: {
+              ...(route.request().postDataJSON() as object),
+              metadata: {},
+              status: "idle",
+              values: {},
+            },
+          })
+        : route.fallback(),
+    );
+    await page.route("**/runs/stream", async (route) => {
+      await held;
+      return handleRunStreamValues(
+        route,
+        [
+          { type: "human", id: "human-1", content: "First message" },
+          { type: "ai", id: "ai-1", content: "Hello from VassilFlow!" },
+        ],
+        { announceRun: true },
+      );
+    });
+    await page.goto("/workspace/chats/new");
+    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    await expect(textarea).toBeVisible({ timeout: 15_000 });
+    await textarea.fill("First message");
+    await textarea.press("Enter");
+    await expect(textarea).toHaveValue("");
+    await textarea.fill("Second message");
+    release();
+
+    await expect(page.getByText("Hello from VassilFlow!")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page).not.toHaveURL(/\/new$/);
+    await expect(textarea).toHaveValue("Second message");
+    // Outlast the delayed save, which must not write to the old key again.
+    await page.waitForTimeout(600);
+    const keys = await page.evaluate(() =>
+      Object.keys(sessionStorage).filter((key) => key.includes("draft")),
+    );
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).not.toMatch(/:new$/);
+  });
+
+  test("dictates into the draft and stops when the user types", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      class FakeRecognition {
+        lang = "";
+        onresult: ((event: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        start() {
+          Reflect.set(window, "__recognition", this);
+        }
+        stop() {
+          this.onend?.();
+        }
+        abort() {
+          return undefined;
+        }
+      }
+      Reflect.set(window, "SpeechRecognition", FakeRecognition);
+    });
+    const say = (transcript: string) =>
+      page.evaluate((spoken) => {
+        const recognition = Reflect.get(window, "__recognition") as {
+          onresult: ((event: unknown) => void) | null;
+        };
+        recognition.onresult?.({
+          results: {
+            length: 1,
+            0: { isFinal: false, length: 1, 0: { transcript: spoken } },
+          },
+        });
+      }, transcript);
+
+    await page.goto("/workspace/chats/new");
+    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    await expect(textarea).toBeVisible({ timeout: 15_000 });
+    await textarea.fill("Please");
+    await page.getByRole("button", { name: "Dictate with voice" }).click();
+    await say("summarize");
+    await say("summarize this report");
+    await expect(textarea).toHaveValue("Please summarize this report");
+
+    await textarea.press("End");
+    await textarea.pressSequentially("!");
+    await expect(
+      page.getByRole("button", { name: "Dictate with voice" }),
+    ).toBeVisible();
+    await say("late words");
+    await expect(textarea).toHaveValue("Please summarize this report!");
   });
 });

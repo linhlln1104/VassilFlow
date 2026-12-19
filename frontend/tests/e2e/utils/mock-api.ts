@@ -75,7 +75,7 @@ export type MockAPIOptions = {
     last_thread_id?: string | null;
     title: string;
     prompt: string;
-    schedule_type: "once" | "cron";
+    schedule_type: "once" | "cron" | "interval";
     schedule_spec: Record<string, unknown>;
     timezone: string;
     status:
@@ -406,7 +406,7 @@ export function mockLangGraphAPI(page: Page, options?: MockAPIOptions) {
         last_thread_id: null,
         title,
         prompt,
-        schedule_type: payload.schedule_type as "once" | "cron",
+        schedule_type: payload.schedule_type as "once" | "cron" | "interval",
         schedule_spec: (payload.schedule_spec as Record<string, unknown>) ?? {},
         timezone,
         status: "enabled" as const,
@@ -588,33 +588,62 @@ export function mockLangGraphAPI(page: Page, options?: MockAPIOptions) {
     return route.fallback();
   });
 
-  void page.route("**/api/scheduled-tasks/*/runs", (route) => {
+  void page.route(/\/api\/scheduled-tasks\/[^/]+\/runs(?:\?|$)/, (route) => {
     if (route.request().method() === "GET") {
-      const taskId = decodeURIComponent(
-        new URL(route.request().url()).pathname.split("/").at(-2) ?? "",
-      );
+      const url = new URL(route.request().url());
+      const taskId = decodeURIComponent(url.pathname.split("/").at(-2) ?? "");
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const status = url.searchParams.get("status");
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(mutableTaskRuns[taskId] ?? []),
+        body: JSON.stringify(
+          (mutableTaskRuns[taskId] ?? [])
+            .filter((run) => !status || run.status === status)
+            .slice(offset, offset + limit),
+        ),
       });
     }
     return route.fallback();
   });
 
+  void page.route("**/api/scheduled-tasks/preview-cron", (route) => {
+    const { cron } = route.request().postDataJSON() as { cron: string };
+    if (cron.trim().split(/\s+/).length !== 5) {
+      return route.fulfill({ status: 422, json: { detail: "Invalid cron" } });
+    }
+    return route.fulfill({
+      json: {
+        occurrences: [
+          { run_at: "2026-07-02T09:00:00Z" },
+          { run_at: "2026-07-03T09:00:00Z" },
+        ],
+      },
+    });
+  });
+
   // Thread search — sidebar thread list & chats list page
-  void page.route("**/api/langgraph/threads/search", async (route) => {
+  void page.route(/\/api\/(?:langgraph\/)?threads\/search$/, async (route) => {
     let body = sortThreadSearchResults(threads).map(threadSearchResult);
 
     let limit: number | undefined;
     let offset = 0;
     try {
       const postData = route.request().postDataJSON() as {
+        archived?: boolean;
         limit?: number;
         offset?: number;
         metadata?: Record<string, unknown>;
       } | null;
       if (postData) {
+        if (typeof postData.archived === "boolean") {
+          body = body.filter(
+            (thread) =>
+              (Reflect.get(thread.metadata, "vassilflow_archived") === true) ===
+              postData.archived,
+          );
+        }
         if (typeof postData.limit === "number") {
           limit = postData.limit;
         }
@@ -1102,7 +1131,12 @@ export function handleRunStream(route: Route, inputMessages?: unknown[]) {
   return handleRunStreamValues(route, mockStreamMessages(route, inputMessages));
 }
 
-export function handleRunStreamValues(route: Route, messages: unknown[]) {
+export function handleRunStreamValues(
+  route: Route,
+  messages: unknown[],
+  /** Send the header that tells the SDK which thread and run were created. */
+  { announceRun = false }: { announceRun?: boolean } = {},
+) {
   const threadId = runStreamThreadId(route);
   const events = [
     {
@@ -1125,6 +1159,9 @@ export function handleRunStreamValues(route: Route, messages: unknown[]) {
   return route.fulfill({
     status: 200,
     contentType: "text/event-stream",
+    headers: announceRun
+      ? { "Content-Location": `/threads/${threadId}/runs/${MOCK_RUN_ID}` }
+      : undefined,
     body,
   });
 }

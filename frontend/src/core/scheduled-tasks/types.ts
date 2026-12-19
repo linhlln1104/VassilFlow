@@ -4,7 +4,7 @@ export type ScheduledTask = {
   context_mode: "fresh_thread_per_run" | "reuse_thread";
   title: string;
   prompt: string;
-  schedule_type: "once" | "cron";
+  schedule_type: "once" | "cron" | "interval";
   schedule_spec: Record<string, unknown>;
   timezone: string;
   status:
@@ -24,6 +24,18 @@ export type ScheduledTask = {
   updated_at: string;
 };
 
+export const SCHEDULED_TASK_RUN_STATUSES = [
+  "queued",
+  "running",
+  "success",
+  "failed",
+  "skipped",
+  "interrupted",
+] as const;
+
+export type ScheduledTaskRunStatus =
+  (typeof SCHEDULED_TASK_RUN_STATUSES)[number];
+
 export type ScheduledTaskRun = {
   id: string;
   task_id: string;
@@ -31,13 +43,7 @@ export type ScheduledTaskRun = {
   run_id: string | null;
   scheduled_for: string;
   trigger: "scheduled" | "manual";
-  status:
-    | "queued"
-    | "running"
-    | "success"
-    | "failed"
-    | "skipped"
-    | "interrupted";
+  status: ScheduledTaskRunStatus;
   error: string | null;
   started_at: string | null;
   finished_at: string | null;

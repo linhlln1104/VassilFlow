@@ -12,6 +12,11 @@ const MOCK_AGENTS = [
     description: "A test agent for E2E tests",
     system_prompt: "You are a test agent.",
   },
+  {
+    name: "second-agent",
+    description: "Another test agent for E2E tests",
+    system_prompt: "You are another test agent.",
+  },
 ];
 
 const MOCK_SAMPLE_AGENT = {
@@ -612,5 +617,21 @@ test.describe("Agent chat", () => {
     await expect(page.getByText("Edited agent question")).toBeVisible();
     await expect(page.getByText("Original agent question")).not.toBeVisible();
     await expect(page.getByText("Hello from VassilFlow!")).toBeVisible();
+  });
+
+  test("keeps new-chat drafts isolated between agents", async ({ page }) => {
+    mockLangGraphAPI(page, { agents: MOCK_AGENTS });
+    const textarea = page.getByPlaceholder(/how can i assist you/i);
+
+    await page.goto("/workspace/agents/test-agent/chats/new");
+    await expect(textarea).toBeVisible({ timeout: 15_000 });
+    await textarea.fill("Draft for the first agent");
+
+    await page.goto("/workspace/agents/second-agent/chats/new");
+    await expect(textarea).toBeVisible({ timeout: 15_000 });
+    await expect(textarea).toHaveValue("");
+
+    await page.goto("/workspace/agents/test-agent/chats/new");
+    await expect(textarea).toHaveValue("Draft for the first agent");
   });
 });

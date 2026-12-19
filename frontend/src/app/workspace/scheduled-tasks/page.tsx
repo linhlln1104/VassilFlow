@@ -1,7 +1,8 @@
 "use client";
 
+import { CopyIcon } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +14,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ScheduledTaskScheduleInput,
@@ -25,20 +33,27 @@ import {
 } from "@/components/workspace/workspace-container";
 import { useI18n } from "@/core/i18n/hooks";
 import {
+  describeTaskSchedule,
+  hasScheduleSpec,
+} from "@/core/scheduled-tasks/cron";
+import {
   useCreateScheduledTask,
   useUpdateScheduledTask,
   useDeleteScheduledTask,
   usePauseScheduledTask,
   useResumeScheduledTask,
-  useScheduledTaskRuns,
   useScheduledTasks,
   useTriggerScheduledTask,
   useThreadScheduledTasks,
 } from "@/core/scheduled-tasks/hooks";
 import { RECIPES, type Recipe } from "@/core/scheduled-tasks/recipes";
-import type {
-  ScheduledTask,
-  ScheduledTaskRun,
+import { useScheduledTaskRunHistory } from "@/core/scheduled-tasks/run-history";
+import { matchesScheduledTaskQuery } from "@/core/scheduled-tasks/search";
+import {
+  SCHEDULED_TASK_RUN_STATUSES,
+  type ScheduledTask,
+  type ScheduledTaskRun,
+  type ScheduledTaskRunStatus,
 } from "@/core/scheduled-tasks/types";
 import { cn } from "@/lib/utils";
 
@@ -89,7 +104,10 @@ export default function ScheduledTasksPage() {
   const [statusFilter, setStatusFilter] = useState<
     "all" | "enabled" | "paused" | "running" | "completed" | "failed"
   >("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | "once" | "cron">("all");
+  const [typeFilter, setTypeFilter] = useState<
+    "all" | "once" | "cron" | "interval"
+  >("all");
+  const [taskSearch, setTaskSearch] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState("");
@@ -100,14 +118,24 @@ export default function ScheduledTasksPage() {
     timezone: "UTC",
   });
   const [createNonce, setCreateNonce] = useState(0);
+  const createFormRef = useRef<HTMLDivElement>(null);
+  const createTitleRef = useRef<HTMLInputElement>(null);
   const filteredData = (data ?? []).filter((task) => {
     const statusPass = statusFilter === "all" || task.status === statusFilter;
     const typePass = typeFilter === "all" || task.schedule_type === typeFilter;
-    return statusPass && typePass;
+    return (
+      statusPass && typePass && matchesScheduledTaskQuery(task, taskSearch)
+    );
   });
   const selectedTask =
     filteredData.find((task) => task.id === selectedTaskId) ?? filteredData[0];
-  const taskRunsQuery = useScheduledTaskRuns(selectedTask?.id);
+  const [runStatusFilter, setRunStatusFilter] = useState<
+    ScheduledTaskRunStatus | "all"
+  >("all");
+  const taskRunsQuery = useScheduledTaskRunHistory(
+    selectedTask?.id,
+    runStatusFilter === "all" ? undefined : runStatusFilter,
+  );
   const createTask = useCreateScheduledTask();
   const updateTask = useUpdateScheduledTask(selectedTask?.id ?? "");
   const pauseTask = usePauseScheduledTask();
@@ -120,7 +148,9 @@ export default function ScheduledTasksPage() {
       ? st.scheduleType.cron
       : v === "once"
         ? st.scheduleType.once
-        : v;
+        : v === "interval"
+          ? st.scheduleType.interval
+          : v;
   const statusLabel = (v: string) =>
     (st.status as Record<string, string>)[v] ?? v;
   const contextModeLabel = (v: string) =>
@@ -144,6 +174,24 @@ export default function ScheduledTasksPage() {
     setCreateSchedule(recipe.schedule);
     setContextMode("fresh_thread_per_run");
     setCreateNonce((n) => n + 1);
+  };
+  const duplicateTask = (task: ScheduledTask) => {
+    setTitle(`${task.title}${st.actions.duplicateTitleSuffix}`);
+    setPrompt(task.prompt);
+    setContextMode(task.context_mode);
+    setTargetThreadId(task.thread_id ?? "");
+    setCreateSchedule({
+      schedule_type: task.schedule_type,
+      schedule_spec: { ...task.schedule_spec },
+      timezone: task.timezone,
+    });
+    setFormError(null);
+    setCreateNonce((nonce) => nonce + 1);
+    createFormRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+    createTitleRef.current?.focus();
   };
 
   useEffect(() => {
@@ -173,12 +221,17 @@ export default function ScheduledTasksPage() {
     const spec = selectedTask.schedule_spec as {
       cron?: string;
       run_at?: string;
+      every_seconds?: number;
     };
     setEditSchedule({
       schedule_type: selectedTask.schedule_type,
       schedule_spec: {
         cron: typeof spec.cron === "string" ? spec.cron : undefined,
         run_at: typeof spec.run_at === "string" ? spec.run_at : undefined,
+        every_seconds:
+          typeof spec.every_seconds === "number"
+            ? spec.every_seconds
+            : undefined,
       },
       timezone: selectedTask.timezone || "UTC",
     });
@@ -194,6 +247,7 @@ export default function ScheduledTasksPage() {
         <div className="mx-auto flex w-full max-w-(--container-width-md) flex-col gap-4 p-6">
           <h1 className="text-2xl font-semibold">{t.sidebar.scheduledTasks}</h1>
           <div
+            ref={createFormRef}
             className="grid gap-2 rounded-lg border p-4"
             data-testid="scheduled-task-create-form"
           >
@@ -243,6 +297,7 @@ export default function ScheduledTasksPage() {
               />
             )}
             <Input
+              ref={createTitleRef}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder={st.create.taskTitle}
@@ -263,9 +318,9 @@ export default function ScheduledTasksPage() {
             )}
             <Button
               onClick={() => {
-                const hasSchedule =
-                  Boolean(createSchedule.schedule_spec.cron) ||
-                  Boolean(createSchedule.schedule_spec.run_at);
+                const hasSchedule = hasScheduleSpec(
+                  createSchedule.schedule_spec,
+                );
                 if (
                   !title ||
                   !prompt ||
@@ -307,8 +362,7 @@ export default function ScheduledTasksPage() {
               disabled={
                 !title ||
                 !prompt ||
-                (!createSchedule.schedule_spec.cron &&
-                  !createSchedule.schedule_spec.run_at) ||
+                !hasScheduleSpec(createSchedule.schedule_spec) ||
                 (contextMode === "reuse_thread" && !targetThreadId) ||
                 createTask.isPending
               }
@@ -329,6 +383,20 @@ export default function ScheduledTasksPage() {
               {st.detail.loadFailed}: {queryError.message}
             </div>
           ) : null}
+          <div className="flex gap-2">
+            <Input
+              type="search"
+              aria-label={st.search.placeholder}
+              placeholder={st.search.placeholder}
+              value={taskSearch}
+              onChange={(event) => setTaskSearch(event.target.value)}
+            />
+            {taskSearch && (
+              <Button variant="outline" onClick={() => setTaskSearch("")}>
+                {st.search.clear}
+              </Button>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button
               variant={statusFilter === "all" ? "default" : "outline"}
@@ -386,12 +454,31 @@ export default function ScheduledTasksPage() {
             >
               {st.filters.once}
             </Button>
+            <Button
+              variant={typeFilter === "interval" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setTypeFilter("interval")}
+            >
+              {st.filters.interval}
+            </Button>
           </div>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
             <div
               data-testid="scheduled-task-list"
               className="flex flex-col gap-3"
             >
+              {data &&
+                !queryError &&
+                taskSearch.trim() &&
+                filteredData.length === 0 && (
+                  <p
+                    role="status"
+                    data-testid="scheduled-task-search-empty"
+                    className="text-muted-foreground text-sm"
+                  >
+                    {st.search.noResults}
+                  </p>
+                )}
               {filteredData.map((task) => {
                 const isSelected = selectedTask?.id === task.id;
                 return (
@@ -442,7 +529,10 @@ export default function ScheduledTasksPage() {
                   </div>
                   <div className="text-muted-foreground text-sm">
                     {st.detail.schedule}:{" "}
-                    {scheduleTypeLabel(selectedTask.schedule_type)}
+                    {describeTaskSchedule(
+                      selectedTask,
+                      locale.startsWith("zh") ? "zh" : "en",
+                    )}
                   </div>
                   <div className="text-muted-foreground text-sm">
                     {st.detail.nextRun}:{" "}
@@ -517,6 +607,14 @@ export default function ScheduledTasksPage() {
                       {st.actions.trigger}
                     </Button>
                     <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => duplicateTask(selectedTask)}
+                    >
+                      <CopyIcon />
+                      {st.actions.duplicate}
+                    </Button>
+                    <Button
                       variant="destructive"
                       size="sm"
                       onClick={() => setDeleteOpen(true)}
@@ -524,17 +622,104 @@ export default function ScheduledTasksPage() {
                       {st.actions.delete}
                     </Button>
                   </div>
-                  <div data-testid="scheduled-task-runs">
-                    {(taskRunsQuery.data ?? []).length === 1
-                      ? st.detail.runsCountOne.replace(
-                          "{count}",
-                          String((taskRunsQuery.data ?? []).length),
-                        )
-                      : st.detail.runsCount.replace(
-                          "{count}",
-                          String((taskRunsQuery.data ?? []).length),
-                        )}
-                  </div>
+                  <Select
+                    value={runStatusFilter}
+                    onValueChange={(value) =>
+                      setRunStatusFilter(value as typeof runStatusFilter)
+                    }
+                  >
+                    <SelectTrigger
+                      className="w-full"
+                      size="sm"
+                      aria-label={st.history.filterLabel}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">
+                        {st.history.allResults}
+                      </SelectItem>
+                      {SCHEDULED_TASK_RUN_STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {runStatusLabel(status)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <nav
+                    aria-label={st.history.navigation}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        taskRunsQuery.page === 0 || taskRunsQuery.isFetching
+                      }
+                      onClick={taskRunsQuery.newer}
+                    >
+                      {st.history.newer}
+                    </Button>
+                    <span className="text-muted-foreground text-sm">
+                      {st.history.page.replace(
+                        "{page}",
+                        String(taskRunsQuery.page + 1),
+                      )}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        !taskRunsQuery.hasOlder || taskRunsQuery.isFetching
+                      }
+                      onClick={taskRunsQuery.older}
+                    >
+                      {st.history.older}
+                    </Button>
+                    {taskRunsQuery.page > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={taskRunsQuery.latest}
+                      >
+                        {st.history.latest}
+                      </Button>
+                    )}
+                  </nav>
+                  {taskRunsQuery.page > 0 && (
+                    <p className="text-muted-foreground text-xs">
+                      {st.history.paused}
+                    </p>
+                  )}
+                  {taskRunsQuery.isPending && (
+                    <p role="status">{st.history.loading}</p>
+                  )}
+                  {taskRunsQuery.isError && (
+                    <div role="alert">
+                      <p>{st.history.loadFailed}</p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={taskRunsQuery.isFetching}
+                        onClick={() => void taskRunsQuery.refetch()}
+                      >
+                        {st.history.retry}
+                      </Button>
+                    </div>
+                  )}
+                  {!taskRunsQuery.isPending && !taskRunsQuery.isError && (
+                    <div data-testid="scheduled-task-runs">
+                      {(taskRunsQuery.data ?? []).length === 1
+                        ? st.detail.runsCountOne.replace(
+                            "{count}",
+                            String((taskRunsQuery.data ?? []).length),
+                          )
+                        : st.detail.runsCount.replace(
+                            "{count}",
+                            String((taskRunsQuery.data ?? []).length),
+                          )}
+                    </div>
+                  )}
                   <div
                     className="flex flex-col gap-2"
                     data-testid="scheduled-task-run-list"
@@ -559,11 +744,11 @@ export default function ScheduledTasksPage() {
                           )}
                         </div>
                       ))
-                    ) : (
+                    ) : !taskRunsQuery.isPending && !taskRunsQuery.isError ? (
                       <div className="text-muted-foreground text-sm">
                         {st.detail.noRuns}
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               ) : (

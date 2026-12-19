@@ -30,6 +30,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/core/i18n/hooks";
 import {
+  buildConversationChapters,
+  CONVERSATION_OUTLINE_MIN_TURNS,
+} from "@/core/messages/conversation-outline";
+import {
   deriveHumanInputThreadState,
   extractHumanInputRequest,
   shouldClearPendingHumanInputOnThreadError,
@@ -74,6 +78,10 @@ import { CopyButton } from "../copy-button";
 import { useMaybeSidecar } from "../sidecar/context";
 import { Tooltip } from "../tooltip";
 
+import {
+  CHAPTER_ID_ATTRIBUTE,
+  ConversationOutline,
+} from "./conversation-outline";
 import {
   HumanInputCard,
   type HumanInputSubmitResult,
@@ -707,6 +715,14 @@ export function MessageList({
     [thread.isLoading, tokenDebugSteps, tokenUsageInlineMode],
   );
 
+  const chapters = buildConversationChapters(
+    groupedMessages,
+    t.conversation.outlineAttachmentFallback,
+  );
+  const chapterIds = new Map(
+    chapters.map(({ groupIndex, id }) => [groupIndex, id]),
+  );
+
   if (thread.isThreadLoading && messages.length === 0 && !historyError) {
     return <MessageListSkeleton />;
   }
@@ -734,6 +750,7 @@ export function MessageList({
               return (
                 <div
                   key={groupKey}
+                  {...{ [CHAPTER_ID_ATTRIBUTE]: chapterIds.get(groupIndex) }}
                   data-assistant-turn={
                     group.type === "assistant" ? true : undefined
                   }
@@ -1054,6 +1071,10 @@ export function MessageList({
           )}
           <div style={{ height: `${paddingBottom}px` }} />
         </ConversationContent>
+        {!sidecarSurface &&
+          chapters.length >= CONVERSATION_OUTLINE_MIN_TURNS && (
+            <ConversationOutline chapters={chapters} />
+          )}
       </Conversation>
       {selectionToolbar && sidecar && (
         <div

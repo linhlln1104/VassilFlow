@@ -665,6 +665,10 @@ Gateway-generated follow-up suggestions now normalize both plain-string model ou
 
 The Web UI composer can polish draft input before sending. The rewrite runs as a short Gateway LLM request using the `input_polish` model configuration, keeps slash skill prefixes such as `/data-analysis`, and only replaces the local draft after the user clicks the polish button; it does not create a thread run or persist a message.
 
+Unsent composer text is kept per conversation for the current browser tab, so a reload or a switch to another chat does not lose it. Drafts stay in the browser (`sessionStorage`), never include attachments, and are cleared on sign-out.
+
+The composer also accepts voice input in browsers that support speech recognition, such as Chrome and Edge. The browser or system speech service processes the audio; VassilFlow receives only the transcribed text. Dictation follows the browser language, or Chinese when the UI is set to Chinese.
+
 ```
 # Paths inside the sandbox container
 /mnt/skills/public
@@ -722,9 +726,11 @@ The chat header also shows a context-window gauge when the selected model has a 
 
 The latest completed user message can be edited and rerun from the Web UI. The rerun starts from the checkpoint before that message and hides the replaced turn once it succeeds; files, memory, and external side effects of the original run are not undone.
 
-Recent chats can be pinned to the top of the sidebar, including chats that have not been loaded into the list yet.
+Recent chats can be pinned to the top of the sidebar, including chats that have not been loaded into the list yet. Finished chats can be archived: they leave the sidebar and the **Recent** tab of the chats page, stay readable under **Archived**, and can be restored at any time.
 
-Scheduled tasks run an agent once at a set time or on a cron schedule, in a fresh or reused chat. Manage them from **Scheduled tasks** in the workspace sidebar. Polling is off by default: set `scheduler.enabled: true` in `config.yaml` and restart the Gateway. Use PostgreSQL when running more than one Gateway worker.
+Chats with five or more questions show an outline at the right edge of the conversation that lists the loaded questions and jumps to the one you pick.
+
+Scheduled tasks run an agent once at a set time, on a cron schedule, or at a fixed interval, in a fresh or reused chat. The form previews the next cron runs, existing tasks can be duplicated and searched, and the run history can be filtered by result. Manage them from **Scheduled tasks** in the workspace sidebar. Polling is off by default: set `scheduler.enabled: true` in `config.yaml` and restart the Gateway. Use PostgreSQL when running more than one Gateway worker.
 
 ### Sub-Agents
 

@@ -1434,7 +1434,7 @@ run_events:
 # ============================================================================
 # Scheduled Tasks Configuration
 # ============================================================================
-# Background scheduler for one-time and recurring (cron) agent runs.
+# Background scheduler for one-time and recurring (cron or interval) agent runs.
 # All fields are restart-required (captured at Gateway lifespan startup).
 #
 # Multi-worker note: the scheduler runs once per uvicorn worker. SQLite silently
@@ -1447,7 +1447,7 @@ run_events:
 #   poll_interval_seconds: 5     # How often to scan for due tasks
 #   lease_seconds: 120           # Claim lease; a crashed process's task becomes reclaimable after this
 #   max_concurrent_runs: 3       # Global cap on active scheduled runs; each poll claims only into the remaining budget
-#   min_once_delay_seconds: 60   # Minimum future offset for one-time tasks at creation time
+#   min_once_delay_seconds: 60   # Floor for one-time run_at offset and interval every_seconds
 scheduler:
   enabled: false
   poll_interval_seconds: 5

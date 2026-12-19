@@ -2,7 +2,11 @@ import { throwGatewayApiError } from "@/core/api/errors";
 import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
 
-import type { ScheduledTask, ScheduledTaskRun } from "./types";
+import type {
+  ScheduledTask,
+  ScheduledTaskRun,
+  ScheduledTaskRunStatus,
+} from "./types";
 
 function scheduledTasksUrl(path: string): string {
   return `${getBackendBaseURL()}/api/scheduled-tasks${path}`;
@@ -36,10 +40,23 @@ export async function fetchThreadScheduledTasks(
 
 export async function fetchScheduledTaskRuns(
   taskId: string,
+  page?: {
+    limit: number;
+    offset: number;
+    status?: ScheduledTaskRunStatus;
+    signal?: AbortSignal;
+  },
 ): Promise<ScheduledTaskRun[]> {
-  const response = await fetch(
-    scheduledTasksUrl(`/${encodeURIComponent(taskId)}/runs`),
-  );
+  const url = scheduledTasksUrl(`/${encodeURIComponent(taskId)}/runs`);
+  const params = new URLSearchParams();
+  if (page) {
+    params.set("limit", String(page.limit));
+    params.set("offset", String(page.offset));
+    if (page.status) params.set("status", page.status);
+  }
+  const response = page
+    ? await fetch(`${url}?${params}`, { signal: page.signal })
+    : await fetch(url);
   if (!response.ok) {
     await throwGatewayApiError(
       response,
@@ -49,12 +66,34 @@ export async function fetchScheduledTaskRuns(
   return response.json();
 }
 
+export async function previewCronSchedule(
+  payload: { cron: string; timezone: string; count?: number },
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const response = await fetch(scheduledTasksUrl("/preview-cron"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!response.ok) {
+    await throwGatewayApiError(
+      response,
+      `Failed to preview schedule: ${response.statusText}`,
+    );
+  }
+  const body = (await response.json()) as {
+    occurrences: { run_at: string }[];
+  };
+  return body.occurrences.map((occurrence) => occurrence.run_at);
+}
+
 export type ScheduledTaskPayload = {
   context_mode: "fresh_thread_per_run" | "reuse_thread";
   thread_id?: string | null;
   title: string;
   prompt: string;
-  schedule_type: "once" | "cron";
+  schedule_type: "once" | "cron" | "interval";
   schedule_spec: Record<string, unknown>;
   timezone: string;
 };

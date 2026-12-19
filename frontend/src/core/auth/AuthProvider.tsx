@@ -11,6 +11,7 @@ import React, {
 } from "react";
 
 import { isStaticWebsiteOnly } from "../static-mode";
+import { clearComposerDrafts } from "../threads/composer-draft";
 
 import { type User, buildLoginUrl } from "./types";
 
@@ -125,6 +126,9 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
       console.error("Logout request failed:", err);
       logoutFailed = true;
     }
+
+    // After the composer reacted to the sign-out, so it cannot save one again.
+    clearComposerDrafts();
 
     if (logoutFailed && typeof window !== "undefined") {
       // Hard navigation ensures every in-flight subscription is torn down,

@@ -8,10 +8,12 @@ import {
   GraduationCapIcon,
   LightbulbIcon,
   Loader2Icon,
+  MicIcon,
   PaperclipIcon,
   PlusIcon,
   RocketIcon,
   SparklesIcon,
+  SquareIcon,
   Undo2Icon,
   XIcon,
   ZapIcon,
@@ -82,6 +84,8 @@ import { compactThreadContext } from "@/core/threads/api";
 import { resolveReasoningEffort } from "@/core/threads/reasoning-effort";
 import { threadTokenUsageQueryKey } from "@/core/threads/token-usage";
 import { textOfMessage } from "@/core/threads/utils";
+import type { SpeechRecognitionErrorKind } from "@/core/voice-input/speech-recognition";
+import { useVoiceInput } from "@/core/voice-input/use-voice-input";
 import { isIMEComposing } from "@/lib/ime";
 import { cn } from "@/lib/utils";
 
@@ -778,6 +782,51 @@ export function InputBox({
     [thread.messages],
   );
   const composerLocked = isComposerDisabled || polishingInput;
+  const handleVoiceInputError = useCallback(
+    (kind: SpeechRecognitionErrorKind) => {
+      const messages: Partial<Record<SpeechRecognitionErrorKind, string>> = {
+        permission_denied: t.inputBox.voiceInputPermissionDenied,
+        microphone_unavailable: t.inputBox.voiceInputMicrophoneUnavailable,
+        unsupported_language: t.inputBox.voiceInputUnsupportedLanguage,
+        network: t.inputBox.voiceInputNetworkError,
+      };
+      toast.error(messages[kind] ?? t.inputBox.voiceInputFailed);
+    },
+    [t],
+  );
+  const {
+    supported: voiceInputSupported,
+    listening: voiceListening,
+    toggle: toggleVoiceInput,
+    abort: abortVoiceInput,
+  } = useVoiceInput({
+    locale,
+    text: textInput.value ?? "",
+    setText: textInput.setInput,
+    disabled: composerLocked,
+    onError: handleVoiceInputError,
+  });
+
+  useEffect(() => {
+    return () => abortVoiceInput();
+  }, [abortVoiceInput, threadId]);
+
+  const handleToggleVoiceInput = useCallback(() => {
+    // Dictation rewrites the draft outside the textarea change handler.
+    setInputPolishUndo(null);
+    promptHistoryIndexRef.current = null;
+    promptHistoryDraftRef.current = "";
+    toggleVoiceInput();
+    textareaRef.current?.focus();
+  }, [toggleVoiceInput]);
+
+  const handleComposerSubmit = useCallback(
+    (message: PromptInputMessage) => {
+      abortVoiceInput();
+      return handleSubmit(message);
+    },
+    [abortVoiceInput, handleSubmit],
+  );
   const inputPolishUndoAvailable =
     !polishingInput &&
     inputPolishUndo !== null &&
@@ -1031,11 +1080,12 @@ export function InputBox({
   );
 
   const handlePromptTextareaChange = useCallback(() => {
+    abortVoiceInput();
     abortInputPolishRequest();
     setInputPolishUndo(null);
     promptHistoryIndexRef.current = null;
     promptHistoryDraftRef.current = "";
-  }, [abortInputPolishRequest]);
+  }, [abortInputPolishRequest, abortVoiceInput]);
 
   const showFollowups =
     !disabled &&
@@ -1250,7 +1300,7 @@ export function InputBox({
         disabled={composerLocked}
         globalDrop
         multiple
-        onSubmit={handleSubmit}
+        onSubmit={handleComposerSubmit}
         {...props}
       >
         {polishingInput && (
@@ -1327,6 +1377,40 @@ export function InputBox({
             </PromptInputActionMenuContent>
           </PromptInputActionMenu> */}
             <AddAttachmentsButton className="px-2!" disabled={composerLocked} />
+            <Tooltip
+              content={
+                <span className="block max-w-72">
+                  {!voiceInputSupported
+                    ? t.inputBox.voiceInputUnsupported
+                    : voiceListening
+                      ? t.inputBox.voiceInputListening
+                      : t.inputBox.voiceInputStart}
+                </span>
+              }
+            >
+              <PromptInputButton
+                aria-label={
+                  voiceListening
+                    ? t.inputBox.voiceInputStopLabel
+                    : t.inputBox.voiceInputStartLabel
+                }
+                aria-pressed={voiceListening}
+                className={cn(
+                  "px-2!",
+                  voiceListening &&
+                    "text-primary bg-primary/10 hover:bg-primary/15",
+                )}
+                data-testid="voice-input-button"
+                disabled={composerLocked || !voiceInputSupported}
+                onClick={handleToggleVoiceInput}
+              >
+                {voiceListening ? (
+                  <SquareIcon className="size-3 fill-current" />
+                ) : (
+                  <MicIcon className="size-3" />
+                )}
+              </PromptInputButton>
+            </Tooltip>
             <Tooltip
               content={
                 polishingInput

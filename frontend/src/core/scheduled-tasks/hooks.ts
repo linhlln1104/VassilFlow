@@ -6,10 +6,10 @@ import { useI18n } from "@/core/i18n/hooks";
 import {
   createScheduledTask,
   deleteScheduledTask,
-  fetchScheduledTaskRuns,
   fetchScheduledTasks,
   fetchThreadScheduledTasks,
   pauseScheduledTask,
+  previewCronSchedule,
   resumeScheduledTask,
   triggerScheduledTask,
   updateScheduledTask,
@@ -33,13 +33,15 @@ export function useThreadScheduledTasks(threadId: string | null | undefined) {
   });
 }
 
-export function useScheduledTaskRuns(taskId: string | null | undefined) {
+/** Upcoming fire times as the server computes them; `cron` empty disables it. */
+export function useCronPreview(cron: string, timezone: string) {
   return useQuery({
-    queryKey: ["scheduled-tasks", "runs", taskId],
-    queryFn: () => fetchScheduledTaskRuns(taskId ?? ""),
-    enabled: Boolean(taskId),
-    refetchInterval: 15000,
-    refetchIntervalInBackground: false,
+    queryKey: ["scheduled-tasks", "preview-cron", cron, timezone],
+    queryFn: ({ signal }) =>
+      previewCronSchedule({ cron, timezone, count: 3 }, signal),
+    enabled: Boolean(cron && timezone),
+    retry: false,
+    staleTime: 30_000,
   });
 }
 

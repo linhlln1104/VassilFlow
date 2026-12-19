@@ -38,11 +38,13 @@ import {
   SidecarProvider,
   SidecarTrigger,
 } from "@/components/workspace/sidecar";
+import { ThreadArchiveStatus } from "@/components/workspace/thread-archive-status";
 import { ThreadScheduledTasksLink } from "@/components/workspace/thread-scheduled-tasks-link";
 import { ThreadTitle } from "@/components/workspace/thread-title";
 import { TodoList } from "@/components/workspace/todo-list";
 import { TokenUsageIndicator } from "@/components/workspace/token-usage-indicator";
 import { Welcome } from "@/components/workspace/welcome";
+import { useAuth } from "@/core/auth/AuthProvider";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   buildHumanInputResponseText,
@@ -57,6 +59,7 @@ import {
 import { useModels } from "@/core/models/hooks";
 import { useNotification } from "@/core/notification/hooks";
 import { useLocalSettings, useThreadSettings } from "@/core/settings";
+import { useComposerDraft } from "@/core/threads/composer-draft";
 import {
   useBranchThread,
   type SendMessageOptions,
@@ -102,6 +105,7 @@ export function ThreadChatPage({
 }: ThreadChatPageProps = {}) {
   const { t } = useI18n();
   const { textInput } = usePromptInputController();
+  const { user } = useAuth();
   const [restoredMessageKwargs, setRestoredMessageKwargs] = useState<Record<
     string,
     unknown
@@ -111,6 +115,14 @@ export function ThreadChatPage({
   const { thread_id: routeThreadId } = useParams<{ thread_id: string }>();
   const { threadId, setThreadId, isNewThread, setIsNewThread, isMock } =
     useThreadChat();
+  useComposerDraft({
+    userId: user?.id ?? "anonymous",
+    agentName: assistantId,
+    threadId,
+    isNewThread,
+    text: textInput.value,
+    setText: textInput.setInput,
+  });
   // `isNewThread` tracks whether the backend has the thread yet — gates the
   // SDK's history fetch (see issue #2746).  `isWelcomeMode` is the visual
   // welcome layout (centered input, hero, quick actions); we flip it to false
@@ -482,6 +494,14 @@ export function ThreadChatPage({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {headerActions}
+                {!isNewThread &&
+                  !isMock &&
+                  env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY !== "true" && (
+                    <ThreadArchiveStatus
+                      threadId={displayThreadId}
+                      metadata={threadMetadata.data?.metadata}
+                    />
+                  )}
                 {!isNewThread && !isMock && (
                   <ThreadScheduledTasksLink threadId={displayThreadId} />
                 )}

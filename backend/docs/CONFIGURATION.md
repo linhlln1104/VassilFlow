@@ -115,6 +115,7 @@ scheduler:
 - `max_concurrent_runs` caps active scheduled runs globally; each poll claims only the remaining budget.
 - Use PostgreSQL when `GATEWAY_WORKERS > 1`. SQLite ignores row-level locks, so several pollers can claim the same task.
 - `once` tasks take an ISO timestamp; `cron` tasks take a five-field expression. Both use the task's timezone.
+- `interval` tasks take `every_seconds`. `min_once_delay_seconds` is also the shortest interval allowed.
 - Scheduled runs are non-interactive: `ask_clarification` is removed from the agent's tools.
 
 ## Input polishing and context usage

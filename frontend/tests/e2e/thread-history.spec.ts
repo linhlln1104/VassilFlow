@@ -529,4 +529,80 @@ test.describe("Thread history", () => {
     });
     await expect(mainThread.getByText("Feishu", { exact: true })).toBeVisible();
   });
+
+  test("drafts follow their conversation when switching chats", async ({
+    page,
+  }) => {
+    mockLangGraphAPI(page, { threads: THREADS });
+    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    const open = (title: string) =>
+      page.locator("[data-sidebar='menu-button']", { hasText: title }).click();
+
+    await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+    await expect(textarea).toBeVisible({ timeout: 15_000 });
+    await textarea.fill("For the first chat");
+    await open("Second conversation");
+    await expect(page).toHaveURL(new RegExp(MOCK_THREAD_ID_2));
+    await expect(textarea).toHaveValue("");
+    await textarea.fill("For the second chat");
+    await open("First conversation");
+    await expect(textarea).toHaveValue("For the first chat");
+  });
+
+  test("long chats get an outline that jumps to a question", async ({
+    page,
+  }) => {
+    const turns = (count: number, prefix: string) =>
+      Array.from({ length: count }, (_, turn) => [
+        {
+          type: "human",
+          id: `${prefix}-human-${turn}`,
+          content: `${prefix} question ${turn}`,
+        },
+        {
+          type: "ai",
+          id: `${prefix}-ai-${turn}`,
+          content: `${prefix} answer ${turn}${"\n\nMore text.".repeat(20)}`,
+        },
+      ]).flat();
+    mockLangGraphAPI(page, {
+      threads: [
+        {
+          thread_id: MOCK_THREAD_ID,
+          title: "Four turns",
+          messages: turns(4, "Short"),
+        },
+        {
+          thread_id: MOCK_THREAD_ID_2,
+          title: "Nine turns",
+          messages: turns(9, "Long"),
+        },
+      ],
+    });
+    const trigger = page.getByTestId("conversation-outline-trigger");
+
+    await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+    await expect(page.getByText("Short answer 3")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(trigger).toHaveCount(0);
+
+    await page.goto(`/workspace/chats/${MOCK_THREAD_ID_2}`);
+    await expect(page.getByText("Long answer 8")).toBeVisible({
+      timeout: 15_000,
+    });
+    await trigger.click();
+    const item = page
+      .getByTestId("conversation-outline-menu")
+      .getByRole("menuitem", { name: "Long question 2" });
+    await item.click();
+    await expect(item).toHaveAttribute("aria-current", "location");
+    const question = page
+      .getByRole("log")
+      .getByText("Long question 2", { exact: true });
+    await expect
+      .poll(async () => (await question.boundingBox())?.y ?? -1)
+      .toBeGreaterThan(40);
+    expect((await question.boundingBox())!.y).toBeLessThan(200);
+  });
 });

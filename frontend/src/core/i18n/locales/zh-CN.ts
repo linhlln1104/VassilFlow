@@ -126,6 +126,18 @@ export const zhCN: Translations = {
     inputPolishFailed: "优化输入失败。",
     inputPolishUndo: "撤销优化",
     inputPolishCancel: "取消优化",
+    voiceInputStartLabel: "语音输入",
+    voiceInputStopLabel: "停止语音输入",
+    voiceInputStart:
+      "语音输入。VassilFlow 只接收转写文本，音频由浏览器或系统语音服务处理。",
+    voiceInputListening: "正在聆听... 点击停止语音输入。",
+    voiceInputUnsupported:
+      "当前浏览器不支持语音输入。建议使用 Chrome 或 Edge。",
+    voiceInputPermissionDenied: "麦克风权限被拒绝。请允许麦克风访问后重试。",
+    voiceInputMicrophoneUnavailable: "未检测到麦克风。请检查设备输入后重试。",
+    voiceInputUnsupportedLanguage: "当前浏览器不支持该语言的语音输入。",
+    voiceInputNetworkError: "无法连接浏览器语音识别服务。",
+    voiceInputFailed: "语音输入失败，请重试。",
     mode: "模式",
     flashMode: "闪速",
     flashModeDescription: "快速且高效的完成任务，但可能不够精准",
@@ -224,6 +236,7 @@ export const zhCN: Translations = {
     scheduleType: {
       cron: "重复",
       once: "单次",
+      interval: "间隔",
     },
     preset: {
       label: "重复方式",
@@ -242,6 +255,11 @@ export const zhCN: Translations = {
       cronPlaceholder: "0 9 * * *",
       runAt: "运行时间",
       timezone: "时区",
+      intervalAmount: "每",
+      intervalUnitSeconds: "秒",
+      intervalUnitMinutes: "分钟",
+      intervalUnitHours: "小时",
+      intervalMinHint: "最短 60 秒（默认服务端下限）。",
     },
     weekdays: {
       mon: "周一",
@@ -266,6 +284,11 @@ export const zhCN: Translations = {
       reuse: "复用线程",
       threadIdPlaceholder: "线程 ID",
     },
+    search: {
+      placeholder: "搜索任务标题或提示词",
+      clear: "清除搜索",
+      noResults: "没有符合搜索内容和筛选条件的任务。",
+    },
     filters: {
       allStatuses: "全部状态",
       enabled: "已启用",
@@ -275,6 +298,7 @@ export const zhCN: Translations = {
       allTypes: "全部类型",
       cron: "定时",
       once: "单次",
+      interval: "间隔",
     },
     detail: {
       contextMode: "上下文模式",
@@ -298,6 +322,8 @@ export const zhCN: Translations = {
       pause: "暂停",
       resume: "恢复",
       trigger: "立即触发",
+      duplicate: "复制",
+      duplicateTitleSuffix: "（副本）",
       delete: "删除",
     },
     deleteConfirm: "确定要删除该定时任务吗？此操作不可撤销。",
@@ -321,6 +347,23 @@ export const zhCN: Translations = {
       completed: "已完成",
       failed: "已失败",
       cancelled: "已取消",
+    },
+    nextRuns: {
+      label: "接下来的运行时间",
+      unavailable: "无法预览此计划，请检查 cron 表达式。",
+    },
+    history: {
+      allResults: "全部结果",
+      filterLabel: "按结果筛选运行",
+      navigation: "执行记录分页",
+      newer: "较新记录",
+      older: "更早记录",
+      latest: "最新记录",
+      page: "第 {page} 页",
+      paused: "浏览历史页时暂停自动刷新，返回最新记录可查看当前执行情况。",
+      loading: "正在加载执行记录…",
+      loadFailed: "无法加载执行记录。",
+      retry: "重试加载",
     },
     runTrigger: { scheduled: "定时", manual: "手动" },
     runStatus: {
@@ -461,6 +504,8 @@ export const zhCN: Translations = {
 
   // Conversation
   conversation: {
+    outlineLabel: "对话章节",
+    outlineAttachmentFallback: "图片或文件消息",
     historyFailed: "无法加载较早的消息。当前对话仍然可用。",
     retryHistory: "重试加载历史",
     runFailed: "智能体未能完成此请求",
@@ -480,6 +525,21 @@ export const zhCN: Translations = {
 
   // Chats
   chats: {
+    noActiveChats: "暂无近期会话",
+    activeChats: "近期会话",
+    archivedChats: "已归档",
+    archiveChat: "归档",
+    restoreChat: "恢复",
+    archiveSuccess: "已归档",
+    restoreSuccess: "已恢复",
+    archiveFailed: "更新会话归档状态失败",
+    archiveDescription:
+      "归档会保留消息和文件，不会停止运行中的任务或暂停定时任务。",
+    undoArchive: "撤销",
+    noArchivedChats: "暂无已归档会话",
+    noMatchingChats: "已加载的会话中没有匹配结果",
+    loadChatsFailed: "加载会话失败",
+    retryLoadChats: "重试",
     searchChats: "搜索对话",
     loadMoreToSearch: "加载更多以搜索更早的对话",
     loadingMore: "正在加载...",
