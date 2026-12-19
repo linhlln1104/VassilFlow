@@ -2,15 +2,19 @@
 
 import json
 import logging
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from vassilflow.config.env_aliases import env_value
-from vassilflow.config.runtime_paths import existing_project_file
+from vassilflow.config.runtime_paths import existing_project_file, project_root
 
 logger = logging.getLogger(__name__)
+
+_extensions_file_lock = threading.Lock()
 
 _MAX_MCP_ROUTING_KEYWORDS = 16
 _MAX_MCP_ROUTING_KEYWORD_LENGTH = 80
@@ -129,11 +133,25 @@ class McpServerConfig(BaseModel):
         ``stdio`` (the default). This validator normalizes the two so either
         spelling works, with ``type`` taking precedence when both are provided.
         """
-        if isinstance(data, dict):
-            transport = data.get("transport")
-            if transport and not data.get("type"):
-                data = {**data, "type": transport}
+        return normalize_mcp_transport(data)
+
+
+def normalize_mcp_transport(data: Any) -> Any:
+    """Fill in ``type`` for the spellings MCP servers publish in their READMEs.
+
+    Accepts ``transport`` instead of ``type``, the ``streamable-http`` names for
+    ``http``, and a bare ``url`` without either.
+    """
+    if not isinstance(data, dict):
         return data
+    transport = data.get("type") or data.get("transport")
+    if not transport and data.get("url") and not data.get("command"):
+        transport = "http"
+    if isinstance(transport, str) and transport.lower().replace("_", "-") in {"streamable-http", "streamablehttp"}:
+        transport = "http"
+    if transport and transport != data.get("type"):
+        return {**data, "type": transport}
+    return data
 
 
 def resolve_effective_mcp_routing(server_config: McpServerConfig | None, original_tool_name: str) -> dict[str, Any]:
@@ -347,6 +365,45 @@ def reload_extensions_config(config_path: str | None = None) -> ExtensionsConfig
     global _extensions_config
     _extensions_config = ExtensionsConfig.from_file(config_path)
     return _extensions_config
+
+
+def update_extensions_file(mutate: Callable[[dict[str, Any]], None]) -> ExtensionsConfig:
+    """Change the extensions file in place and reload it.
+
+    ``mutate`` receives the document as written on disk, so ``$VAR``
+    placeholders and unrelated keys survive. Nothing is written when the result
+    would not load. Does blocking IO; call it from a worker thread.
+    """
+    with _extensions_file_lock:
+        config_path = ExtensionsConfig.resolve_config_path()
+        if config_path is None:
+            config_path = project_root() / "extensions_config.json"
+            logger.info("No existing extensions config found. Creating new config at: %s", config_path)
+        document = read_extensions_document(config_path)
+        mutate(document)
+        try:
+            ExtensionsConfig.model_validate(ExtensionsConfig.resolve_env_variables(document))
+        except ValidationError as e:
+            raise ValueError(f"Invalid extensions config: {e}") from e
+        payload = json.dumps(document, indent=2, ensure_ascii=False)
+        # Written in place: in Docker the file is a bind mount, which cannot be
+        # replaced by renaming another file over it.
+        config_path.write_text(payload + "\n", encoding="utf-8")
+        return reload_extensions_config(str(config_path))
+
+
+def read_extensions_document(config_path: Path | None = None) -> dict[str, Any]:
+    """Return the extensions file without resolving ``$VAR`` placeholders."""
+    config_path = config_path or ExtensionsConfig.resolve_config_path()
+    if config_path is None or not config_path.exists():
+        return {}
+    try:
+        document = json.loads(config_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Extensions config file at {config_path} is not valid JSON: {e}") from e
+    if not isinstance(document, dict):
+        raise ValueError(f"Extensions config file at {config_path} must contain a JSON object")
+    return document
 
 
 def reset_extensions_config() -> None:

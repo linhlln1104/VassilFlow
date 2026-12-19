@@ -47,8 +47,9 @@ DEFAULT_GATEWAY_URL = "http://localhost:8001"
 # limit via `subagents.max_turns` (see SubagentExecutor). Do not conflate this
 # 100 with the general-purpose subagent's max_turns.
 DEFAULT_RUN_CONFIG: dict[str, Any] = {"recursion_limit": 100}
+# ``thinking_enabled`` is left out on purpose: the runtime turns thinking on by
+# default, and sending it here would override a custom agent's own setting.
 DEFAULT_RUN_CONTEXT: dict[str, Any] = {
-    "thinking_enabled": True,
     "is_plan_mode": False,
     "subagent_enabled": False,
 }

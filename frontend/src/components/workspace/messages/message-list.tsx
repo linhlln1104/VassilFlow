@@ -29,6 +29,7 @@ import {
 } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/core/i18n/hooks";
+import { getArtifactArchiveCandidatesByGroupIndex } from "@/core/messages/artifact-archive";
 import {
   buildConversationChapters,
   CONVERSATION_OUTLINE_MIN_TURNS,
@@ -258,6 +259,7 @@ export function MessageList({
   canRegenerate = false,
   canEdit = false,
   canBranch = false,
+  enableArchiveDownloads = false,
   enableSidecarActions = true,
   sidecarSurface = false,
 }: {
@@ -290,6 +292,7 @@ export function MessageList({
   canRegenerate?: boolean;
   canEdit?: boolean;
   canBranch?: boolean;
+  enableArchiveDownloads?: boolean;
   enableSidecarActions?: boolean;
   sidecarSurface?: boolean;
 }) {
@@ -715,6 +718,8 @@ export function MessageList({
     [thread.isLoading, tokenDebugSteps, tokenUsageInlineMode],
   );
 
+  const archiveCandidates =
+    getArtifactArchiveCandidatesByGroupIndex(groupedMessages);
   const chapters = buildConversationChapters(
     groupedMessages,
     t.conversation.outlineAttachmentFallback,
@@ -916,11 +921,11 @@ export function MessageList({
               }
               return null;
             } else if (group.type === "assistant:present-files") {
-              const files: string[] = [];
+              const files = new Set<string>();
               for (const message of group.messages) {
                 if (hasPresentFiles(message)) {
                   const presentFiles = extractPresentFilesFromMessage(message);
-                  files.push(...presentFiles);
+                  presentFiles.forEach((file) => files.add(file));
                 }
               }
               return (
@@ -933,7 +938,15 @@ export function MessageList({
                       className="mb-4"
                     />
                   )}
-                  <ArtifactFileList files={files} threadId={threadId} />
+                  <ArtifactFileList
+                    files={[...files]}
+                    runId={
+                      enableArchiveDownloads && !thread.isLoading
+                        ? archiveCandidates[groupIndex]?.runId
+                        : undefined
+                    }
+                    threadId={threadId}
+                  />
                   {renderTokenUsage({
                     messages: group.messages,
                     turnUsageMessages,

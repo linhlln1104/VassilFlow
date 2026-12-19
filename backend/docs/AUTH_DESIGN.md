@@ -23,7 +23,9 @@ The [auth router](../app/gateway/routers/auth.py) implements initialization, reg
 
 The signing secret comes from `AUTH_JWT_SECRET` or `{runtime_home}/.jwt_secret`. The fallback is created and persisted with owner-only permissions where supported, so a stable runtime volume preserves sessions across restarts. Changing the secret invalidates existing cookies.
 
-The default JWT lifetime is seven days. Session cookies are HttpOnly and SameSite=Lax. HTTPS requests receive Secure cookies with a lifetime; plain HTTP uses a browser-session cookie, while JWT expiry still applies. Cookie construction uses the forwarded request scheme, so the reverse proxy must control forwarded headers.
+The default JWT lifetime is seven days. Session cookies are HttpOnly and SameSite=Lax. HTTPS requests receive Secure cookies with a lifetime; plain HTTP on a host other than localhost uses a browser-session cookie, while JWT expiry still applies. Cookie construction uses the forwarded request scheme, so the reverse proxy must control forwarded headers.
+
+The login and first-account forms offer **Keep me signed in**, on by default. When it is off, the cookie ends with the browser session. Localhost and HTTPS can keep the cookie for the full token lifetime; plain HTTP on any other host stays session-only unless `VASSILFLOW_AUTH_ALLOW_INSECURE_PERSISTENT_COOKIE=1` is set. The browser remembers the email address, never the password.
 
 ## CSRF and browser origins
 

@@ -119,6 +119,10 @@ class RunJournal(BaseCallbackHandler):
         self._current_run_tool_call_names: dict[str, str] = {}
         self._persisted_tool_message_identities: set[str] = set()
 
+        # Files handed to the user by present_files, in first-seen order
+        self._active_tool_names: dict[str, str] = {}
+        self._presented_files: dict[str, None] = {}
+
     # -- Lifecycle callbacks --
 
     @staticmethod
@@ -343,18 +347,21 @@ class RunJournal(BaseCallbackHandler):
         self._put(event_type="llm.error", category="trace", content=str(error))
 
     def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None, tags=None, metadata=None, inputs=None, **kwargs):
-        """Handle tool start event, cache tool call ID for later correlation"""
-        tool_call_id = str(run_id)
-        logger.debug("Tool start for node %s, tool_call_id=%s, tags=%s", run_id, tool_call_id, tags)
+        """Remember the tool name, which tool end events do not carry."""
+        self._active_tool_names[str(run_id)] = (serialized or {}).get("name") or ""
+        logger.debug("Tool start for node %s, tags=%s", run_id, tags)
 
     def on_tool_end(self, output, *, run_id, parent_run_id=None, **kwargs):
         """Handle tool end event, append message and clear node data"""
+        tool_name = self._active_tool_names.pop(str(run_id), None)
         try:
             if isinstance(output, ToolMessage):
                 msg = cast(ToolMessage, output)
                 self._persist_tool_result_message(msg)
             elif isinstance(output, Command):
                 cmd = cast(Command, output)
+                if tool_name == "present_files":
+                    self._presented_files.update(dict.fromkeys(cmd.update.get("artifacts") or []))
                 messages = cmd.update.get("messages", [])
                 for message in messages:
                     if isinstance(message, BaseMessage):
@@ -365,6 +372,15 @@ class RunJournal(BaseCallbackHandler):
                 logger.warning(f"on_tool_end {run_id}: output is not ToolMessage: {type(output)}")
         finally:
             logger.debug("Tool end for node %s", run_id)
+
+    def record_delivery(self) -> None:
+        """Buffer the ``run.delivery`` event naming the files this run presented."""
+        if self._presented_files:
+            self._put(
+                event_type="run.delivery",
+                category="outputs",
+                content={"by_tool": {"present_files": list(self._presented_files)}},
+            )
 
     # -- Internal methods --
 

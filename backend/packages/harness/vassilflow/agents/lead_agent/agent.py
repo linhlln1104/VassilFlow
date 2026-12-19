@@ -65,6 +65,22 @@ _BOOTSTRAP_SKILL_NAMES = {"bootstrap"}
 _NON_INTERACTIVE_DISABLED_TOOL_NAMES = frozenset({"ask_clarification"})
 
 
+def _resolve_runtime_option(cfg: dict, key: str, agent_value, default):
+    """Resolve a runtime option with ``request > agent config > default`` precedence.
+
+    ``key in cfg`` (not ``cfg.get(key)``) distinguishes "request omitted the
+    field" from "request set it to a falsy value", so a request-supplied
+    ``thinking_enabled: false`` is honored instead of falling through to the
+    agent default. ``agent_value`` is used only when it is not ``None`` (a
+    custom agent's unset field means "do not override" — issue #4336).
+    """
+    if key in cfg:
+        return cfg[key]
+    if agent_value is not None:
+        return agent_value
+    return default
+
+
 def _get_runtime_config(config: RunnableConfig) -> dict:
     """Merge legacy configurable options with LangGraph runtime context."""
     cfg = dict(config.get("configurable", {}) or {})
@@ -412,8 +428,6 @@ def _make_lead_agent(config: RunnableConfig, *, app_config: AppConfig):
     cfg = _get_runtime_config(config)
     resolved_app_config = app_config
 
-    thinking_enabled = cfg.get("thinking_enabled", True)
-    reasoning_effort = cfg.get("reasoning_effort", None)
     requested_model_name: str | None = cfg.get("model_name") or cfg.get("model")
     is_plan_mode = cfg.get("is_plan_mode", False)
     subagent_enabled = cfg.get("subagent_enabled", False)
@@ -437,6 +451,19 @@ def _make_lead_agent(config: RunnableConfig, *, app_config: AppConfig):
     available_skills = _available_skill_names(agent_config, is_bootstrap)
     # Custom agent model from agent config (if any), or None to let _resolve_model_name pick the default
     agent_model_name = agent_config.model if agent_config and agent_config.model else None
+
+    # thinking / reasoning precedence: request > custom agent default > runtime
+    # default (issue #4336). See ``_resolve_runtime_option`` for the falsy-vs-unset
+    # handling.
+    agent_thinking = getattr(agent_config, "thinking_enabled", None) if agent_config else None
+    agent_reasoning = getattr(agent_config, "reasoning_effort", None) if agent_config else None
+    thinking_enabled = bool(_resolve_runtime_option(cfg, "thinking_enabled", agent_thinking, True))
+    reasoning_effort = _resolve_runtime_option(cfg, "reasoning_effort", agent_reasoning, None)
+
+    # Per-agent sampling overrides (temperature / max_tokens) layered on top of
+    # the resolved model profile (issue #4336). None when the agent set none.
+    agent_model_settings = getattr(agent_config, "model_settings", None) if agent_config else None
+    agent_model_overrides = agent_model_settings.model_dump(exclude_none=True) if agent_model_settings else None
 
     # Final model name resolution: request → agent config → global default, with fallback for unknown names
     model_name = _resolve_model_name(requested_model_name or agent_model_name, app_config=resolved_app_config)
@@ -561,7 +588,7 @@ def _make_lead_agent(config: RunnableConfig, *, app_config: AppConfig):
     if skill_setup.describe_skill_tool is not None and (agent_policy is None or agent_policy.allowed_tool_names is None or skill_setup.describe_skill_tool.name in agent_policy.allowed_tool_names):
         final_tools.append(skill_setup.describe_skill_tool)
     return create_agent(
-        model=create_chat_model(name=model_name, thinking_enabled=thinking_enabled, reasoning_effort=reasoning_effort, app_config=resolved_app_config, attach_tracing=False),
+        model=create_chat_model(name=model_name, thinking_enabled=thinking_enabled, reasoning_effort=reasoning_effort, app_config=resolved_app_config, attach_tracing=False, model_overrides=agent_model_overrides),
         tools=final_tools,
         middleware=build_middlewares(
             config,

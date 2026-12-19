@@ -1,7 +1,7 @@
 import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
 
-import type { MCPConfig } from "./types";
+import type { MCPConfig, MCPServerConfig } from "./types";
 
 export class MCPConfigRequestError extends Error {
   readonly status: number;
@@ -36,19 +36,52 @@ export async function loadMCPConfig() {
   return response.json() as Promise<MCPConfig>;
 }
 
-export async function updateMCPConfig(config: MCPConfig) {
-  const response = await fetch(`${getBackendBaseURL()}/api/mcp/config`, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(config),
+async function mutateMCPConfig(
+  path: string,
+  method: "POST" | "PUT" | "DELETE",
+  fallback: string,
+  body?: unknown,
+) {
+  const response = await fetch(`${getBackendBaseURL()}${path}`, {
+    method,
+    ...(body === undefined
+      ? {}
+      : {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
   });
   if (!response.ok) {
     throw new MCPConfigRequestError(
       response.status,
-      await readErrorDetail(response, "Failed to update MCP configuration"),
+      await readErrorDetail(response, fallback),
     );
   }
-  return response.json();
+  return response.json() as Promise<MCPConfig>;
+}
+
+export function createMCPServers(servers: Record<string, MCPServerConfig>) {
+  return mutateMCPConfig(
+    "/api/mcp/config/servers",
+    "POST",
+    "Failed to add MCP servers",
+    { mcp_servers: servers },
+  );
+}
+
+export function updateMCPServer(serverName: string, server: MCPServerConfig) {
+  return mutateMCPConfig(
+    "/api/mcp/config/server",
+    "PUT",
+    "Failed to update MCP server",
+    { server_name: serverName, server },
+  );
+}
+
+export function deleteMCPServer(serverName: string) {
+  return mutateMCPConfig(
+    `/api/mcp/config/servers/${encodeURIComponent(serverName)}`,
+    "DELETE",
+    "Failed to delete MCP server",
+  );
 }

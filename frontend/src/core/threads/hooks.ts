@@ -298,7 +298,11 @@ export function buildVisibleHistoryMessages(
     (message) => !supersededRunIds.has(message.run_id),
   );
   return dedupeMessagesByIdentity([
-    ...visibleRows.map((message) => message.content),
+    // Messages keep the run they belong to, for actions on that run's output.
+    ...visibleRows.map((message) => ({
+      ...message.content,
+      run_id: message.run_id,
+    })),
     ...appendedMessages,
   ]);
 }
@@ -372,10 +376,34 @@ export function buildRunMessagesUrl(
   return normalizedBaseUrl ? url.toString() : `${url.pathname}${url.search}`;
 }
 
+/**
+ * Maps the messages of the latest turn to the run that produced them. Live
+ * messages do not name their run, and history fetched during a run is partial.
+ */
+export function rememberTurnRunId(
+  known: ReadonlyMap<string, string>,
+  messages: Message[],
+  runId: string,
+): Map<string, string> {
+  const next = new Map(known);
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    const identity = messageIdentity(message);
+    if (identity) {
+      next.set(identity, runId);
+    }
+    if (message.type === "human" && !isHiddenFromUIMessage(message)) {
+      break;
+    }
+  }
+  return next;
+}
+
 export function mergeMessages(
   historyMessages: Message[],
   threadMessages: Message[],
   optimisticMessages: Message[],
+  knownRunIds?: ReadonlyMap<string, string>,
 ): Message[] {
   // Only visible live messages should trim overlapping history. Hidden messages
   // are UI control messages in this path, not observability records; any hidden
@@ -383,8 +411,13 @@ export function mergeMessages(
   // separate state channel instead of participating in this overlap heuristic.
 
   const savedTurnDurations = new Map<string, number>();
+  const savedRunIds = new Map(knownRunIds);
   for (const msg of historyMessages) {
     const identity = messageIdentity(msg);
+    const runId = (msg as { run_id?: string }).run_id;
+    if (identity && runId) {
+      savedRunIds.set(identity, runId);
+    }
     if (identity && msg.additional_kwargs?.turn_duration !== undefined) {
       savedTurnDurations.set(
         identity,
@@ -425,20 +458,27 @@ export function mergeMessages(
 
   return merged.map((message) => {
     const identity = messageIdentity(message);
-    if (
-      identity &&
+    if (!identity) {
+      return message;
+    }
+    const restoreRunId =
+      savedRunIds.has(identity) && !(message as { run_id?: string }).run_id;
+    const restoreTurnDuration =
       savedTurnDurations.has(identity) &&
-      message.additional_kwargs?.turn_duration === undefined
-    ) {
-      return {
-        ...message,
+      message.additional_kwargs?.turn_duration === undefined;
+    if (!restoreRunId && !restoreTurnDuration) {
+      return message;
+    }
+    return {
+      ...message,
+      ...(restoreRunId && { run_id: savedRunIds.get(identity) }),
+      ...(restoreTurnDuration && {
         additional_kwargs: {
           ...message.additional_kwargs,
           turn_duration: savedTurnDurations.get(identity),
         },
-      } as Message;
-    }
-    return message;
+      }),
+    } as Message;
   });
 }
 
@@ -754,6 +794,9 @@ export function useThreadStream({
   const [optimisticThreadId, setOptimisticThreadId] = useState<string | null>(
     null,
   );
+  const [finishedRunIds, setFinishedRunIds] = useState<
+    ReadonlyMap<string, string>
+  >(new Map());
   const [liveMessagesThreadId, setLiveMessagesThreadId] = useState<
     string | null
   >(null);
@@ -1014,8 +1057,13 @@ export function useThreadStream({
         });
       }
     },
-    onFinish(state) {
+    onFinish(state, run) {
       listeners.current.onFinish?.(state.values);
+      if (run) {
+        setFinishedRunIds((known) =>
+          rememberTurnRunId(known, state.values.messages ?? [], run.run_id),
+        );
+      }
       pendingUsageBaselineMessageIdsRef.current = new Set(
         messagesRef.current
           .map(messageIdentity)
@@ -1602,6 +1650,7 @@ export function useThreadStream({
     effectiveHistory,
     persistedMessages,
     visibleOptimisticMessages,
+    finishedRunIds,
   );
   const pendingUsageMessages = thread.isLoading
     ? getMessagesAfterBaseline(

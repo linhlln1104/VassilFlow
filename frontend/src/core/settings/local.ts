@@ -48,6 +48,49 @@ export interface LocalSettings {
   };
 }
 
+/** Model choices saved on a custom agent; unset fields do not apply. */
+export type AgentModelDefaults = {
+  model?: string | null;
+  thinking_enabled?: boolean | null;
+  reasoning_effort?: "low" | "medium" | "high" | null;
+};
+
+export function hasAgentModelDefaults(
+  defaults: AgentModelDefaults | null | undefined,
+): defaults is AgentModelDefaults {
+  return (
+    !!defaults?.model ||
+    defaults?.thinking_enabled != null ||
+    defaults?.reasoning_effort != null
+  );
+}
+
+/**
+ * The composer settings an agent chat starts from. The composer always sends a
+ * mode and an effort, so the agent's defaults have to be applied here for them
+ * to reach the run.
+ */
+export function applyAgentModelDefaults(
+  context: LocalSettings["context"],
+  defaults: AgentModelDefaults,
+): LocalSettings["context"] {
+  const next = { ...context };
+  if (defaults.model) {
+    next.model_name = defaults.model;
+  }
+  if (defaults.thinking_enabled === false) {
+    next.mode = "flash";
+    next.reasoning_effort = "minimal";
+  } else if (defaults.thinking_enabled && context.mode === "flash") {
+    next.mode = "thinking";
+    next.reasoning_effort = "low";
+  }
+  if (defaults.reasoning_effort) {
+    next.reasoning_effort = defaults.reasoning_effort;
+  }
+  return next;
+}
+
 function mergeLocalSettings(settings?: Partial<LocalSettings>): LocalSettings {
   return {
     ...DEFAULT_LOCAL_SETTINGS,

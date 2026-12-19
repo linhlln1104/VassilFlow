@@ -91,6 +91,9 @@ Methods and paths below are the native Gateway surface. A route's presence does 
 | GET    | `/api/models/{model_name}`                                      | Get Model Details                   |
 | GET    | `/api/mcp/config`                                               | Get MCP Configuration               |
 | PUT    | `/api/mcp/config`                                               | Update MCP Configuration            |
+| POST   | `/api/mcp/config/servers`                                       | Add MCP Servers                     |
+| PUT    | `/api/mcp/config/server`                                        | Replace One MCP Server              |
+| DELETE | `/api/mcp/config/servers/{server_name}`                         | Delete One MCP Server               |
 | POST   | `/api/mcp/cache/reset`                                          | Reset MCP Tools Cache               |
 | GET    | `/api/memory`                                                   | Get Memory Data                     |
 | DELETE | `/api/memory`                                                   | Clear All Memory Data               |
@@ -185,6 +188,8 @@ Methods and paths below are the native Gateway surface. A route's presence does 
 | GET    | `/api/threads/{thread_id}/runs/{run_id}/messages`               | List Run Messages                   |
 | GET    | `/api/threads/{thread_id}/runs/{run_id}/events`                 | List Run Events                     |
 | GET    | `/api/threads/{thread_id}/runs/{run_id}/workspace-changes`      | Get Run Workspace Changes           |
+| GET    | `/api/threads/{thread_id}/runs/{run_id}/artifacts/archive`      | Describe Run Artifact Archive       |
+| POST   | `/api/threads/{thread_id}/runs/{run_id}/artifacts/archive`      | Download Run Artifact Archive       |
 | GET    | `/api/threads/{thread_id}/token-usage`                          | Thread Token Usage                  |
 | POST   | `/api/runs/stream`                                              | Stateless Stream                    |
 | POST   | `/api/runs/wait`                                                | Stateless Wait                      |

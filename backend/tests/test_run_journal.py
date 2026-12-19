@@ -1238,3 +1238,34 @@ class TestChatModelStartHumanMessage:
         j.on_chat_model_start({}, [], run_id=uuid4(), tags=["lead_agent"])
         await j.flush()
         assert j._first_human_msg is None
+
+
+class TestDeliveryReceipt:
+    @pytest.mark.anyio
+    async def test_names_only_files_presented_to_the_user(self, journal_setup):
+        from langchain_core.messages import ToolMessage
+        from langgraph.types import Command
+
+        j, store = journal_setup
+        calls = [
+            ("present_files", {"artifacts": ["/mnt/user-data/outputs/a.csv"]}),
+            ("present_files", {"artifacts": ["/mnt/user-data/outputs/a.csv", "/mnt/user-data/outputs/b.md"]}),
+            ("present_files", {}),  # rejected path: only an error message
+            ("other_tool", {"artifacts": ["/mnt/user-data/outputs/c.txt"]}),
+        ]
+        for index, (name, update) in enumerate(calls):
+            tool_run_id = uuid4()
+            j.on_tool_start({"name": name}, "", run_id=tool_run_id)
+            j.on_tool_end(Command(update={**update, "messages": [ToolMessage("done", tool_call_id=f"call-{index}")]}), run_id=tool_run_id)
+        j.record_delivery()
+        await j.flush()
+
+        events = await store.list_events("t1", "r1", event_types=["run.delivery"])
+        assert [e["content"] for e in events] == [{"by_tool": {"present_files": ["/mnt/user-data/outputs/a.csv", "/mnt/user-data/outputs/b.md"]}}]
+
+    @pytest.mark.anyio
+    async def test_run_without_presented_files_has_no_receipt(self, journal_setup):
+        j, store = journal_setup
+        j.record_delivery()
+        await j.flush()
+        assert await store.list_events("t1", "r1", event_types=["run.delivery"]) == []

@@ -59,6 +59,7 @@ import { CitationSourcesPanel } from "../citations/citation-sources-panel";
 import { useThread } from "../messages/context";
 import { Tooltip } from "../tooltip";
 
+import { ArtifactTablePreview } from "./artifact-table-preview";
 import { useArtifacts } from "./context";
 import { artifactMarkdownPlugins } from "./markdown-preview-plugins";
 
@@ -105,7 +106,12 @@ export function ArtifactFileDetail({
     return canBrowserPreviewFile(filepath);
   }, [filepath]);
   const isSupportPreview = useMemo(() => {
-    return language === "html" || language === "markdown";
+    return (
+      language === "html" ||
+      language === "markdown" ||
+      language === "csv" ||
+      language === "tsv"
+    );
   }, [language]);
   const toolResult = (() => {
     if (!isWriteFile) {
@@ -123,7 +129,7 @@ export function ArtifactFileDetail({
     isSupportPreview,
     toolResult,
   });
-  const { content, url, error, refetch } = useArtifactContent({
+  const { content, url, isLoading, error, refetch } = useArtifactContent({
     threadId,
     filepath: filepathFromProps,
     enabled: isCodeFile && !isWriteFile,
@@ -312,7 +318,7 @@ export function ArtifactFileDetail({
           <>
             {artifactViewState.canPreview &&
               viewMode === "preview" &&
-              (language === "markdown" || language === "html") && (
+              !isLoading && (
                 <ArtifactFilePreview
                   content={visibleContent}
                   language={language ?? "text"}
@@ -493,6 +499,9 @@ export function ArtifactFilePreview({
         <CitationSourcesPanel sources={citationSources} className="mb-4" />
       </div>
     );
+  }
+  if (language === "csv" || language === "tsv") {
+    return <ArtifactTablePreview content={content ?? ""} language={language} />;
   }
   if (language === "html") {
     return (

@@ -1333,3 +1333,56 @@ def test_no_unknown_key_warning_for_non_openai_class(monkeypatch, caplog):
         factory_module.create_chat_model(name="anthropic")
 
     assert not any("not recognized parameters" in rec.message for rec in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# Per-agent model_overrides (issue #4336)
+# ---------------------------------------------------------------------------
+
+
+def test_model_overrides_layer_on_top_of_profile(monkeypatch):
+    """A caller's model_overrides win over the profile's same-named values."""
+    cfg = _make_app_config([_make_model("base", max_tokens=4096)])
+    _patch_factory(monkeypatch, cfg)
+
+    FakeChatModel.captured_kwargs = {}
+    factory_module.create_chat_model(name="base", model_overrides={"temperature": 0.2, "max_tokens": 12000})
+
+    assert FakeChatModel.captured_kwargs.get("temperature") == 0.2
+    assert FakeChatModel.captured_kwargs.get("max_tokens") == 12000
+
+
+def test_model_overrides_ignore_none_values(monkeypatch):
+    """A None override never clobbers a configured profile value."""
+    cfg = _make_app_config([_make_model("base", max_tokens=4096)])
+    _patch_factory(monkeypatch, cfg)
+
+    FakeChatModel.captured_kwargs = {}
+    factory_module.create_chat_model(name="base", model_overrides={"temperature": None, "max_tokens": None})
+
+    assert "temperature" not in FakeChatModel.captured_kwargs
+    assert FakeChatModel.captured_kwargs.get("max_tokens") == 4096
+
+
+def test_model_overrides_none_is_a_noop(monkeypatch):
+    """Passing model_overrides=None leaves the profile untouched."""
+    cfg = _make_app_config([_make_model("base", max_tokens=4096)])
+    _patch_factory(monkeypatch, cfg)
+
+    FakeChatModel.captured_kwargs = {}
+    factory_module.create_chat_model(name="base", model_overrides=None)
+
+    assert FakeChatModel.captured_kwargs.get("max_tokens") == 4096
+
+
+def test_codex_still_strips_overridden_max_tokens(monkeypatch):
+    """Codex drops max_tokens even when it arrived via an override, so the
+    provider-specific normalization still governs the merged value."""
+    cfg = _make_app_config([_make_model("codex", use="vassilflow.models.openai_codex_provider:CodexChatModel")])
+    _patch_factory(monkeypatch, cfg, model_class=FakeCodexChatModel)
+    monkeypatch.setattr(codex_provider_module, "CodexChatModel", FakeCodexChatModel)
+
+    FakeChatModel.captured_kwargs = {}
+    factory_module.create_chat_model(name="codex", model_overrides={"max_tokens": 9999})
+
+    assert "max_tokens" not in FakeChatModel.captured_kwargs

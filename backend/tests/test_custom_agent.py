@@ -628,6 +628,9 @@ class TestAgentsAPI:
                 "model": None,
                 "tool_groups": ["file:read", "file:write"],
                 "skills": ["sample-skill"],
+                "model_settings": None,
+                "thinking_enabled": None,
+                "reasoning_effort": None,
                 "soul": response.json()["agents"][0]["soul"],
                 "product": {
                     "id": "builtin:sample",

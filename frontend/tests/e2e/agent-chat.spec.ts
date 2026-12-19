@@ -56,6 +56,88 @@ const MOCK_SAMPLE_AGENT = {
 };
 
 test.describe("Agent chat", () => {
+  test("model settings saved on an agent apply to its chats only", async ({
+    page,
+  }) => {
+    const agent = {
+      ...MOCK_AGENTS[0]!,
+      model: null as string | null,
+      thinking_enabled: null as boolean | null,
+    };
+    mockLangGraphAPI(page, { agents: [agent] });
+    await page.route("**/api/models", (route) =>
+      route.fulfill({
+        json: {
+          models: ["alpha", "beta"].map((name) => ({
+            id: name,
+            name,
+            model: name,
+            display_name: name,
+            supports_thinking: true,
+          })),
+          token_usage: { enabled: false },
+        },
+      }),
+    );
+    let saved: Record<string, unknown> | undefined;
+    await page.route("**/api/agents/test-agent", (route) => {
+      if (route.request().method() !== "PUT") {
+        return route.fallback();
+      }
+      saved = route.request().postDataJSON() as Record<string, unknown>;
+      Object.assign(agent, saved);
+      return route.fulfill({ json: agent });
+    });
+    const contexts: Record<string, unknown>[] = [];
+    await page.route("**/runs/stream", (route) => {
+      const body = route.request().postDataJSON() as {
+        context: Record<string, unknown>;
+      };
+      contexts.push(body.context);
+      return handleRunStream(route);
+    });
+
+    await page.goto("/workspace/agents");
+    await page
+      .getByRole("button", { name: "Model settings" })
+      .click({ timeout: 15_000 });
+    const dialog = page.getByRole("dialog", { name: "Model settings" });
+    await dialog.getByRole("combobox").first().click();
+    await page.getByRole("option", { name: "beta" }).click();
+    await dialog.getByRole("spinbutton").first().fill("0.2");
+    await dialog.getByRole("combobox").nth(1).click();
+    await page.getByRole("option", { name: "Off" }).click();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    expect(saved).toEqual({
+      model: "beta",
+      model_settings: { temperature: 0.2, max_tokens: null },
+      thinking_enabled: false,
+      reasoning_effort: null,
+    });
+
+    for (const path of [
+      "/workspace/agents/test-agent/chats/new",
+      "/workspace/chats/new",
+    ]) {
+      await page.goto(path);
+      const input = page.getByPlaceholder(/how can i assist you/i);
+      await expect(input).toBeEnabled({ timeout: 15_000 });
+      const sent = contexts.length;
+      await input.fill("Hello");
+      await input.press("Enter");
+      await expect.poll(() => contexts.length).toBe(sent + 1);
+    }
+    expect(contexts[0]).toMatchObject({
+      model_name: "beta",
+      thinking_enabled: false,
+    });
+    expect(contexts[1]).toMatchObject({
+      model_name: "alpha",
+      thinking_enabled: true,
+    });
+  });
+
   test("agent gallery page loads and shows agents", async ({ page }) => {
     mockLangGraphAPI(page, { agents: MOCK_AGENTS });
 

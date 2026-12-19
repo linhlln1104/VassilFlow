@@ -5,6 +5,8 @@ import { mockLangGraphAPI } from "./utils/mock-api";
 const ARTIFACT_PATH = "/artifact-fixtures/report.html";
 const MARKDOWN_ARTIFACT_PATH = "/artifact-fixtures/report.md";
 const JSON_ARTIFACT_PATH = "/artifact-fixtures/report.json";
+const CSV_ARTIFACT_PATH = "/artifact-fixtures/cities.csv";
+const CSV_THREAD_ID = "00000000-0000-0000-0000-000000003124";
 const IN_PROGRESS_THREAD_ID = "00000000-0000-0000-0000-000000003119";
 const COMPLETE_THREAD_ID = "00000000-0000-0000-0000-000000003120";
 const MARKDOWN_THREAD_ID = "00000000-0000-0000-0000-000000003121";
@@ -58,6 +60,38 @@ function writeFileMessages({
 }
 
 test.describe("Artifact preview stability", () => {
+  test("shows a CSV artifact as a table", async ({ page }) => {
+    mockLangGraphAPI(page, {
+      threads: [
+        {
+          thread_id: CSV_THREAD_ID,
+          title: "CSV artifact preview",
+          messages: writeFileMessages({
+            path: CSV_ARTIFACT_PATH,
+            content: 'city,note\n"Huế","one, two"\nĐà Nẵng,plain',
+            toolResult: "OK",
+          }),
+        },
+      ],
+    });
+
+    await page.goto(`/workspace/chats/${CSV_THREAD_ID}`);
+    await page.getByText(CSV_ARTIFACT_PATH).click({ timeout: 15_000 });
+
+    const table = page.getByTestId("artifact-table-preview");
+    await expect(
+      table.getByRole("columnheader", { name: "city" }),
+    ).toBeVisible();
+    await expect(table.getByRole("cell", { name: "one, two" })).toBeVisible();
+    await expect(table.getByText("2 rows")).toBeVisible();
+
+    await table.getByRole("checkbox").uncheck();
+    await expect(table.getByText("3 rows")).toBeVisible();
+    await expect(
+      table.getByRole("columnheader", { name: "Column 1" }),
+    ).toBeVisible();
+  });
+
   test("renders preview iframe for an in-progress write artifact", async ({
     page,
   }) => {

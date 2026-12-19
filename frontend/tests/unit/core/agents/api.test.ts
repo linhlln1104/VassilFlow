@@ -31,6 +31,7 @@ import {
   checkAgentName,
   listAgentCatalog,
   listAgents,
+  updateAgent,
 } from "@/core/agents/api";
 import { fetch as fetcher } from "@/core/api/fetcher";
 
@@ -337,5 +338,39 @@ describe("listAgentCatalog", () => {
     ]);
     expect(catalog.agents[0]!.product.readiness[0]!.required).toBe(false);
     expect(catalog.agents[0]!.product.missing_requirements).toEqual([]);
+  });
+});
+
+describe("updateAgent", () => {
+  test("serializes per-agent model settings into the request body (issue #4336)", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        name: "researcher",
+        description: "",
+        model: "agent-model",
+        tool_groups: null,
+        skills: null,
+        model_settings: { temperature: 0.2, max_tokens: 12000 },
+        thinking_enabled: true,
+        reasoning_effort: "high",
+      }),
+    );
+
+    await updateAgent("researcher", {
+      model: "agent-model",
+      model_settings: { temperature: 0.2, max_tokens: 12000 },
+      thinking_enabled: true,
+      reasoning_effort: "high",
+    });
+
+    const [, init] = mockedFetch.mock.calls[0]!;
+    expect(init?.method).toBe("PUT");
+    const body = JSON.parse(init?.body as string);
+    expect(body).toMatchObject({
+      model: "agent-model",
+      model_settings: { temperature: 0.2, max_tokens: 12000 },
+      thinking_enabled: true,
+      reasoning_effort: "high",
+    });
   });
 });

@@ -12,8 +12,10 @@ import {
   DEFAULT_LOCAL_SETTINGS,
   LOCAL_SETTINGS_KEY,
   THREAD_MODEL_KEY_PREFIX,
+  applyAgentModelDefaults,
   getLocalSettings,
   getThreadModelName,
+  hasAgentModelDefaults,
   hasSeenAgentCreateSaveHint,
   markAgentCreateSaveHintSeen,
   saveLocalSettings,
@@ -155,5 +157,43 @@ describe("VassilFlow localStorage keys", () => {
     expect(
       localStorage.getItem(`${OLD_STORAGE_PREFIX}.agent-create.save-hint-seen`),
     ).toBe("1");
+  });
+});
+
+describe("agent model defaults", () => {
+  const context = {
+    model_name: "last-used",
+    mode: "pro",
+    reasoning_effort: "medium",
+  } as const;
+
+  test("ignores agents without saved model settings", () => {
+    expect(hasAgentModelDefaults(null)).toBe(false);
+    expect(hasAgentModelDefaults({ model: null, thinking_enabled: null })).toBe(
+      false,
+    );
+    expect(hasAgentModelDefaults({ thinking_enabled: false })).toBe(true);
+  });
+
+  test("prefers the agent's model over the last one used elsewhere", () => {
+    expect(applyAgentModelDefaults(context, { model: "agent-model" })).toEqual({
+      ...context,
+      model_name: "agent-model",
+    });
+  });
+
+  test("maps thinking to a composer mode", () => {
+    expect(
+      applyAgentModelDefaults(context, { thinking_enabled: false }),
+    ).toMatchObject({ mode: "flash", reasoning_effort: "minimal" });
+    expect(
+      applyAgentModelDefaults(context, { thinking_enabled: true }).mode,
+    ).toBe("pro");
+    expect(
+      applyAgentModelDefaults(
+        { ...context, mode: "flash", reasoning_effort: "minimal" },
+        { thinking_enabled: true, reasoning_effort: "high" },
+      ),
+    ).toMatchObject({ mode: "thinking", reasoning_effort: "high" });
   });
 });

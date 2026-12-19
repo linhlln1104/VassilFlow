@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.gateway.deps import get_config
 from app.gateway.routers import skills as skills_router
 from app.gateway.routers import uploads as uploads_router
+from vassilflow.config.extensions_config import reset_extensions_config
 from vassilflow.skills.storage import get_or_new_skill_storage
 from vassilflow.skills.types import Skill
 
@@ -421,17 +422,22 @@ def test_update_skill_refreshes_prompt_cache_before_return(monkeypatch, tmp_path
 
     mock_storage = SimpleNamespace(load_skills=_load_skills)
     monkeypatch.setattr("app.gateway.routers.skills.get_or_new_skill_storage", lambda **kwargs: mock_storage)
-    monkeypatch.setattr("app.gateway.routers.skills.get_extensions_config", lambda: SimpleNamespace(mcp_servers={}, skills={}))
-    monkeypatch.setattr("app.gateway.routers.skills.reload_extensions_config", lambda: None)
-    monkeypatch.setattr(skills_router.ExtensionsConfig, "resolve_config_path", staticmethod(lambda: config_path))
+    # Toggling a skill must leave MCP servers, and their unresolved secrets, as written.
+    servers = {"docs": {"command": "npx", "env": {"TOKEN": "$DOCS_TOKEN"}}}
+    config_path.write_text(json.dumps({"mcpServers": servers, "mcpInterceptors": []}), encoding="utf-8")
+    monkeypatch.setenv("DOCS_TOKEN", "real-token")
+    monkeypatch.setenv("VASSILFLOW_EXTENSIONS_CONFIG_PATH", str(config_path))
     monkeypatch.setattr("app.gateway.routers.skills.refresh_skills_system_prompt_cache_async", _refresh)
 
     app = _make_test_app(SimpleNamespace())
 
-    with TestClient(app) as client:
-        response = client.put("/api/skills/demo-skill", json={"enabled": False})
+    try:
+        with TestClient(app) as client:
+            response = client.put("/api/skills/demo-skill", json={"enabled": False})
+    finally:
+        reset_extensions_config()
 
     assert response.status_code == 200
     assert response.json()["enabled"] is False
     assert refresh_calls == ["refresh"]
-    assert json.loads(config_path.read_text(encoding="utf-8")) == {"mcpServers": {}, "skills": {"public:demo-skill": {"enabled": False}}}
+    assert json.loads(config_path.read_text(encoding="utf-8")) == {"mcpServers": servers, "mcpInterceptors": [], "skills": {"public:demo-skill": {"enabled": False}}}

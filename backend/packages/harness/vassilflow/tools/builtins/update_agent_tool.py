@@ -23,7 +23,7 @@ import yaml
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from langgraph.types import Command
-from pydantic import BeforeValidator
+from pydantic import BaseModel, BeforeValidator
 
 from vassilflow.config.agents_config import load_agent_config, validate_agent_name
 from vassilflow.config.app_config import get_app_config
@@ -34,6 +34,12 @@ from vassilflow.tools.types import Runtime
 logger = logging.getLogger(__name__)
 
 _NULLISH_STRINGS = frozenset({"null", "none", "undefined"})
+
+_MODEL_BEHAVIOR_FIELDS: tuple[str, ...] = (
+    "model_settings",
+    "thinking_enabled",
+    "reasoning_effort",
+)
 
 
 def _stage_temp(path: Path, text: str) -> Path:
@@ -191,6 +197,22 @@ def update_agent(
         config_data["skills"] = new_skills
     if skills is not None and skills != existing_cfg.skills:
         updated_fields.append("skills")
+
+    # This tool intentionally does not expose the #4336 model-behavior fields
+    # as LLM-callable arguments yet, but it still rewrites config.yaml when any
+    # of its supported fields changes. Carry those values forward explicitly so
+    # an agent refining its description/model/skills cannot erase UI/API-owned
+    # defaults such as temperature or reasoning effort.
+    for key in _MODEL_BEHAVIOR_FIELDS:
+        value = getattr(existing_cfg, key, None)
+        if value is None:
+            continue
+        if isinstance(value, BaseModel):
+            dumped = value.model_dump(exclude_none=True)
+            if dumped:
+                config_data[key] = dumped
+        else:
+            config_data[key] = value
 
     config_changed = bool({"description", "model", "tool_groups", "skills"} & set(updated_fields))
 

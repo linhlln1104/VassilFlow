@@ -45,7 +45,9 @@ Routing hints are soft model preferences, not authorization. `mode: off` disable
 
 `tool_call_timeout` applies to individual stdio calls. HTTP/SSE use their transport timeout behavior; a stdio-only timeout configured on those transports is ignored with a warning. Stdio sessions are pooled; the HTTP/SSE lifecycle differs and should not be inferred from the stdio implementation.
 
-After editing configuration, reset the MCP cache through the admin API or restart Gateway when validating a changed server. Do not assume an already-running graph has adopted a newly edited schema. The endpoints are `/api/mcp/config` and `/api/mcp/cache/reset`; authentication, CSRF, and role checks apply.
+Administrators can also add, edit, enable and delete servers in **Settings > Tools**. Paste the JSON a server publishes, with or without the `mcpServers` wrapper. A bare `url` is read as `http`, and `streamable-http` is accepted as another name for it. Changes made there take effect on the next run. Secrets are shown as `***`; leave that value to keep the stored secret. Server names may use letters, digits, hyphens and underscores.
+
+After editing the file by hand, reset the MCP cache through the admin API or restart Gateway when validating a changed server. Do not assume an already-running graph has adopted a newly edited schema. The endpoints are `/api/mcp/config`, `/api/mcp/config/servers`, `/api/mcp/config/server` and `/api/mcp/cache/reset`; authentication, CSRF, and role checks apply.
 
 The configuration file uses `mcpServers`, while the HTTP update body uses `mcp_servers`. API-managed stdio commands must be single executable names from an allowlist (default `npx` and `uvx`); `VASSILFLOW_MCP_STDIO_COMMAND_ALLOWLIST` adds names. The custom executable in the file example above requires that additional configuration if submitted through the API. Local configuration files are a separate trusted boundary. GET responses mask environment/header values and OAuth secrets; the update router preserves existing masked values according to its merge rules.
 

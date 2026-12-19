@@ -7,6 +7,7 @@ rs.mock("@/core/api/fetcher", () => ({
 
 import { fetch } from "@/core/api/fetcher";
 import { MCPConfigRequestError, loadMCPConfig } from "@/core/mcp/api";
+import { applyMCPServerChange } from "@/core/mcp/hooks";
 
 const mockedFetch = rs.mocked(fetch);
 
@@ -80,5 +81,56 @@ describe("useMCPConfig retry policy", () => {
     ).rejects.toBeInstanceOf(MCPConfigRequestError);
 
     expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("applyMCPServerChange", () => {
+  const server = { enabled: true, description: "", url: "https://mcp.test" };
+
+  beforeEach(() => {
+    mockedFetch.mockReset();
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ mcp_servers: {} }),
+    } as Response);
+  });
+
+  it("sends only the server being changed", async () => {
+    await applyMCPServerChange({
+      operation: "create",
+      servers: { docs: server },
+    });
+    await applyMCPServerChange({
+      operation: "update",
+      serverName: "docs",
+      server,
+    });
+
+    const [create, update] = mockedFetch.mock.calls;
+    expect(create![0]).toMatch(/\/api\/mcp\/config\/servers$/);
+    expect(create![1]?.method).toBe("POST");
+    expect(JSON.parse(create![1]?.body as string)).toEqual({
+      mcp_servers: { docs: server },
+    });
+    expect(update![0]).toMatch(/\/api\/mcp\/config\/server$/);
+    expect(update![1]?.method).toBe("PUT");
+    expect(JSON.parse(update![1]?.body as string)).toEqual({
+      server_name: "docs",
+      server,
+    });
+  });
+
+  it("encodes the name when deleting and reports the server's reason", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({ detail: "not found" }),
+    } as Response);
+
+    await expect(
+      applyMCPServerChange({ operation: "delete", serverName: "a/b c" }),
+    ).rejects.toThrow("not found");
+    expect(mockedFetch.mock.calls[0]![0]).toMatch(/\/servers\/a%2Fb%20c$/);
+    expect(mockedFetch.mock.calls[0]![1]).toEqual({ method: "DELETE" });
   });
 });

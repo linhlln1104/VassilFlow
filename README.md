@@ -667,6 +667,12 @@ The Web UI composer can polish draft input before sending. The rewrite runs as a
 
 Unsent composer text is kept per conversation for the current browser tab, so a reload or a switch to another chat does not lose it. Drafts stay in the browser (`sessionStorage`), never include attachments, and are cleared on sign-out.
 
+When a reply presents several files, **Download current versions** saves them as one ZIP. Files changed since that reply are included as they are now; replies made before this feature have no ZIP button. CSV and TSV files open as a table showing the first 200 rows and 50 columns.
+
+A custom agent can have its own model, temperature, output limit and thinking settings: open **Model settings** on its card. Its chats start from those settings, and what you pick in the composer still wins.
+
+Administrators can add, edit and delete MCP servers in **Settings > Tools** by pasting the JSON a server publishes.
+
 The composer also accepts voice input in browsers that support speech recognition, such as Chrome and Edge. The browser or system speech service processes the audio; VassilFlow receives only the transcribed text. Dictation follows the browser language, or Chinese when the UI is set to Chinese.
 
 ```

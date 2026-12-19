@@ -5,6 +5,7 @@ import {
   InfoIcon,
   MessageSquareIcon,
   PinIcon,
+  Settings2Icon,
   Trash2Icon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -42,6 +43,8 @@ import {
 import type { Agent } from "@/core/agents";
 import { useI18n } from "@/core/i18n/hooks";
 import { cn } from "@/lib/utils";
+
+import { AgentSettingsDialog } from "./agent-settings-dialog";
 
 interface AgentCardProps {
   agent: Agent;
@@ -97,6 +100,7 @@ export function AgentCard({
   const router = useRouter();
   const deleteAgent = useDeleteAgent();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const displayName = agent.product.display_name;
   const AgentIcon = iconForAgent(agent.product.icon);
   const originLabel =
@@ -235,6 +239,22 @@ export function AgentCard({
             {launchLabel}
           </Button>
           <div className="flex gap-1">
+            {agent.product.management.can_edit && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8 shrink-0"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-label={t.agents.settings}
+                  >
+                    <Settings2Icon className="h-3.5 w-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t.agents.settings}</TooltipContent>
+              </Tooltip>
+            )}
             {agent.product.management.can_delete && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -254,6 +274,16 @@ export function AgentCard({
           </div>
         </CardFooter>
       </Card>
+
+      {/* Model settings — mounted only while open so its form state always
+          re-seeds from the latest agent props (avoids stale values on reopen). */}
+      {settingsOpen && (
+        <AgentSettingsDialog
+          agent={agent}
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+        />
+      )}
 
       {/* Delete Confirm */}
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>

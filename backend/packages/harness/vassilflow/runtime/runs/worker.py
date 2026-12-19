@@ -435,6 +435,7 @@ async def run_agent(
         # Flush any buffered journal events and persist completion data
         if journal is not None:
             try:
+                journal.record_delivery()
                 await journal.flush()
             except Exception:
                 logger.warning("Failed to flush journal for run %s", run_id, exc_info=True)

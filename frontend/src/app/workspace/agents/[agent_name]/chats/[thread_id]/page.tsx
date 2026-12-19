@@ -74,6 +74,7 @@ export default function AgentChatPage() {
           inputContextHeader={extension.inputContextHeader}
           inputInitialValue={extension.inputInitialValue}
           inputDisabled={isAgentUnavailable}
+          agentDefaults={agent}
           submitOptions={extension.submitOptions}
           newChatPath={`/workspace/agents/${agentName}/chats/new`}
           threadPath={extension.threadPath ?? resolveAgentThreadPath}

@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import tempfile
 from pathlib import Path
@@ -11,7 +10,7 @@ from app.gateway.deps import get_config
 from app.gateway.path_utils import resolve_thread_virtual_path
 from vassilflow.agents.lead_agent.prompt import refresh_skills_system_prompt_cache_async
 from vassilflow.config.app_config import AppConfig
-from vassilflow.config.extensions_config import ExtensionsConfig, SkillStateConfig, get_extensions_config, reload_extensions_config
+from vassilflow.config.extensions_config import update_extensions_file
 from vassilflow.skills import Skill
 from vassilflow.skills.installer import SkillAlreadyExistsError, SkillSecurityScanError
 from vassilflow.skills.security_scanner import scan_skill_content
@@ -388,24 +387,10 @@ async def update_skill(skill_id: str, request: SkillUpdateRequest, config: AppCo
         skill = _find_skill_by_identifier(skills, skill_id)
         config_key = skill_config_key(skill.name, skill.category)
 
-        config_path = ExtensionsConfig.resolve_config_path()
-        if config_path is None:
-            config_path = Path.cwd().parent / "extensions_config.json"
-            logger.info(f"No existing extensions config found. Creating new config at: {config_path}")
+        def set_enabled(document: dict) -> None:
+            document.setdefault("skills", {})[config_key] = {"enabled": request.enabled}
 
-        extensions_config = get_extensions_config()
-        extensions_config.skills[config_key] = SkillStateConfig(enabled=request.enabled)
-
-        config_data = {
-            "mcpServers": {name: server.model_dump() for name, server in extensions_config.mcp_servers.items()},
-            "skills": {name: {"enabled": skill_config.enabled} for name, skill_config in extensions_config.skills.items()},
-        }
-
-        with open(config_path, "w", encoding="utf-8") as f:
-            json.dump(config_data, f, indent=2)
-
-        logger.info(f"Skills configuration updated and saved to: {config_path}")
-        reload_extensions_config()
+        await asyncio.to_thread(update_extensions_file, set_enabled)
         await refresh_skills_system_prompt_cache_async()
 
         skills = get_or_new_skill_storage(app_config=config).load_skills(enabled_only=False)

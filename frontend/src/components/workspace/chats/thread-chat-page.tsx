@@ -59,6 +59,7 @@ import {
 import { useModels } from "@/core/models/hooks";
 import { useNotification } from "@/core/notification/hooks";
 import { useLocalSettings, useThreadSettings } from "@/core/settings";
+import type { AgentModelDefaults } from "@/core/settings/local";
 import { useComposerDraft } from "@/core/threads/composer-draft";
 import {
   useBranchThread,
@@ -84,6 +85,8 @@ export type ThreadChatPageProps = {
   inputContextHeader?: ReactNode;
   inputInitialValue?: string;
   inputDisabled?: boolean;
+  /** Model settings saved on the agent this chat belongs to. */
+  agentDefaults?: AgentModelDefaults | null;
   submitOptions?: SendMessageOptions;
   newChatPath?: string;
   threadPath?: (threadId: string) => string;
@@ -98,6 +101,7 @@ export function ThreadChatPage({
   inputContextHeader,
   inputInitialValue,
   inputDisabled = false,
+  agentDefaults,
   submitOptions,
   newChatPath = "/workspace/chats/new",
   threadPath,
@@ -129,7 +133,7 @@ export function ThreadChatPage({
   // the moment the user submits so the UI animates immediately, even though
   // `isNewThread` stays true until the backend actually creates the thread.
   const [isWelcomeMode, setIsWelcomeMode] = useState(isNewThread);
-  const [settings, setSettings] = useThreadSettings(threadId);
+  const [settings, setSettings] = useThreadSettings(threadId, agentDefaults);
   const runtimeContext = settings.context;
   const resolveThreadPath = useCallback(
     (createdThreadId: string) =>
@@ -539,6 +543,7 @@ export function ThreadChatPage({
                   historyError={historyError}
                   retryHistory={retryHistory}
                   tokenUsageInlineMode={tokenUsageInlineMode}
+                  enableArchiveDownloads={!isMock && !staticDemoThread}
                   canRegenerate={
                     !isNewThread &&
                     !isMock &&
@@ -680,8 +685,12 @@ export function ThreadChatPage({
                         isUploading ||
                         hasOpenHumanInput
                       }
-                      onContextChange={(context) =>
-                        setSettings("context", context)
+                      onContextChange={
+                        // The composer picks a model on its own when none is
+                        // set; wait until the agent's defaults are known.
+                        inputDisabled
+                          ? undefined
+                          : (context) => setSettings("context", context)
                       }
                       onSubmit={handleSubmit}
                       onStop={handleStop}

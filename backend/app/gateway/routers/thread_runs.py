@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import uuid
 from typing import Any, Literal
 
@@ -20,21 +21,28 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from langchain_core.messages import BaseMessage
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
+from app.gateway.artifact_archive import ArtifactArchiveError, ArtifactArchiveResult, build_artifact_archive
 from app.gateway.authz import require_permission
 from app.gateway.capability_inputs import CapabilityInputEnvelope
 from app.gateway.context_usage import build_context_usage
 from app.gateway.deps import get_checkpointer, get_current_user, get_feedback_repo, get_run_event_store, get_run_manager, get_run_store, get_stream_bridge
+from app.gateway.internal_auth import get_trusted_internal_owner_user_id
 from app.gateway.pagination import trim_run_message_page
 from app.gateway.services import sse_consumer, start_run, wait_for_run_completion
 from vassilflow.agents.middlewares.dynamic_context_middleware import strip_injected_user_message_id_suffix
+from vassilflow.config.app_config import get_app_config
+from vassilflow.config.paths import get_paths, make_safe_user_id
 from vassilflow.runtime import RunRecord, RunStatus, serialize_channel_values_for_api
+from vassilflow.runtime.user_context import get_effective_user_id
 from vassilflow.utils.messages import ORIGINAL_USER_CONTENT_KEY, get_original_user_content_text, message_to_text
 from vassilflow.workspace_changes import get_workspace_changes_response
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/threads", tags=["runs"])
 REGENERATE_HISTORY_SCAN_LIMIT = 200
+_artifact_archive_slots = asyncio.Semaphore(4)
 
 
 def compute_run_durations(runs) -> dict[str, int]:
@@ -127,6 +135,10 @@ class RunResponse(BaseModel):
     subagent_tokens: int = 0
     middleware_tokens: int = 0
     message_count: int = 0
+
+
+class ArtifactArchiveManifestResponse(BaseModel):
+    file_count: int
 
 
 class ThreadTokenUsageModelBreakdown(BaseModel):
@@ -857,6 +869,143 @@ async def list_run_messages(
                         content["additional_kwargs"]["turn_duration"] = duration
 
     return {"data": data, "has_more": has_more}
+
+
+def _archive_response_chunks(result: ArtifactArchiveResult):
+    try:
+        while chunk := result.file.read(1024 * 1024):
+            yield chunk
+    finally:
+        result.file.close()
+
+
+async def _build_archive_without_abandoning_worker(
+    outputs_dir,
+    user_data_dir,
+    presented_paths: list[str],
+    *,
+    extra_reserved_dir_names: set[str],
+) -> ArtifactArchiveResult:
+    if _artifact_archive_slots.locked():
+        raise ArtifactArchiveError("Too many artifact archives are being created; try again shortly", 429)
+    await _artifact_archive_slots.acquire()
+    build_task = asyncio.create_task(
+        asyncio.to_thread(
+            build_artifact_archive,
+            outputs_dir,
+            presented_paths,
+            user_data_dir=user_data_dir,
+            extra_reserved_dir_names=extra_reserved_dir_names,
+        )
+    )
+    try:
+        return await asyncio.shield(build_task)
+    except asyncio.CancelledError:
+        while not build_task.done():
+            try:
+                await asyncio.shield(build_task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not build_task.cancelled():
+            try:
+                build_task.result().file.close()
+            except Exception:
+                pass
+        raise
+    finally:
+        _artifact_archive_slots.release()
+
+
+def _presented_files_from_delivery(events: list[dict]) -> list[str]:
+    if len(events) != 1:
+        raise HTTPException(status_code=409, detail="This response has no verified artifact delivery")
+    content = events[0].get("content")
+    by_tool = content.get("by_tool") if isinstance(content, dict) else None
+    presented = by_tool.get("present_files") if isinstance(by_tool, dict) else None
+    if not isinstance(presented, list) or not presented or any(not isinstance(path, str) for path in presented):
+        raise HTTPException(status_code=409, detail="This response has no verified artifact delivery")
+    return presented
+
+
+async def _archive_presented_paths(thread_id: str, run_id: str, request: Request) -> list[str]:
+    run = await get_run_store(request).get(run_id)
+    if run is None or run.get("thread_id") != thread_id:
+        raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+    if run.get("status") in {RunStatus.pending.value, RunStatus.running.value}:
+        raise HTTPException(status_code=409, detail="This run has not finished")
+
+    events = await get_run_event_store(request).list_events(
+        thread_id,
+        run_id,
+        event_types=["run.delivery"],
+        limit=2,
+    )
+    return _presented_files_from_delivery(events)
+
+
+@router.get(
+    "/{thread_id}/runs/{run_id}/artifacts/archive",
+    response_model=ArtifactArchiveManifestResponse,
+)
+@require_permission("runs", "read", owner_check=True, require_existing=True)
+async def get_run_artifact_archive_manifest(
+    thread_id: str,
+    run_id: str,
+    request: Request,
+) -> ArtifactArchiveManifestResponse:
+    """Return the verified terminal delivery count used by the archive."""
+    presented_paths = await _archive_presented_paths(thread_id, run_id, request)
+    return ArtifactArchiveManifestResponse(file_count=len(dict.fromkeys(presented_paths)))
+
+
+@router.post("/{thread_id}/runs/{run_id}/artifacts/archive")
+@require_permission("runs", "read", owner_check=True, require_existing=True)
+async def create_run_artifact_archive(
+    thread_id: str,
+    run_id: str,
+    request: Request,
+) -> StreamingResponse:
+    """Download the current contents of the files presented by one terminal run."""
+    presented_paths = await _archive_presented_paths(thread_id, run_id, request)
+
+    if await get_run_manager(request).has_inflight(thread_id):
+        raise HTTPException(status_code=409, detail="Files may still change while a run is active; try again when it finishes")
+
+    raw_owner_user_id = get_trusted_internal_owner_user_id(request)
+    effective_user_id = make_safe_user_id(raw_owner_user_id) if raw_owner_user_id else get_effective_user_id()
+    paths = get_paths()
+    try:
+        result = await _build_archive_without_abandoning_worker(
+            paths.sandbox_outputs_dir(thread_id, user_id=effective_user_id),
+            paths.sandbox_user_data_dir(thread_id, user_id=effective_user_id),
+            presented_paths,
+            extra_reserved_dir_names={get_app_config().tool_output.storage_subdir},
+        )
+    except ArtifactArchiveError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    safe_run_id = re.sub(r"[^A-Za-z0-9_-]", "", run_id)[:32] or "run"
+    logger.info(
+        "Created artifact archive thread_id=%s run_id=%s members=%d input_bytes=%d output_bytes=%d",
+        thread_id,
+        run_id,
+        result.member_count,
+        result.input_bytes,
+        result.size,
+    )
+    return StreamingResponse(
+        _archive_response_chunks(result),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="artifacts-{safe_run_id}.zip"',
+            "Content-Length": str(result.size),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+        background=BackgroundTask(result.file.close),
+    )
 
 
 @router.get("/{thread_id}/runs/{run_id}/events")

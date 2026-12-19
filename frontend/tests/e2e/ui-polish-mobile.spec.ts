@@ -34,6 +34,8 @@ test.describe("UI polish mobile regressions", () => {
   }) => {
     mockLangGraphAPI(page);
     await page.goto("/workspace/chats/new");
+    // The theme provider sets the class itself while the page hydrates.
+    await expect(page.getByPlaceholder(/how can i assist you/i)).toBeVisible();
 
     const readRing = () =>
       page.evaluate(() =>

@@ -1,6 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
-import { loadMCPConfig, MCPConfigRequestError, updateMCPConfig } from "./api";
+import {
+  createMCPServers,
+  deleteMCPServer,
+  loadMCPConfig,
+  MCPConfigRequestError,
+  updateMCPServer,
+} from "./api";
+import type { MCPConfig, MCPServerConfig } from "./types";
 
 export function useMCPConfig() {
   const { data, isLoading, error } = useQuery({
@@ -12,35 +20,34 @@ export function useMCPConfig() {
   return { config: data, isLoading, error };
 }
 
-export function useEnableMCPServer() {
+export type MCPServerChange =
+  | { operation: "create"; servers: Record<string, MCPServerConfig> }
+  | { operation: "update"; serverName: string; server: MCPServerConfig }
+  | { operation: "delete"; serverName: string };
+
+export function applyMCPServerChange(
+  change: MCPServerChange,
+): Promise<MCPConfig> {
+  switch (change.operation) {
+    case "create":
+      return createMCPServers(change.servers);
+    case "update":
+      return updateMCPServer(change.serverName, change.server);
+    case "delete":
+      return deleteMCPServer(change.serverName);
+  }
+}
+
+/** Adds, replaces or deletes servers; every other server stays untouched. */
+export function useMCPServerMutation() {
   const queryClient = useQueryClient();
-  const { config } = useMCPConfig();
   return useMutation({
-    mutationFn: async ({
-      serverName,
-      enabled,
-    }: {
-      serverName: string;
-      enabled: boolean;
-    }) => {
-      if (!config) {
-        throw new Error("MCP config not found");
-      }
-      if (!config.mcp_servers[serverName]) {
-        throw new Error(`MCP server ${serverName} not found`);
-      }
-      await updateMCPConfig({
-        mcp_servers: {
-          ...config.mcp_servers,
-          [serverName]: {
-            ...config.mcp_servers[serverName],
-            enabled,
-          },
-        },
-      });
+    mutationFn: applyMCPServerChange,
+    onSuccess: (config) => {
+      queryClient.setQueryData(["mcpConfig"], config);
     },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["mcpConfig"] });
+    onError: (error) => {
+      toast.error(error.message);
     },
   });
 }

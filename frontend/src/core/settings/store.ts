@@ -127,6 +127,18 @@ export const updateLocalSettings: LocalSettingsSetter = (key, value) => {
   emitChange();
 };
 
+/** Remembers a thread's model without changing the default for other chats. */
+export function updateThreadModel(
+  threadId: string,
+  modelName: string | undefined,
+) {
+  ensureBaseSettingsLoaded();
+  ensureStorageListenerRegistered();
+  threadModelNames.set(threadId, modelName);
+  saveThreadModelName(threadId, modelName);
+  emitChange();
+}
+
 export function updateThreadSettings<K extends keyof LocalSettings>(
   threadId: string,
   key: K,

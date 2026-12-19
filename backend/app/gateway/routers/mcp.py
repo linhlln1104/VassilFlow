@@ -1,10 +1,13 @@
+import asyncio
 import json
 import logging
+import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.gateway.deps import require_admin_user
 from vassilflow.config.env_aliases import env_value
@@ -13,7 +16,10 @@ from vassilflow.config.extensions_config import (
     McpRoutingConfig,
     McpToolOverride,
     get_extensions_config,
+    normalize_mcp_transport,
+    read_extensions_document,
     reload_extensions_config,
+    update_extensions_file,
 )
 from vassilflow.mcp.cache import reset_mcp_tools_cache
 
@@ -25,6 +31,8 @@ _ADMIN_REQUIRED_DETAIL = "Admin privileges required to manage MCP configuration.
 
 _MCP_STDIO_COMMAND_ALLOWLIST_ENV = "VASSILFLOW_MCP_STDIO_COMMAND_ALLOWLIST"
 _DEFAULT_MCP_STDIO_COMMAND_ALLOWLIST = frozenset({"npx", "uvx"})
+# Server names prefix tool names, which model providers limit to these characters.
+_SERVER_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _SHELL_METACHARS = frozenset(";|&`$<>\n\r")
 
 
@@ -63,6 +71,11 @@ class McpServerConfigResponse(BaseModel):
     tools: dict[str, McpToolOverride] = Field(default_factory=dict, description="Per-original-tool MCP configuration overrides")
     tool_call_timeout: float | None = Field(default=None, description="Timeout in seconds for individual stdio MCP tool calls")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_transport(cls, data: Any) -> Any:
+        return normalize_mcp_transport(data)
+
 
 class McpConfigResponse(BaseModel):
     """Response model for MCP configuration."""
@@ -80,6 +93,13 @@ class McpConfigUpdateRequest(BaseModel):
         ...,
         description="Map of MCP server name to configuration",
     )
+
+
+class McpServerUpdateRequest(BaseModel):
+    """Request model for replacing one MCP server."""
+
+    server_name: str = Field(..., description="Name of an existing MCP server")
+    server: McpServerConfigResponse = Field(..., description="Complete new configuration")
 
 
 class McpCacheResetResponse(BaseModel):
@@ -128,19 +148,43 @@ def _validate_mcp_update_request(request: McpConfigUpdateRequest) -> None:
     HTTP API is an untrusted boundary. Restricting stdio commands here reduces
     the blast radius of a compromised authenticated browser session.
     """
-    allowed_commands = _allowed_stdio_commands()
     for name, server in request.mcp_servers.items():
-        transport_type = (server.type or "stdio").lower()
-        if transport_type != "stdio":
-            continue
+        if (server.type or "stdio").lower() == "stdio":
+            _validate_stdio_command(name, server.command)
 
-        command_name = _stdio_command_name(server.command, server_name=name)
-        if command_name not in allowed_commands:
-            allowed = ", ".join(sorted(allowed_commands)) or "<none>"
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(f"MCP server '{name}' uses disallowed stdio command '{command_name}'. Allowed commands: {allowed}. Configure {_MCP_STDIO_COMMAND_ALLOWLIST_ENV} to extend this list."),
-            )
+
+def _validate_stdio_command(name: str, command: str | None) -> None:
+    allowed_commands = _allowed_stdio_commands()
+    command_name = _stdio_command_name(command, server_name=name)
+    if command_name not in allowed_commands:
+        allowed = ", ".join(sorted(allowed_commands)) or "<none>"
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(f"MCP server '{name}' uses disallowed stdio command '{command_name}'. Allowed commands: {allowed}. Configure {_MCP_STDIO_COMMAND_ALLOWLIST_ENV} to extend this list."),
+        )
+
+
+def _validate_server(name: str, server: McpServerConfigResponse) -> None:
+    """Reject a single server the runtime could not connect to.
+
+    A disabled server may keep a command outside the allowlist, so it can still
+    be edited; the allowlist applies as soon as it is enabled.
+    """
+    if server.type == "stdio":
+        if server.enabled:
+            _validate_stdio_command(name, server.command)
+        else:
+            _stdio_command_name(server.command, server_name=name)
+    elif server.type not in ("sse", "http"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"MCP server '{name}' has unsupported type '{server.type}'. Use stdio, sse or http.",
+        )
+    elif not (server.url or "").startswith(("http://", "https://", "$")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"MCP server '{name}' with {server.type} transport requires an http:// or https:// url.",
+        )
 
 
 def _mask_server_config(server: McpServerConfigResponse) -> McpServerConfigResponse:
@@ -149,28 +193,39 @@ def _mask_server_config(server: McpServerConfigResponse) -> McpServerConfigRespo
     Masks env values, header values, and removes OAuth secrets so they
     are not exposed through the GET API endpoint.
     """
-    masked_env = {k: _MASKED_VALUE for k in server.env}
-    masked_headers = {k: _MASKED_VALUE for k in server.headers}
-    masked_oauth = None
+    update: dict[str, Any] = {}
+    if server.env:
+        update["env"] = dict.fromkeys(server.env, _MASKED_VALUE)
+    if server.headers:
+        update["headers"] = dict.fromkeys(server.headers, _MASKED_VALUE)
     if server.oauth is not None:
-        masked_oauth = server.oauth.model_copy(
-            update={
-                "client_secret": None,
-                "refresh_token": None,
-            }
-        )
-    return server.model_copy(
-        update={
-            "env": masked_env,
-            "headers": masked_headers,
-            "oauth": masked_oauth,
-        }
-    )
+        oauth_update: dict[str, Any] = {"client_secret": None, "refresh_token": None}
+        if server.oauth.extra_token_params:
+            oauth_update["extra_token_params"] = dict.fromkeys(server.oauth.extra_token_params, _MASKED_VALUE)
+        update["oauth"] = server.oauth.model_copy(update=oauth_update)
+    return server.model_copy(update=update)
+
+
+def _restore_masked_values(incoming: dict[str, str], existing: dict[str, str], label: str) -> dict[str, str]:
+    """Replace ``***`` with the stored value of the same key."""
+    restored = {}
+    for key, value in incoming.items():
+        if value == _MASKED_VALUE:
+            if key not in existing:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Cannot set {label} '{key}' to masked value '***'; provide a real value.",
+                )
+            value = existing[key]
+        restored[key] = value
+    return restored
 
 
 def _merge_preserving_secrets(
     incoming: McpServerConfigResponse,
     existing: McpServerConfigResponse,
+    *,
+    keep_omitted: bool = True,
 ) -> McpServerConfigResponse:
     """Merge incoming config with existing, preserving secrets masked by GET.
 
@@ -186,32 +241,13 @@ def _merge_preserving_secrets(
     so masked GET responses can be safely round-tripped. To explicitly clear
     a stored secret, clients may send an empty string, which is converted
     to ``None`` before persisting.
-    """
-    merged_env = {}
-    for k, v in incoming.env.items():
-        if v == _MASKED_VALUE:
-            if k in existing.env:
-                merged_env[k] = existing.env[k]
-            else:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Cannot set env key '{k}' to masked value '***'; provide a real value.",
-                )
-        else:
-            merged_env[k] = v
 
-    merged_headers = {}
-    for k, v in incoming.headers.items():
-        if v == _MASKED_VALUE:
-            if k in existing.headers:
-                merged_headers[k] = existing.headers[k]
-            else:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Cannot set header '{k}' to masked value '***'; provide a real value.",
-                )
-        else:
-            merged_headers[k] = v
+    ``keep_omitted`` carries over routing, per-tool overrides and the timeout
+    when *incoming* leaves them out. Pass ``False`` when leaving a field out
+    means removing it.
+    """
+    merged_env = _restore_masked_values(incoming.env, existing.env, "env key")
+    merged_headers = _restore_masked_values(incoming.headers, existing.headers, "header")
 
     merged_oauth = incoming.oauth
     if incoming.oauth is not None and existing.oauth is not None:
@@ -222,6 +258,7 @@ def _merge_preserving_secrets(
             update={
                 "client_secret": merged_client_secret,
                 "refresh_token": merged_refresh_token,
+                "extra_token_params": _restore_masked_values(incoming.oauth.extra_token_params, existing.oauth.extra_token_params, "OAuth parameter"),
             }
         )
     update = {
@@ -229,6 +266,8 @@ def _merge_preserving_secrets(
         "headers": merged_headers,
         "oauth": merged_oauth,
     }
+    if not keep_omitted:
+        return incoming.model_copy(update=update)
     if "routing" not in incoming.model_fields_set:
         update["routing"] = existing.routing
     if "tools" not in incoming.model_fields_set:
@@ -238,9 +277,73 @@ def _merge_preserving_secrets(
     return incoming.model_copy(update=update)
 
 
+def _read_masked_servers() -> dict[str, McpServerConfigResponse]:
+    """Return every server as written on disk, with secrets masked.
+
+    Values stay unresolved so that editing a server neither shows nor saves what
+    a ``$VAR`` placeholder stands for.
+    """
+    raw_servers = read_extensions_document().get("mcpServers") or {}
+    servers = {}
+    for name, resolved in get_extensions_config().mcp_servers.items():
+        try:
+            server = McpServerConfigResponse(**raw_servers[name])
+        except (KeyError, TypeError, ValidationError):
+            # For example a placeholder in a numeric field.
+            server = McpServerConfigResponse(**resolved.model_dump(exclude_unset=True))
+        # Always sent, even when the file leaves them to their defaults.
+        server.enabled = resolved.enabled
+        server.description = server.description or ""
+        servers[name] = _mask_server_config(server)
+    return servers
+
+
+def _server_document(server: McpServerConfigResponse, previous: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build the JSON stored for one server, keeping stored keys this API does not model."""
+    known = {*McpServerConfigResponse.model_fields, "transport"}
+    document = {key: value for key, value in (previous or {}).items() if key not in known}
+    # Unset fields stay out: for a tool override, writing a default is not the
+    # same as inheriting the server's value.
+    document.update(server.model_dump(mode="json", exclude_unset=True))
+    document.update(enabled=server.enabled, type=server.type)
+    for key in ("env", "headers", "oauth", "description"):
+        if not document.get(key):
+            document.pop(key, None)
+    return document
+
+
+async def _change_servers(change: Callable[[dict[str, Any]], None]) -> McpConfigResponse:
+    """Apply *change* to the stored servers, then reload configuration and tools."""
+
+    def mutate(document: dict[str, Any]) -> None:
+        servers = document.setdefault("mcpServers", {})
+        if not isinstance(servers, dict):
+            raise ValueError("'mcpServers' in the extensions config must be an object")
+        change(servers)
+
+    def apply() -> dict[str, McpServerConfigResponse]:
+        update_extensions_file(mutate)
+        return _read_masked_servers()
+
+    try:
+        servers = await asyncio.to_thread(apply)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    except OSError as e:
+        logger.error("Failed to save MCP configuration: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to save MCP configuration.") from e
+    reset_mcp_tools_cache()
+    return McpConfigResponse(mcp_servers=servers)
+
+
+def _server_not_found(name: str) -> HTTPException:
+    return HTTPException(status_code=404, detail=f"MCP server '{name}' not found.")
+
+
 @router.get(
     "/mcp/config",
     response_model=McpConfigResponse,
+    response_model_exclude_unset=True,
     summary="Get MCP Configuration",
     description="Retrieve the current Model Context Protocol (MCP) server configurations.",
 )
@@ -267,10 +370,81 @@ async def get_mcp_configuration(request: Request) -> McpConfigResponse:
     """
     await require_admin_user(request, detail=_ADMIN_REQUIRED_DETAIL)
 
-    config = get_extensions_config()
+    return McpConfigResponse(mcp_servers=await asyncio.to_thread(_read_masked_servers))
 
-    servers = {name: _mask_server_config(McpServerConfigResponse(**server.model_dump())) for name, server in config.mcp_servers.items()}
-    return McpConfigResponse(mcp_servers=servers)
+
+@router.post(
+    "/mcp/config/servers",
+    response_model=McpConfigResponse,
+    response_model_exclude_unset=True,
+    status_code=201,
+    summary="Add MCP Servers",
+    description="Add one or more MCP servers without touching existing ones.",
+)
+async def add_mcp_servers(request: Request, body: McpConfigUpdateRequest) -> McpConfigResponse:
+    """Add servers; an existing name is rejected with 409."""
+    await require_admin_user(request, detail=_ADMIN_REQUIRED_DETAIL)
+    if not body.mcp_servers:
+        raise HTTPException(status_code=400, detail="Provide at least one MCP server.")
+    added = {}
+    for name, server in body.mcp_servers.items():
+        if not _SERVER_NAME_PATTERN.fullmatch(name):
+            raise HTTPException(
+                status_code=400,
+                detail=f"MCP server name '{name}' is not valid. Use up to 64 letters, digits, hyphens or underscores.",
+            )
+        _validate_server(name, server)
+        added[name] = _server_document(_merge_preserving_secrets(server, McpServerConfigResponse(oauth=McpOAuthConfigResponse()), keep_omitted=False))
+
+    def change(servers: dict[str, Any]) -> None:
+        for name in added:
+            if name in servers:
+                raise HTTPException(status_code=409, detail=f"MCP server '{name}' already exists.")
+        servers.update(added)
+
+    return await _change_servers(change)
+
+
+@router.put(
+    "/mcp/config/server",
+    response_model=McpConfigResponse,
+    response_model_exclude_unset=True,
+    summary="Replace One MCP Server",
+    description="Replace one MCP server. Fields left out are removed; masked values keep the stored secret.",
+)
+async def replace_mcp_server(request: Request, body: McpServerUpdateRequest) -> McpConfigResponse:
+    """Replace one server and leave the others as they are."""
+    await require_admin_user(request, detail=_ADMIN_REQUIRED_DETAIL)
+    name = body.server_name
+    _validate_server(name, body.server)
+
+    def change(servers: dict[str, Any]) -> None:
+        if name not in servers:
+            raise _server_not_found(name)
+        stored = servers[name]
+        merged = _merge_preserving_secrets(body.server, McpServerConfigResponse(**stored), keep_omitted=False)
+        servers[name] = _server_document(merged, stored)
+
+    return await _change_servers(change)
+
+
+@router.delete(
+    "/mcp/config/servers/{server_name:path}",
+    response_model=McpConfigResponse,
+    response_model_exclude_unset=True,
+    summary="Delete One MCP Server",
+    description="Delete one MCP server without touching the others.",
+)
+async def delete_mcp_server(request: Request, server_name: str) -> McpConfigResponse:
+    """Delete one server by name."""
+    await require_admin_user(request, detail=_ADMIN_REQUIRED_DETAIL)
+
+    def change(servers: dict[str, Any]) -> None:
+        if server_name not in servers:
+            raise _server_not_found(server_name)
+        del servers[server_name]
+
+    return await _change_servers(change)
 
 
 @router.post(
@@ -375,7 +549,7 @@ async def update_mcp_configuration(request: Request, body: McpConfigUpdateReques
 
         # Build config data preserving all top-level keys from the original file
         config_data = dict(raw_other_keys)
-        config_data["mcpServers"] = {name: server.model_dump() for name, server in merged_servers.items()}
+        config_data["mcpServers"] = {name: _server_document(server, raw_servers.get(name)) for name, server in merged_servers.items()}
         config_data["skills"] = {name: {"enabled": skill.enabled} for name, skill in current_config.skills.items()}
 
         # Write the configuration to file

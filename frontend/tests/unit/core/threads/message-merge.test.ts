@@ -14,6 +14,7 @@ import {
   getVisibleOptimisticMessages,
   MAX_CONSECUTIVE_EMPTY_RUN_LOADS,
   mergeMessages,
+  rememberTurnRunId,
   pruneConfirmedArchivedMessages,
   removeSetItems,
   resolvePreservedHistory,
@@ -486,9 +487,17 @@ test("buildVisibleHistoryMessages filters superseded runs but keeps regenerated 
   ];
 
   expect(buildVisibleHistoryMessages(rows, new Set(["run-old"]), [])).toEqual([
-    newHuman,
-    newAi,
+    { ...newHuman, run_id: "run-new" },
+    { ...newAi, run_id: "run-new" },
   ]);
+});
+
+test("mergeMessages keeps the run id when a live copy replaces history", () => {
+  const ai = { id: "ai-1", type: "ai", content: "Done" } as Message;
+  const history = { ...ai, run_id: "run-1" } as unknown as Message;
+  const next = { id: "ai-2", type: "ai", content: "Next" } as Message;
+
+  expect(mergeMessages([history], [ai, next], [])).toEqual([history, next]);
 });
 
 test("loading runs in newest-first order and prepending pages yields chronological messages (regression for #3352)", () => {
@@ -838,4 +847,23 @@ test("full summarization rescue pipeline keeps conversation when history state l
     "summary-1",
     "ai-2",
   ]);
+});
+
+test("a finished turn keeps its run id while later turns stream", () => {
+  const [human1, ai1, human2, ai2] = [
+    { id: "h1", type: "human", content: "One" },
+    { id: "a1", type: "ai", content: "First" },
+    { id: "h2", type: "human", content: "Two" },
+    { id: "a2", type: "ai", content: "Second" },
+  ] as [Message, Message, Message, Message];
+
+  const first = rememberTurnRunId(new Map(), [human1, ai1], "run-1");
+  expect(mergeMessages([], [human1, ai1, human2], [], first)).toEqual([
+    { ...human1, run_id: "run-1" },
+    { ...ai1, run_id: "run-1" },
+    human2,
+  ]);
+
+  const both = rememberTurnRunId(first, [human1, ai1, human2, ai2], "run-2");
+  expect([...both.values()]).toEqual(["run-1", "run-1", "run-2", "run-2"]);
 });

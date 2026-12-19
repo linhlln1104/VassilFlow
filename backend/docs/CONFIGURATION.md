@@ -146,6 +146,7 @@ Runtime variables use the `VASSILFLOW_*` names below. These names do not replace
 - `VASSILFLOW_AUTH_DISABLED` - Explicit local authentication bypass; see [authentication](AUTH_DESIGN.md).
 - `VASSILFLOW_INTERNAL_AUTH_TOKEN` - Shared internal Gateway token override; otherwise process-generated.
 - `AUTH_JWT_SECRET` - Session signing secret; otherwise persisted in runtime home's `.jwt_secret`.
+- `VASSILFLOW_AUTH_ALLOW_INSECURE_PERSISTENT_COOKIE` - Set to `1` to let **Keep me signed in** persist over plain HTTP on a trusted network; off by default.
 - `AUTH_TRUSTED_PROXIES` - Trusted proxy addresses/networks for login client-IP handling.
 - `GATEWAY_CORS_ORIGINS` - Allowed browser origins for a split frontend/Gateway deployment.
 - `GATEWAY_WORKERS`, `WEB_CONCURRENCY` - Must each be `1` if supplied.

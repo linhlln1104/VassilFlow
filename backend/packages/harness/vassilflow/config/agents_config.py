@@ -9,10 +9,10 @@ per-user layout.
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from vassilflow.config.agent_contract import resolve_agent_identity
 from vassilflow.config.paths import get_paths
@@ -21,6 +21,7 @@ from vassilflow.runtime.user_context import get_effective_user_id
 logger = logging.getLogger(__name__)
 
 SOUL_FILENAME = "SOUL.md"
+MAX_AGENT_OUTPUT_TOKENS = 200_000
 
 
 def validate_agent_name(name: str | None) -> str | None:
@@ -36,6 +37,38 @@ def validate_agent_name(name: str | None) -> str | None:
     return identity.agent_name
 
 
+class AgentModelSettings(BaseModel):
+    """Per-agent LLM sampling overrides layered on top of the model profile.
+
+    These are provider sampling knobs (not VassilFlow runtime switches like
+    ``thinking_enabled``). They let two agents that reference the *same*
+    ``models:`` profile still run with different temperature / output length —
+    the core ask of issue #4336, where "different agents have different
+    capabilities, so a shared temperature is a poor fit".
+
+    ``extra="forbid"``: the sampling surface is an explicit allowlist so a
+    stray key never reaches the provider request body and fails at request
+    time with an opaque error. Widen it by adding a declared field (e.g.
+    ``top_p``) rather than relaxing the model config. Every field is optional;
+    ``None`` means "do not override the profile value".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    temperature: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=2.0,
+        description="Sampling temperature override (0.0-2.0). None = inherit the model profile's value.",
+    )
+    max_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_AGENT_OUTPUT_TOKENS,
+        description=f"Max output tokens override (1-{MAX_AGENT_OUTPUT_TOKENS}). None = inherit the model profile's value.",
+    )
+
+
 class AgentConfig(BaseModel):
     """Configuration for a custom agent."""
 
@@ -48,6 +81,15 @@ class AgentConfig(BaseModel):
     # - [] (explicit empty list): disable all skills
     # - ["skill1", "skill2"]: load only the specified skills
     skills: list[str] | None = None
+    # Per-agent LLM sampling overrides (temperature / max_tokens) layered on top
+    # of the referenced model profile. None = no overrides (issue #4336).
+    model_settings: AgentModelSettings | None = None
+    # Per-agent thinking-mode default. None = do not override the runtime
+    # default (a request-supplied thinking flag still wins over this).
+    thinking_enabled: bool | None = None
+    # Per-agent reasoning-effort default for models that support it. None = do
+    # not override (a request-supplied reasoning_effort still wins over this).
+    reasoning_effort: Literal["low", "medium", "high"] | None = None
 
 
 def resolve_agent_dir(name: str, *, user_id: str | None = None) -> Path:

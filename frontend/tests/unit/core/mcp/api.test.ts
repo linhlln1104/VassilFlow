@@ -27,7 +27,7 @@ import { fetch as fetcher } from "@/core/api/fetcher";
 import {
   MCPConfigRequestError,
   loadMCPConfig,
-  updateMCPConfig,
+  updateMCPServer,
 } from "@/core/mcp/api";
 
 const mockedFetch = rs.mocked(fetcher);
@@ -82,10 +82,12 @@ describe("loadMCPConfig", () => {
   });
 });
 
-describe("updateMCPConfig", () => {
+describe("updateMCPServer", () => {
+  const server = { enabled: true, description: "" };
+
   test("returns parsed body on 200", async () => {
     mockedFetch.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
-    await expect(updateMCPConfig({ mcp_servers: {} })).resolves.toEqual({
+    await expect(updateMCPServer("docs", server)).resolves.toEqual({
       ok: true,
     });
   });
@@ -96,7 +98,7 @@ describe("updateMCPConfig", () => {
         detail: "Admin privileges required to manage MCP configuration.",
       }),
     );
-    await expect(updateMCPConfig({ mcp_servers: {} })).rejects.toMatchObject({
+    await expect(updateMCPServer("docs", server)).rejects.toMatchObject({
       name: "MCPConfigRequestError",
       status: 403,
       isAdminRequired: true,
@@ -108,11 +110,11 @@ describe("updateMCPConfig", () => {
     mockedFetch.mockResolvedValueOnce(
       new Response("", { status: 500, statusText: "Internal Server Error" }),
     );
-    await expect(updateMCPConfig({ mcp_servers: {} })).rejects.toMatchObject({
+    await expect(updateMCPServer("docs", server)).rejects.toMatchObject({
       name: "MCPConfigRequestError",
       status: 500,
       isAdminRequired: false,
-      message: "Failed to update MCP configuration",
+      message: "Failed to update MCP server",
     });
   });
 });
