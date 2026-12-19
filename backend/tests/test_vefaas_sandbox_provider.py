@@ -38,7 +38,6 @@ from support.vefaas_sandbox import (
     make_vefaas_app_config as _make_app_config,
 )
 
-from vassilflow.community.aio_sandbox.ownership import MemoryOwnershipStore, OwnershipBackendError, RenewOutcome
 from vassilflow.community.provider_credentials import REDACTION_MARKER
 from vassilflow.community.vefaas_sandbox import (
     VeFaaSApiError,
@@ -53,6 +52,7 @@ from vassilflow.community.vefaas_sandbox import (
 )
 from vassilflow.community.vefaas_sandbox import provider as provider_mod
 from vassilflow.sandbox.identity import derive_sandbox_scope_token
+from vassilflow.sandbox.ownership import MemoryOwnershipStore, OwnershipBackendError, RenewOutcome
 
 # ── 1. SigV4 Signing ─────────────────────────────────────────────────────
 
@@ -1546,8 +1546,8 @@ class TestVeFaaSSandboxProviderLifecycle:
             provider_b.shutdown()
 
     def test_concurrent_second_worker_does_not_restore_over_live_files(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        from vassilflow.community.aio_sandbox.ownership import MemoryOwnershipStore
         from vassilflow.config.paths import get_paths
+        from vassilflow.sandbox.ownership import MemoryOwnershipStore
 
         def _make_shared_remote_ctor(remote_files: dict[str, bytes], marker_holder: dict[str, bytes | None]) -> Callable[..., Any]:
             class _SharedRemoteAioSandbox(_FakeAioSandbox):

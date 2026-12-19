@@ -38,12 +38,7 @@ from vassilflow.config import get_app_config
 from vassilflow.sandbox.acquire_serialization import AcquireSerializer, AcquireSerializerClosed
 from vassilflow.sandbox.download import DEFAULT_DOWNLOAD_LIMIT
 from vassilflow.sandbox.identity import derive_sandbox_scope_token
-from vassilflow.sandbox.sandbox import Sandbox, _validate_extra_env
-from vassilflow.sandbox.sandbox_provider import SandboxProvider, host_owns_sandbox_shutdown
-
-from ..aio_sandbox.aio_sandbox import AioSandbox
-from ..aio_sandbox.backend import wait_for_sandbox_ready
-from ..aio_sandbox.ownership import (
+from vassilflow.sandbox.ownership import (
     OwnershipBackendError,
     RenewOutcome,
     SandboxOwnershipStore,
@@ -51,7 +46,12 @@ from ..aio_sandbox.ownership import (
     make_sandbox_ownership_store,
     resolve_ownership_config,
 )
-from ..warm_pool_lifecycle import WarmPoolLifecycleMixin
+from vassilflow.sandbox.sandbox import Sandbox, _validate_extra_env
+from vassilflow.sandbox.sandbox_provider import SandboxProvider, host_owns_sandbox_shutdown
+from vassilflow.sandbox.warm_pool import WarmPoolLifecycleMixin
+
+from ..aio_sandbox.aio_sandbox import AioSandbox
+from ..aio_sandbox.backend import wait_for_sandbox_ready
 from .client import (
     DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_VEFAAS_REGION,

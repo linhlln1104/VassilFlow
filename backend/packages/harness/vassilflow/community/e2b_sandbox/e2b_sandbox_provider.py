@@ -67,10 +67,7 @@ from vassilflow.runtime.user_context import get_effective_user_id
 from vassilflow.sandbox.acquire_serialization import AcquireSerializer
 from vassilflow.sandbox.exceptions import SandboxCapacityExceededError
 from vassilflow.sandbox.identity import derive_sandbox_scope_token
-from vassilflow.sandbox.sandbox import Sandbox
-from vassilflow.sandbox.sandbox_provider import SandboxProvider, host_owns_sandbox_shutdown
-
-from ..aio_sandbox.ownership import (
+from vassilflow.sandbox.ownership import (
     OwnershipBackendError,
     RenewOutcome,
     SandboxOwnershipStore,
@@ -79,6 +76,9 @@ from ..aio_sandbox.ownership import (
     make_sandbox_ownership_store,
     resolve_ownership_config,
 )
+from vassilflow.sandbox.sandbox import Sandbox
+from vassilflow.sandbox.sandbox_provider import SandboxProvider, host_owns_sandbox_shutdown
+
 from .capacity import (
     CapacityBackendError,
     ReserveStatus,

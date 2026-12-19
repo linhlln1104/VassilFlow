@@ -55,7 +55,7 @@ class _BlockingProbeStore:
         return True
 
     def renew(self, sandbox_id: str):
-        from vassilflow.community.aio_sandbox.ownership import RenewOutcome
+        from vassilflow.sandbox.ownership import RenewOutcome
 
         self._blocking_touch()
         return RenewOutcome.RENEWED

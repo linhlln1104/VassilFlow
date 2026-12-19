@@ -5,8 +5,8 @@ from __future__ import annotations
 import enum
 import logging
 
-from vassilflow.community.aio_sandbox.ownership.factory import resolve_ownership_redis_url
 from vassilflow.config.sandbox_config import SandboxOwnershipConfig
+from vassilflow.sandbox.ownership.factory import resolve_ownership_redis_url
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +189,7 @@ class RedisE2BCapacityStore:
         try:
             from redis.exceptions import RedisClusterException, RedisError
 
-            from vassilflow.community.aio_sandbox.ownership.redis import make_ownership_redis_client
+            from vassilflow.sandbox.ownership.redis import make_ownership_redis_client
         except ImportError:  # pragma: no cover - optional extra
             raise ImportError("Redis E2B capacity requires: cd backend && uv sync --extra redis") from None
 

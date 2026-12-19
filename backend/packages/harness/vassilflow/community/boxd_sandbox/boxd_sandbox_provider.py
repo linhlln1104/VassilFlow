@@ -46,8 +46,8 @@ from vassilflow.sandbox.download import DEFAULT_DOWNLOAD_LIMIT
 from vassilflow.sandbox.identity import derive_sandbox_scope_token
 from vassilflow.sandbox.sandbox import Sandbox, _validate_extra_env
 from vassilflow.sandbox.sandbox_provider import SandboxProvider
+from vassilflow.sandbox.warm_pool import WarmPoolLifecycleMixin
 
-from ..warm_pool_lifecycle import WarmPoolLifecycleMixin
 from .boxd_sandbox import DEFAULT_COMMAND_TIMEOUT, BoxdSandbox
 
 if TYPE_CHECKING:

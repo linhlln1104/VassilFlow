@@ -21,7 +21,6 @@ from blockbuster import BlockingError
 from langchain_core.messages import HumanMessage
 from support.vefaas_sandbox import FakeAioSandbox, FakeVeFaaSServer, install_vefaas_provider, make_vefaas_app_config
 
-from vassilflow.community.aio_sandbox.ownership import RenewOutcome
 from vassilflow.community.vefaas_sandbox import VeFaaSClient, VeFaaSSandboxProvider
 from vassilflow.community.vefaas_sandbox import provider as provider_mod
 from vassilflow.sandbox import prewarm
@@ -31,6 +30,7 @@ from vassilflow.sandbox.lease import (
     register_sandbox_prewarm_cleanup,
     release_sandbox_execution_lease_async,
 )
+from vassilflow.sandbox.ownership import RenewOutcome
 from vassilflow.sandbox.sandbox_provider import hold_sandbox_shutdown_ownership, reset_sandbox_provider, set_sandbox_provider
 from vassilflow.sandbox.tools import ensure_sandbox_initialized_async
 

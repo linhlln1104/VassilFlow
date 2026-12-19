@@ -1223,8 +1223,8 @@ async def test_capacity_upgrade_preserves_peer_pod_after_discovery_error(monkeyp
 
     from vassilflow.community.aio_sandbox import aio_sandbox_provider as provider_mod
     from vassilflow.community.aio_sandbox import remote_backend as remote_mod
-    from vassilflow.community.aio_sandbox.ownership import compute_lease_ttl
     from vassilflow.config.paths import Paths
+    from vassilflow.sandbox.ownership import compute_lease_ttl
 
     shared = _make_shared_ownership_store()
     old = _make_provider_for_reconciliation(worker_id="old-gateway", store=shared)

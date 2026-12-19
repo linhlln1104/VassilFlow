@@ -30,8 +30,8 @@ from vassilflow.sandbox.acquire_serialization import AcquireSerializer
 from vassilflow.sandbox.identity import derive_sandbox_scope_token
 from vassilflow.sandbox.sandbox import Sandbox
 from vassilflow.sandbox.sandbox_provider import SandboxProvider
+from vassilflow.sandbox.warm_pool import WarmPoolLifecycleMixin
 
-from ..warm_pool_lifecycle import WarmPoolLifecycleMixin
 from .box import BoxliteBox
 
 if TYPE_CHECKING:
