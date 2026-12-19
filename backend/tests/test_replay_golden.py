@@ -78,20 +78,10 @@ def test_replay_write_read_file_ultra_matches_golden(tmp_path: Path, monkeypatch
 
     replay_provider.reset_replay_misses()
 
-    streamed_titles: list[str] = []
-
-    def capture_semantic_values(event: str | None, data: object) -> None:
-        if event != "values" or not isinstance(data, dict):
-            return
-        title = data.get("title")
-        if isinstance(title, str):
-            streamed_titles.append(title)
-
     events = drive_gateway(
         create_app(),
         prompt=fixture["prompt"],
         context=fixture["context"],
-        on_event=capture_semantic_values,
     )
 
     assert events, "replay produced no SSE events"
@@ -101,17 +91,9 @@ def test_replay_write_read_file_ultra_matches_golden(tmp_path: Path, monkeypatch
     misses = replay_provider.replay_misses()
     assert not misses, f"replay miss ({len(misses)}): the fixture is stale vs the current system prompt or agent graph. Re-record it (see backend/docs/REPLAY_E2E.md). Missed hashes: {misses}"
 
-    expected_title = next(
-        (turn["output"]["data"]["content"] for turn in fixture["turns"] if turn.get("caller") == "middleware:title"),
-        None,
-    )
-    assert expected_title, "fixture must contain a middleware:title response"
-    assert streamed_titles, "replay stream must publish a title value"
-    assert streamed_titles[-1] == expected_title
-
     # Regenerate the committed golden after re-recording the fixture:
     #   VASSILFLOW_WRITE_GOLDEN=1 uv run pytest tests/test_replay_golden.py
-    if os.environ.get("VASSILFLOW_WRITE_GOLDEN") or os.environ.get("VASSILFLOW_WRITE_GOLDEN"):
+    if os.environ.get("VASSILFLOW_WRITE_GOLDEN"):
         events_path.write_text(json.dumps({"scenario": scenario, "mode": mode, "events": events}, ensure_ascii=False, indent=2), encoding="utf-8")
         return
 

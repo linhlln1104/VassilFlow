@@ -5,7 +5,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from vassilflow.capabilities import CapabilityReadinessCheck
 from vassilflow.config.agent_contract import (
     AGENT_DATA_ACCESS_SCOPES,
     AgentDataAccess,
@@ -16,6 +15,7 @@ from vassilflow.config.builtin_agents import (
     BuiltinAgentDefinition,
     evaluate_builtin_agent,
 )
+from vassilflow.domain_capabilities import CapabilityReadinessCheck
 
 
 class AgentLaunchMetadata(BaseModel):
@@ -66,13 +66,14 @@ class AgentProductMetadata(BaseModel):
 def build_custom_agent_product(
     name: str,
     *,
+    display_name: str | None = None,
     management_enabled: bool = True,
 ) -> AgentProductMetadata:
     """Build catalog metadata for a per-user custom chat agent."""
 
     return AgentProductMetadata(
         id=f"personal:{name}",
-        display_name=name,
+        display_name=display_name or name,
         origin="personal",
         category="custom",
         icon="bot",

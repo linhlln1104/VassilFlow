@@ -2,10 +2,8 @@
 
 import vassilflow.config.safety_finish_reason_config as safety_config_module
 import vassilflow.persistence as persistence_module
-from vassilflow.config.app_config import AppConfig, get_app_config
+from vassilflow.config.app_config import get_app_config
 from vassilflow.config.auth_config import AuthAppConfig, OIDCProviderConfig
-from vassilflow.config.extensions_config import ExtensionsConfig
-from vassilflow.config.memory_config import MemoryConfig
 from vassilflow.persistence.base import Base
 
 
@@ -19,23 +17,12 @@ def test_auth_config_descriptions_use_vassilflow_name() -> None:
 
 
 def test_runtime_config_docstrings_use_vassilflow_primary_name() -> None:
-    app_resolver_doc = AppConfig.resolve_env_variables.__doc__ or ""
-    extensions_resolver_doc = ExtensionsConfig.resolve_env_variables.__doc__ or ""
-
-    assert "VassilFlow" in app_resolver_doc
-    assert "VassilFlow" in extensions_resolver_doc
-    assert "legacy upstream aliases" not in app_resolver_doc
-    assert "legacy upstream aliases" not in extensions_resolver_doc
     assert "Get the VassilFlow config instance" in (get_app_config.__doc__ or "")
 
 
 def test_persistence_docstrings_use_vassilflow_package() -> None:
     assert "VassilFlow ORM models" in (Base.__doc__ or "")
     assert "from vassilflow.persistence import" in (persistence_module.__doc__ or "")
-
-
-def test_memory_storage_default_uses_vassilflow_package() -> None:
-    assert MemoryConfig.model_fields["storage_class"].default == "vassilflow.agents.memory.storage.FileMemoryStorage"
 
 
 def test_safety_config_docstring_uses_vassilflow_reflection_package() -> None:

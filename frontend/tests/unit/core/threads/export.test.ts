@@ -7,7 +7,7 @@ import {
 } from "@/core/threads/export";
 import type { AgentThread } from "@/core/threads/types";
 
-// VassilFlow issue #3107 BUG-006: the chat export path bypasses the
+// The chat export path bypasses the
 // UI-level hidden-message filter and emits reasoning content, tool calls, and
 // any other "internal" payload as if it were part of the user transcript.
 
@@ -193,7 +193,7 @@ describe("formatThreadAsJSON", () => {
   });
 
   it("strips inline <think>...</think> wrappers from content", () => {
-    // VassilFlow issue #3131 review: JSON export must run the same
+    // linhlln1104/VassilFlow#3131 review: JSON export must run the same
     // sanitiser the Markdown path uses so inline reasoning never leaks
     // even when `includeReasoning` is left at its default false.
     const message = ai("<think>internal monologue</think>visible answer", {
@@ -218,10 +218,24 @@ describe("formatThreadAsJSON", () => {
     expect(raw).toContain("final visible text");
   });
 
-  it("strips <uploaded_files> markers from content", () => {
+  it("strips <current_uploads> markers from content", () => {
+    const message = human(
+      "real prompt\n<current_uploads>\n/mnt/user-data/uploads/secret.pdf\n</current_uploads>",
+      { id: "h-clean" } as Partial<Message>,
+    );
+    const raw = formatThreadAsJSON(makeThread(), [message]);
+    expect(raw).not.toContain("<current_uploads>");
+    expect(raw).not.toContain("secret.pdf");
+    expect(raw).toContain("real prompt");
+  });
+
+  it("strips legacy <uploaded_files> markers from content", () => {
+    // Display-only backward compatibility (#4212): pre-#4174 history still
+    // carries <uploaded_files> blocks; exports must keep stripping the
+    // legacy spelling so server-side upload paths never leak.
     const message = human(
       "real prompt\n<uploaded_files>\n/mnt/user-data/uploads/secret.pdf\n</uploaded_files>",
-      { id: "h-clean" } as Partial<Message>,
+      { id: "h-legacy-clean" } as Partial<Message>,
     );
     const raw = formatThreadAsJSON(makeThread(), [message]);
     expect(raw).not.toContain("<uploaded_files>");
@@ -330,4 +344,29 @@ describe("formatThreadAsJSON", () => {
     const parsed = JSON.parse(raw) as { messages: unknown[] };
     expect(parsed.messages).toHaveLength(0);
   });
+});
+
+it("exports serialized calls as structured calls only when opted in", () => {
+  const calls = [
+    { id: "call-1", name: "bash", args: { command: "echo hello" } },
+  ];
+  const message = {
+    type: "ai",
+    id: "serialized",
+    content: "",
+    tool_calls: JSON.stringify(
+      calls.map((call) => ({ ...call, args: JSON.stringify(call.args) })),
+    ),
+  } as unknown as Message;
+  expect(
+    formatThreadAsMarkdown(makeThread(), [message], { includeToolCalls: true }),
+  ).toContain("- **Tool:** `bash`");
+  expect(
+    JSON.parse(
+      formatThreadAsJSON(makeThread(), [message], { includeToolCalls: true }),
+    ).messages[0].tool_calls,
+  ).toEqual(calls);
+  expect(
+    JSON.parse(formatThreadAsJSON(makeThread(), [message])).messages,
+  ).toEqual([]);
 });

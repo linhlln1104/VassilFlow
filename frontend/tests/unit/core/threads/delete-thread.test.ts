@@ -1,6 +1,5 @@
 import { expect, rs, test } from "@rstest/core";
 
-import { SIDECAR_METADATA_KEY } from "@/core/sidecar/thread";
 import { findSidecarThreadIdsForParent } from "@/core/threads/hooks";
 import type { AgentThread } from "@/core/threads/types";
 
@@ -21,11 +20,11 @@ function makeThread(
 test("finds only sidecar threads attached to the deleted parent thread", async () => {
   const search = rs.fn().mockResolvedValueOnce([
     makeThread("sidecar-1", {
-      [SIDECAR_METADATA_KEY]: true,
+      vassilflow_sidecar: true,
       parent_thread_id: "parent-1",
     }),
     makeThread("sidecar-other-parent", {
-      [SIDECAR_METADATA_KEY]: true,
+      vassilflow_sidecar: true,
       parent_thread_id: "parent-2",
     }),
     makeThread("primary-1"),
@@ -44,7 +43,7 @@ test("finds only sidecar threads attached to the deleted parent thread", async (
 
   expect(search).toHaveBeenCalledWith({
     metadata: {
-      [SIDECAR_METADATA_KEY]: true,
+      vassilflow_sidecar: true,
       parent_thread_id: "parent-1",
     },
     limit: 100,

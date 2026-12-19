@@ -21,8 +21,10 @@ function isSidecarContextRole(value: unknown): value is SidecarContextRole {
 export function buildReferenceMessageMetadata(
   contexts: SidecarContext[],
 ): ReferenceMessageMetadata {
-  // Keep count, ids, roles, and contexts parallel. Do not dedupe ids: two
-  // quoted fragments may legitimately come from the same message.
+  // `referenced_message_count`, `referenced_message_ids`, and
+  // `referenced_message_roles` are kept 1:1 parallel with `contexts` so
+  // consumers can safely zip them. Do not dedupe ids here: two fragments of the
+  // same source message would otherwise leave the arrays non-parallel.
   return {
     referenced_message_count: contexts.length,
     referenced_message_ids: contexts.map((context) => context.messageId ?? ""),

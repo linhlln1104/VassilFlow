@@ -1,41 +1,44 @@
-"""Catalog and management API for built-in and custom Agents."""
+"""Catalog and management API for built-in and custom agents."""
 
 import asyncio
 import logging
-import shutil
+import re
+from pathlib import Path
 from typing import Literal
 
-import yaml
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.gateway.agent_catalog import (
-    AgentProductMetadata,
-    build_builtin_agent_product,
-    build_custom_agent_product,
-)
-from app.gateway.capability_readiness import (
-    get_agent_capability_readiness,
-)
+from app.gateway.agent_catalog import AgentProductMetadata, build_builtin_agent_product, build_custom_agent_product
+from app.gateway.authz import require_permission
+from app.gateway.capability_readiness import get_agent_capability_readiness
 from app.gateway.deps import get_config
-from vassilflow.config.agent_contract import (
-    is_default_agent_alias,
-    resolve_agent_identity,
-)
+from app.gateway.persistent_writes import run_drained_write
+from vassilflow.agents.memory.manager import get_memory_manager
+from vassilflow.config.agent_contract import is_default_agent_alias
 from vassilflow.config.agents_api_config import get_agents_api_config
-from vassilflow.config.agents_config import AgentConfig, AgentModelSettings, list_custom_agents, load_agent_config, load_agent_soul
-from vassilflow.config.app_config import AppConfig, get_app_config
-from vassilflow.config.builtin_agents import (
-    BuiltinAgentDefinition,
-    get_builtin_agent,
-    is_builtin_agent,
-    list_builtin_agents,
+from vassilflow.config.agents_config import (
+    AgentConfig,
+    AgentDisplayName,
+    AgentModelSettings,
+    list_custom_agents,
+    load_agent_config,
+    load_agent_soul,
+    preserve_non_managed_fields,
 )
+from vassilflow.config.app_config import AppConfig, get_app_config
+from vassilflow.config.builtin_agents import BuiltinAgentDefinition, get_builtin_agent, is_builtin_agent, list_builtin_agents
 from vassilflow.config.paths import get_paths
+from vassilflow.knowledge_scope import KnowledgeScope, canonicalize_knowledge_scope
+from vassilflow.persistence.agents import AgentDeleteOutcome, AgentExistsError, get_agent_store
+from vassilflow.persistence.agents.file import FileAgentStore
 from vassilflow.runtime.user_context import get_effective_user_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["agents"])
+
+
+AGENT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9-]+$")
 
 ReasoningEffort = Literal["low", "medium", "high"]
 
@@ -46,13 +49,17 @@ _MODEL_BEHAVIOR_FIELDS = ("model", "model_settings", "thinking_enabled", "reason
 
 
 class AgentResponse(BaseModel):
-    """Response model for one catalog Agent."""
+    """Response model for a custom agent."""
 
     name: str = Field(..., description="Agent name (hyphen-case)")
+    display_name: AgentDisplayName | None = Field(default=None, description="Optional Unicode display name; name remains the stable identifier")
     description: str = Field(default="", description="Agent description")
     model: str | None = Field(default=None, description="Optional model override")
     tool_groups: list[str] | None = Field(default=None, description="Optional tool group whitelist")
+    mcp_plugins: list[str] | None = Field(default=None, description="MCP installation selection (None=all, []=none)")
+    knowledge_scope: KnowledgeScope | None = Field(default=None, description="Default RAGFlow scope for new turns; null inherits operator scope")
     skills: list[str] | None = Field(default=None, description="Optional skill whitelist (None=all, []=none)")
+    allowed_subagents: list[str] | None = Field(default=None, description="Subagent allowlist (None=all enabled, []=none)")
     model_settings: AgentModelSettings | None = Field(default=None, description="Per-agent sampling overrides (temperature / max_tokens)")
     thinking_enabled: bool | None = Field(default=None, description="Per-agent thinking-mode default (None = runtime default)")
     reasoning_effort: ReasoningEffort | None = Field(default=None, description="Per-agent reasoning-effort default (None = runtime default)")
@@ -61,7 +68,7 @@ class AgentResponse(BaseModel):
 
 
 class AgentsListResponse(BaseModel):
-    """Response model for listing catalog Agents."""
+    """Response model for listing all custom agents."""
 
     agents: list[AgentResponse]
 
@@ -73,14 +80,24 @@ class AgentCatalogResponse(BaseModel):
     custom_agent_management_enabled: bool
 
 
+class ToolGroupsResponse(BaseModel):
+    """Configured tool groups safe to present in Agent settings."""
+
+    tool_groups: list[str]
+
+
 class AgentCreateRequest(BaseModel):
     """Request body for creating a custom agent."""
 
-    name: str = Field(..., description="Agent name (stored in canonical lowercase hyphen-case)")
+    name: str = Field(..., description="Agent name (must match ^[A-Za-z0-9-]+$, stored as lowercase)")
+    display_name: AgentDisplayName | None = None
     description: str = Field(default="", description="Agent description")
     model: str | None = Field(default=None, description="Optional model override")
     tool_groups: list[str] | None = Field(default=None, description="Optional tool group whitelist")
+    mcp_plugins: list[str] | None = Field(default=None, description="MCP installation selection (None=all, []=none)")
+    knowledge_scope: KnowledgeScope | None = Field(default=None, description="Default RAGFlow scope for new turns; null inherits operator scope")
     skills: list[str] | None = Field(default=None, description="Optional skill whitelist (None=all enabled, []=none)")
+    allowed_subagents: list[str] | None = Field(default=None, description="Subagent allowlist (None=all enabled, []=none)")
     model_settings: AgentModelSettings | None = Field(default=None, description="Per-agent sampling overrides (temperature / max_tokens)")
     thinking_enabled: bool | None = Field(default=None, description="Per-agent thinking-mode default (None = runtime default)")
     reasoning_effort: ReasoningEffort | None = Field(default=None, description="Per-agent reasoning-effort default (None = runtime default)")
@@ -90,29 +107,73 @@ class AgentCreateRequest(BaseModel):
 class AgentUpdateRequest(BaseModel):
     """Request body for updating a custom agent."""
 
-    description: str | None = Field(default=None, description="Updated description")
+    display_name: AgentDisplayName | None = Field(default=None, description="Updated display name; null clears it")
+    description: str | None = Field(default=None, description="Updated description; null resets it to empty")
     model: str | None = Field(default=None, description="Updated model override")
     tool_groups: list[str] | None = Field(default=None, description="Updated tool group whitelist")
+    mcp_plugins: list[str] | None = Field(default=None, description="MCP installation selection (None=all, []=none)")
+    knowledge_scope: KnowledgeScope | None = Field(default=None, description="Default RAGFlow scope for new turns; null inherits operator scope")
     skills: list[str] | None = Field(default=None, description="Updated skill whitelist (None=all, []=none)")
+    allowed_subagents: list[str] | None = Field(default=None, description="Updated subagent allowlist (None=all, []=none)")
     model_settings: AgentModelSettings | None = Field(default=None, description="Updated per-agent sampling overrides")
     thinking_enabled: bool | None = Field(default=None, description="Updated per-agent thinking-mode default")
     reasoning_effort: ReasoningEffort | None = Field(default=None, description="Updated per-agent reasoning-effort default")
     soul: str | None = Field(default=None, description="Updated SOUL.md content")
 
 
-def _normalize_agent_name(name: str) -> str:
-    """Resolve one external name through the canonical Agent contract."""
+class AgentPackageAgent(AgentCreateRequest):
+    """Portable, user-authored portion of a custom agent definition.
 
-    try:
-        return resolve_agent_identity(name).assistant_id
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    Deliberately excludes ``github`` because its installation binding belongs
+    to the target deployment. Runtime memory, conversations, credentials, and
+    other user state are not part of ``AgentConfig`` and are never read while
+    building this document.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    memory_enabled: bool = Field(default=True, description="Whether the imported agent may use memory")
+
+
+class AgentPackage(BaseModel):
+    """Versioned interchange document for one custom agent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["vassilflow.custom-agent"]
+    version: Literal[1]
+    agent: AgentPackageAgent
+
+
+def _validate_agent_name(name: str) -> None:
+    """Validate agent name against allowed pattern.
+
+    Args:
+        name: The agent name to validate.
+
+    Raises:
+        HTTPException: 422 if the name is invalid.
+    """
+    if not AGENT_NAME_PATTERN.fullmatch(name):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid agent name '{name}'. Must match ^[A-Za-z0-9-]+$ (letters, digits, and hyphens only).",
+        )
+
+
+def _normalize_agent_name(name: str) -> str:
+    """Normalize agent name to lowercase for filesystem storage."""
+    return name.lower()
 
 
 def _is_reserved_agent_name(name: str) -> bool:
-    """Keep default and built-in runtime identities out of personal storage."""
-
+    """Keep the lead agent and built-in identities out of personal storage."""
     return is_default_agent_alias(name) or is_builtin_agent(name)
+
+
+def _reject_reserved_agent_name(name: str) -> None:
+    if _is_reserved_agent_name(name):
+        raise HTTPException(status_code=409, detail=f"Agent name '{name}' is reserved by the runtime")
 
 
 def _require_agents_api_enabled() -> None:
@@ -135,6 +196,8 @@ def _validate_model_exists(model: str | None) -> None:
     Best-effort: if the app config cannot be loaded (e.g. no ``config.yaml`` on
     disk in a bare/test deployment), skip the check rather than failing the
     write — the runtime still falls back to the default for an unknown model.
+    It reads the live config, so async routes call it through
+    ``asyncio.to_thread``.
     """
     if not model:
         return
@@ -189,13 +252,7 @@ def _apply_model_behavior(config_data: dict, source: BaseModel, existing: AgentC
         config_data[field] = value.model_dump(exclude_none=True) if isinstance(value, BaseModel) else value
 
 
-def _agent_config_to_response(
-    agent_cfg: AgentConfig,
-    include_soul: bool = False,
-    *,
-    user_id: str | None = None,
-    management_enabled: bool = True,
-) -> AgentResponse:
+def _agent_config_to_response(agent_cfg: AgentConfig, include_soul: bool = False, *, user_id: str | None = None, management_enabled: bool = True) -> AgentResponse:
     """Convert AgentConfig to AgentResponse."""
     soul: str | None = None
     if include_soul:
@@ -203,28 +260,24 @@ def _agent_config_to_response(
 
     return AgentResponse(
         name=agent_cfg.name,
+        display_name=agent_cfg.display_name,
         description=agent_cfg.description,
         model=agent_cfg.model,
         tool_groups=agent_cfg.tool_groups,
         skills=agent_cfg.skills,
+        mcp_plugins=agent_cfg.mcp_plugins,
+        knowledge_scope=agent_cfg.knowledge_scope,
+        allowed_subagents=agent_cfg.allowed_subagents,
         model_settings=agent_cfg.model_settings,
         thinking_enabled=agent_cfg.thinking_enabled,
         reasoning_effort=agent_cfg.reasoning_effort,
         soul=soul,
-        product=build_custom_agent_product(
-            agent_cfg.name,
-            management_enabled=management_enabled,
-        ),
+        product=build_custom_agent_product(agent_cfg.name, display_name=agent_cfg.display_name, management_enabled=management_enabled),
     )
 
 
-async def _builtin_agent_to_response(
-    definition: BuiltinAgentDefinition,
-    app_config: AppConfig,
-    *,
-    user_id: str | None,
-    include_soul: bool = True,
-) -> AgentResponse:
+async def _builtin_agent_to_response(definition: BuiltinAgentDefinition, app_config: AppConfig, *, user_id: str | None, include_soul: bool = True) -> AgentResponse:
+    """Describe a server-owned agent together with its live readiness."""
     runtime_config = definition.to_runtime_config()
     readiness = await get_agent_capability_readiness(
         definition.capability_adapters,
@@ -239,97 +292,132 @@ async def _builtin_agent_to_response(
         tool_groups=runtime_config.tool_groups,
         skills=runtime_config.skills,
         soul=definition.soul if include_soul else None,
-        product=build_builtin_agent_product(
-            definition,
-            app_config,
-            readiness=readiness,
-        ),
+        product=build_builtin_agent_product(definition, app_config, readiness=readiness),
     )
+
+
+async def _list_builtin_responses(*, user_id: str | None, include_soul: bool) -> list[AgentResponse]:
+    definitions = list_builtin_agents()
+    if not definitions:
+        return []
+    # Only built-in Agents need the config. Personal Agents stay listable without it.
+    config = get_config()
+    return list(await asyncio.gather(*(_builtin_agent_to_response(definition, config, user_id=user_id, include_soul=include_soul) for definition in definitions)))
+
+
+def _list_personal_responses(*, user_id: str, include_soul: bool, management_enabled: bool = True) -> list[AgentResponse]:
+    """Worker-thread helper: the store and SOUL reads are blocking IO."""
+    return [_agent_config_to_response(agent, include_soul=include_soul, user_id=user_id, management_enabled=management_enabled) for agent in list_custom_agents(user_id=user_id) if not _is_reserved_agent_name(agent.name)]
+
+
+def _build_agent_config(body: AgentCreateRequest, normalized_name: str, *, memory_enabled: bool = True) -> dict:
+    """Build the persisted config shared by ordinary creation and import."""
+    config_data: dict = {"name": normalized_name}
+    if body.display_name:
+        config_data["display_name"] = body.display_name
+    if body.description:
+        config_data["description"] = body.description
+    if body.tool_groups is not None:
+        config_data["tool_groups"] = body.tool_groups
+    if body.knowledge_scope is not None:
+        config_data["knowledge_scope"] = canonicalize_knowledge_scope(body.knowledge_scope)
+    if body.mcp_plugins is not None:
+        config_data["mcp_plugins"] = body.mcp_plugins
+    if body.skills is not None:
+        config_data["skills"] = body.skills
+    if body.allowed_subagents is not None:
+        config_data["allowed_subagents"] = body.allowed_subagents
+    if not memory_enabled:
+        config_data["memory_enabled"] = False
+    _apply_model_behavior(config_data, body)
+    return config_data
+
+
+def _configured_tool_group_names(config: AppConfig) -> list[str]:
+    """Project configured group names without exposing tool definitions."""
+    return list(dict.fromkeys(group.name for group in config.tool_groups))
+
+
+async def _persist_new_agent(body: AgentCreateRequest, normalized_name: str, user_id: str, *, memory_enabled: bool = True) -> AgentResponse:
+    """Atomically create and reload one user-scoped agent."""
+    config_data = _build_agent_config(body, normalized_name, memory_enabled=memory_enabled)
+
+    def _create_agent() -> AgentResponse:
+        store = get_agent_store()
+        store.create(normalized_name, config_data, body.soul, user_id=user_id)
+        logger.info("Created agent '%s'", normalized_name)
+        agent_cfg = load_agent_config(normalized_name, user_id=user_id)
+        return _agent_config_to_response(agent_cfg, include_soul=True, user_id=user_id)
+
+    return await run_drained_write("Create agent", _create_agent, (AgentExistsError,))
 
 
 @router.get(
     "/agent-catalog",
     response_model=AgentCatalogResponse,
     summary="List Agent Catalog",
-    description="List read-safe built-in and personal Agent metadata without exposing prompt content.",
+    description="List read-safe built-in and personal agent metadata without exposing prompt content.",
 )
-async def list_agent_catalog(
-    config: AppConfig = Depends(get_config),
-) -> AgentCatalogResponse:
-    """List discoverable Agents without exposing persisted prompt content."""
-
+@require_permission("agents", "read")
+async def list_agent_catalog(request: Request) -> AgentCatalogResponse:
+    """List discoverable agents, also while the management API is disabled."""
     management_enabled = get_agents_api_config().enabled
     user_id = get_effective_user_id()
     try:
-        builtins = list(
-            await asyncio.gather(
-                *(
-                    _builtin_agent_to_response(
-                        definition,
-                        config,
-                        user_id=user_id,
-                        include_soul=False,
-                    )
-                    for definition in list_builtin_agents()
-                )
-            )
-        )
-        custom_agents = [agent for agent in list_custom_agents(user_id=user_id) if not _is_reserved_agent_name(agent.name)]
-        custom = [
-            _agent_config_to_response(
-                agent,
-                include_soul=False,
-                user_id=user_id,
-                management_enabled=management_enabled,
-            )
-            for agent in custom_agents
-        ]
-        return AgentCatalogResponse(
-            agents=[*builtins, *custom],
-            custom_agent_management_enabled=management_enabled,
-        )
+        builtins = await _list_builtin_responses(user_id=user_id, include_soul=False)
+        personal = await asyncio.to_thread(_list_personal_responses, user_id=user_id, include_soul=False, management_enabled=management_enabled)
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Failed to list Agent catalog: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to list Agent catalog: {str(e)}",
-        )
+        logger.error(f"Failed to list agent catalog: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to list agent catalog")
+    return AgentCatalogResponse(agents=[*builtins, *personal], custom_agent_management_enabled=management_enabled)
 
 
 @router.get(
     "/agents",
     response_model=AgentsListResponse,
     summary="List Agents",
-    description="List curated built-in Agents and the current user's custom Agents.",
+    description="List built-in agents and the current user's custom agents, including their soul content.",
 )
-async def list_agents(config: AppConfig = Depends(get_config)) -> AgentsListResponse:
-    """List all catalog Agents.
+@require_permission("agents", "read")
+async def list_agents(request: Request) -> AgentsListResponse:
+    """List all agents.
 
     Returns:
-        Curated built-in Agents followed by the current user's custom Agents.
+        Built-in agents followed by the custom agents, with metadata and soul content.
     """
     _require_agents_api_enabled()
 
     user_id = get_effective_user_id()
+
     try:
-        builtins = list(
-            await asyncio.gather(
-                *(
-                    _builtin_agent_to_response(
-                        definition,
-                        config,
-                        user_id=user_id,
-                    )
-                    for definition in list_builtin_agents()
-                )
-            )
-        )
-        custom_agents = [agent for agent in list_custom_agents(user_id=user_id) if not _is_reserved_agent_name(agent.name)]
-        custom = [_agent_config_to_response(agent, include_soul=True, user_id=user_id) for agent in custom_agents]
-        return AgentsListResponse(agents=[*builtins, *custom])
+        builtins = await _list_builtin_responses(user_id=user_id, include_soul=True)
+        # The store read plus the per-agent SOUL read are filesystem IO (file
+        # backend) or DB round trips (db backend): keep them off the event loop.
+        personal = await asyncio.to_thread(_list_personal_responses, user_id=user_id, include_soul=True)
+        return AgentsListResponse(agents=[*builtins, *personal])
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to list agents: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to list agents: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to list agents")
+
+
+@router.get(
+    "/agent-tool-groups",
+    response_model=ToolGroupsResponse,
+    summary="List Agent Tool Groups",
+    description="List configured tool-group names available for custom-agent allowlists.",
+)
+@require_permission("agents", "read")
+async def list_agent_tool_groups(
+    request: Request,
+    config: AppConfig = Depends(get_config),
+) -> ToolGroupsResponse:
+    """Return names only; tool implementations and configuration stay private."""
+    _require_agents_api_enabled()
+    return ToolGroupsResponse(tool_groups=_configured_tool_group_names(config))
 
 
 @router.get(
@@ -337,7 +425,8 @@ async def list_agents(config: AppConfig = Depends(get_config)) -> AgentsListResp
     summary="Check Agent Name",
     description="Validate an agent name and check if it is available (case-insensitive).",
 )
-async def check_agent_name(name: str) -> dict:
+@require_permission("agents", "read")
+async def check_agent_name(name: str, request: Request) -> dict:
     """Check whether an agent name is valid and not yet taken.
 
     Args:
@@ -350,29 +439,114 @@ async def check_agent_name(name: str) -> dict:
         HTTPException: 422 if the name is invalid.
     """
     _require_agents_api_enabled()
+    _validate_agent_name(name)
     normalized = _normalize_agent_name(name)
     if _is_reserved_agent_name(normalized):
         return {"available": False, "name": normalized}
     user_id = get_effective_user_id()
-    paths = get_paths()
-    # Treat the name as taken if either the per-user path or the legacy shared
-    # path holds an agent — picking a name that collides with an unmigrated
-    # legacy agent would shadow the legacy entry once migration runs.
-    available = not paths.user_agent_dir(user_id, normalized).exists() and not paths.agent_dir(normalized).exists()
-    return {"available": available, "name": normalized}
+
+    # Availability is defined by the active backend and stays consistent with
+    # create()'s conflict rule (file: per-user or legacy dir; db: a row). The
+    # exists() probe is filesystem IO / a DB round trip, so keep it off the loop.
+    def _exists() -> bool:
+        return get_agent_store().exists(normalized, user_id=user_id)
+
+    exists = await asyncio.to_thread(_exists)
+    return {"available": not exists, "name": normalized}
+
+
+@router.post(
+    "/agents/import",
+    response_model=AgentResponse,
+    status_code=201,
+    summary="Import Custom Agent",
+    description="Create a user-scoped custom agent from a versioned VassilFlow agent package without importing runtime state.",
+)
+@require_permission("agents", "write")
+async def import_agent_package(body: AgentPackage, request: Request, name: str | None = None) -> AgentResponse:
+    """Import a portable definition, optionally under a different name."""
+    _require_agents_api_enabled()
+    target_name = name or body.agent.name
+    _validate_agent_name(target_name)
+    await asyncio.to_thread(_validate_model_exists, body.agent.model)
+    normalized_name = _normalize_agent_name(target_name)
+    _reject_reserved_agent_name(normalized_name)
+    user_id = get_effective_user_id()
+
+    try:
+        return await _persist_new_agent(
+            body.agent,
+            normalized_name,
+            user_id,
+            memory_enabled=body.agent.memory_enabled,
+        )
+    except AgentExistsError:
+        raise HTTPException(status_code=409, detail=f"Agent '{normalized_name}' already exists")
+    except Exception as e:
+        logger.error("Failed to import agent '%s' (%s)", normalized_name, type(e).__name__, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to import agent")
+
+
+@router.get(
+    "/agents/{name}/export",
+    response_model=AgentPackage,
+    response_model_exclude_none=True,
+    summary="Export Custom Agent",
+    description="Export a versioned custom-agent definition and SOUL without memory, conversations, credentials, or deployment bindings.",
+)
+@require_permission("agents", "read")
+async def export_agent_package(name: str, request: Request, response: Response) -> AgentPackage:
+    """Export the portable portion of a caller-owned custom agent."""
+    _require_agents_api_enabled()
+    _validate_agent_name(name)
+    normalized_name = _normalize_agent_name(name)
+    user_id = get_effective_user_id()
+
+    def _export() -> AgentPackage:
+        agent_cfg = load_agent_config(normalized_name, user_id=user_id)
+        soul = load_agent_soul(normalized_name, user_id=user_id) or ""
+        return AgentPackage(
+            format="vassilflow.custom-agent",
+            version=1,
+            agent=AgentPackageAgent(
+                name=agent_cfg.name,
+                display_name=agent_cfg.display_name,
+                description=agent_cfg.description,
+                model=agent_cfg.model,
+                tool_groups=agent_cfg.tool_groups,
+                mcp_plugins=agent_cfg.mcp_plugins,
+                knowledge_scope=agent_cfg.knowledge_scope,
+                skills=agent_cfg.skills,
+                allowed_subagents=agent_cfg.allowed_subagents,
+                model_settings=agent_cfg.model_settings,
+                thinking_enabled=agent_cfg.thinking_enabled,
+                reasoning_effort=agent_cfg.reasoning_effort,
+                memory_enabled=agent_cfg.memory_enabled,
+                soul=soul,
+            ),
+        )
+
+    try:
+        package = await asyncio.to_thread(_export)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"Agent '{normalized_name}' not found")
+    except Exception as e:
+        logger.error("Failed to export agent '%s' (%s)", normalized_name, type(e).__name__, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to export agent")
+
+    response.headers["Content-Disposition"] = f'attachment; filename="{normalized_name}.vassilflow-agent.json"'
+    return package
 
 
 @router.get(
     "/agents/{name}",
     response_model=AgentResponse,
-    summary="Get Agent",
-    description="Retrieve runtime and product details for a specific catalog Agent.",
+    summary="Get Custom Agent",
+    description="Retrieve details and SOUL.md content for a specific custom agent.",
 )
-async def get_agent(
-    name: str,
-    config: AppConfig = Depends(get_config),
-) -> AgentResponse:
-    """Get a specific built-in or custom Agent by name.
+@require_permission("agents", "read")
+async def get_agent(name: str, request: Request) -> AgentResponse:
+    """Get a specific custom agent by name.
 
     Args:
         name: The agent name.
@@ -383,29 +557,27 @@ async def get_agent(
     Raises:
         HTTPException: 404 if agent not found.
     """
+    _validate_agent_name(name)
     name = _normalize_agent_name(name)
-    builtin = get_builtin_agent(name)
-    if builtin is not None:
-        return await _builtin_agent_to_response(
-            builtin,
-            config,
-            user_id=get_effective_user_id(),
-        )
-
-    if is_default_agent_alias(name):
-        raise HTTPException(status_code=404, detail=f"Agent '{name}' not found")
-
-    _require_agents_api_enabled()
     user_id = get_effective_user_id()
+    # Built-in agents are read-only product metadata, so they stay readable
+    # while the management API is disabled.
+    if (builtin := get_builtin_agent(name)) is not None:
+        return await _builtin_agent_to_response(builtin, get_config(), user_id=user_id)
+    _require_agents_api_enabled()
 
-    try:
+    def _get() -> AgentResponse:
+        # Worker thread: config read + SOUL read must stay off the event loop.
         agent_cfg = load_agent_config(name, user_id=user_id)
         return _agent_config_to_response(agent_cfg, include_soul=True, user_id=user_id)
+
+    try:
+        return await asyncio.to_thread(_get)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"Agent '{name}' not found")
     except Exception as e:
         logger.error(f"Failed to get agent '{name}': {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to get agent: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to get agent")
 
 
 @router.post(
@@ -415,11 +587,13 @@ async def get_agent(
     summary="Create Custom Agent",
     description="Create a new custom agent with its config and SOUL.md.",
 )
-async def create_agent_endpoint(request: AgentCreateRequest) -> AgentResponse:
+@require_permission("agents", "write")
+async def create_agent_endpoint(body: AgentCreateRequest, request: Request) -> AgentResponse:
     """Create a new custom agent.
 
     Args:
-        request: The agent creation request.
+        body: The agent creation request.
+        request: The FastAPI request (used by the permission decorator).
 
     Returns:
         The created agent details.
@@ -428,69 +602,19 @@ async def create_agent_endpoint(request: AgentCreateRequest) -> AgentResponse:
         HTTPException: 409 if agent already exists, 422 if name is invalid.
     """
     _require_agents_api_enabled()
-    _validate_model_exists(request.model)
-    normalized_name = _normalize_agent_name(request.name)
-    if _is_reserved_agent_name(normalized_name):
-        raise HTTPException(
-            status_code=409,
-            detail=f"Agent name '{normalized_name}' is reserved by the runtime",
-        )
+    _validate_agent_name(body.name)
+    await asyncio.to_thread(_validate_model_exists, body.model)
+    normalized_name = _normalize_agent_name(body.name)
+    _reject_reserved_agent_name(normalized_name)
     user_id = get_effective_user_id()
-    paths = get_paths()
-
-    def _create_agent() -> AgentResponse | None:
-        # Worker thread: base-dir resolution, existence checks, directory/file
-        # creation, read-back, and failure cleanup are all blocking filesystem
-        # IO that must stay off the event loop.
-        agent_dir = paths.user_agent_dir(user_id, normalized_name)
-        legacy_dir = paths.agent_dir(normalized_name)
-
-        if legacy_dir.exists():
-            return None  # signals 409 to the caller
-
-        try:
-            try:
-                agent_dir.mkdir(parents=True, exist_ok=False)
-            except FileExistsError:
-                return None  # signals 409 to the caller
-            # Write config.yaml
-            config_data: dict = {"name": normalized_name}
-            if request.description:
-                config_data["description"] = request.description
-            if request.tool_groups is not None:
-                config_data["tool_groups"] = request.tool_groups
-            if request.skills is not None:
-                config_data["skills"] = request.skills
-            _apply_model_behavior(config_data, request)
-
-            config_file = agent_dir / "config.yaml"
-            with open(config_file, "w", encoding="utf-8") as f:
-                yaml.dump(config_data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
-
-            # Write SOUL.md
-            soul_file = agent_dir / "SOUL.md"
-            soul_file.write_text(request.soul, encoding="utf-8")
-
-            logger.info(f"Created agent '{normalized_name}' at {agent_dir}")
-
-            agent_cfg = load_agent_config(normalized_name, user_id=user_id)
-            return _agent_config_to_response(agent_cfg, include_soul=True, user_id=user_id)
-        except Exception:
-            # Clean up partial state on failure before surfacing the error.
-            if agent_dir.exists():
-                shutil.rmtree(agent_dir)
-            raise
 
     try:
-        response = await asyncio.to_thread(_create_agent)
-    except Exception as e:
-        logger.error(f"Failed to create agent '{request.name}': {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to create agent: {str(e)}")
-
-    if response is None:
+        return await _persist_new_agent(body, normalized_name, user_id)
+    except AgentExistsError:
         raise HTTPException(status_code=409, detail=f"Agent '{normalized_name}' already exists")
-
-    return response
+    except Exception as e:
+        logger.error(f"Failed to create agent '{body.name}': {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to create agent")
 
 
 @router.put(
@@ -499,12 +623,14 @@ async def create_agent_endpoint(request: AgentCreateRequest) -> AgentResponse:
     summary="Update Custom Agent",
     description="Update an existing custom agent's config and/or SOUL.md.",
 )
-async def update_agent(name: str, request: AgentUpdateRequest) -> AgentResponse:
+@require_permission("agents", "write")
+async def update_agent(name: str, body: AgentUpdateRequest, request: Request) -> AgentResponse:
     """Update an existing custom agent.
 
     Args:
         name: The agent name.
-        request: The update request (all fields optional).
+        body: The update request (all fields optional).
+        request: The FastAPI request (used by the permission decorator).
 
     Returns:
         The updated agent details.
@@ -513,89 +639,137 @@ async def update_agent(name: str, request: AgentUpdateRequest) -> AgentResponse:
         HTTPException: 404 if agent not found.
     """
     _require_agents_api_enabled()
+    _validate_agent_name(name)
     name = _normalize_agent_name(name)
     if _is_reserved_agent_name(name):
-        raise HTTPException(
-            status_code=403,
-            detail=f"Reserved Agent '{name}' cannot be modified",
-        )
+        raise HTTPException(status_code=403, detail=f"Reserved agent '{name}' cannot be modified")
     user_id = get_effective_user_id()
 
     try:
-        agent_cfg = load_agent_config(name, user_id=user_id)
+        agent_cfg = await asyncio.to_thread(load_agent_config, name, user_id=user_id)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"Agent '{name}' not found")
+    except Exception as e:
+        logger.error(f"Failed to update agent '{name}': {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to update agent")
 
-    paths = get_paths()
-    agent_dir = paths.user_agent_dir(user_id, name)
-    if not agent_dir.exists() and paths.agent_dir(name).exists():
+    def _is_legacy_only_layout() -> bool:
+        # The DB importer retains legacy source files for rollback. They say
+        # nothing about the ownership of the active SQL definition.
+        if not isinstance(get_agent_store(), FileAgentStore):
+            return False
+        # Require config.yaml, not bare directory existence — a per-user agent
+        # directory can exist containing only memory.json (written the first
+        # time this user chats with a legacy shared agent, before this route
+        # is ever called). Bare .exists() would miss that case and let this
+        # fall through to a silent fork of a brand-new config.yaml/SOUL.md
+        # into the memory-only directory instead of blocking (mirrors
+        # resolve_agent_dir's guard, see #3390). Store resolution and the
+        # filesystem probes both run off the event loop.
+        paths = get_paths()
+        agent_dir = paths.user_agent_dir(user_id, name)
+        legacy_dir = paths.agent_dir(name)
+        return not (agent_dir / "config.yaml").exists() and (legacy_dir / "config.yaml").exists()
+
+    if await asyncio.to_thread(_is_legacy_only_layout):
         raise HTTPException(
             status_code=409,
             detail=(f"Agent '{name}' only exists in the legacy shared layout and is not scoped to a user. Run scripts/migrate_user_isolation.py to move legacy agents into the per-user layout before updating."),
         )
 
-    if "model" in request.model_fields_set:
-        _validate_model_exists(request.model)
+    if "model" in body.model_fields_set:
+        await asyncio.to_thread(_validate_model_exists, body.model)
 
     try:
         # Update config if any config fields changed
         # Use model_fields_set to distinguish "field omitted" from "explicitly set to null".
         # This is critical for skills where None means "inherit all" (not "don't change").
-        fields_set = request.model_fields_set
-        config_changed = bool(fields_set & ({"description", "tool_groups", "skills"} | set(_MODEL_BEHAVIOR_FIELDS)))
+        fields_set = body.model_fields_set
+        config_changed = bool(fields_set & ({"display_name", "description", "tool_groups", "skills", "mcp_plugins", "knowledge_scope", "allowed_subagents"} | set(_MODEL_BEHAVIOR_FIELDS)))
 
+        updated: dict | None = None
         if config_changed:
-            updated: dict = {
+            updated = {
                 "name": agent_cfg.name,
-                "description": request.description if "description" in fields_set else agent_cfg.description,
+                # Explicit null resets to the AgentConfig default; storing None
+                # would make every later load of this agent fail validation.
+                "description": (body.description or "") if "description" in fields_set else agent_cfg.description,
             }
+            if "display_name" in fields_set:
+                updated["display_name"] = body.display_name or None
 
-            new_tool_groups = request.tool_groups if "tool_groups" in fields_set else agent_cfg.tool_groups
+            new_tool_groups = body.tool_groups if "tool_groups" in fields_set else agent_cfg.tool_groups
             if new_tool_groups is not None:
                 updated["tool_groups"] = new_tool_groups
 
+            if "knowledge_scope" in fields_set:
+                updated["knowledge_scope"] = canonicalize_knowledge_scope(body.knowledge_scope) if body.knowledge_scope is not None else None
+
+            if "mcp_plugins" in fields_set:
+                updated["mcp_plugins"] = body.mcp_plugins
+
             # skills: None = inherit all, [] = no skills, ["a","b"] = whitelist
             if "skills" in fields_set:
-                new_skills = request.skills
+                new_skills = body.skills
             else:
                 new_skills = agent_cfg.skills
             if new_skills is not None:
                 updated["skills"] = new_skills
 
+            # allowed_subagents: None = all, [] = hard deny, list = whitelist.
+            new_allowed_subagents = body.allowed_subagents if "allowed_subagents" in fields_set else agent_cfg.allowed_subagents
+            if new_allowed_subagents is not None:
+                updated["allowed_subagents"] = new_allowed_subagents
+
             # model / model_settings / thinking_enabled / reasoning_effort:
             # take explicitly-set request fields, else preserve the existing
             # value (issue #4336).
-            _apply_model_behavior(updated, request, existing=agent_cfg)
+            _apply_model_behavior(updated, body, existing=agent_cfg)
 
-            config_file = agent_dir / "config.yaml"
-            with open(config_file, "w", encoding="utf-8") as f:
-                yaml.dump(updated, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+            # Carry forward every top-level AgentConfig field this route does
+            # not manage (currently ``github:``, plus any future field added
+            # to :class:`AgentConfig`). The harness ``update_agent`` tool uses
+            # the same helper, so an operator editing the agent description
+            # from the Web UI does not silently strip a hand-authored
+            # ``github:`` binding — which would otherwise leave the next
+            # webhook delivery unable to find the agent in the registry and
+            # silently no-op.
+            for key, value in preserve_non_managed_fields(agent_cfg, new_tool_groups=new_tool_groups).items():
+                updated.setdefault(key, value)
 
-        # Update SOUL.md if provided
-        if request.soul is not None:
-            soul_path = agent_dir / "SOUL.md"
-            soul_path.write_text(request.soul, encoding="utf-8")
+        # Persist config (when changed) and/or soul (when provided) off the
+        # event loop. A no-change PATCH commits nothing and re-reads current state.
+        if updated is not None or body.soul is not None:
+
+            def _update_agent() -> None:
+                get_agent_store().update(name, updated, body.soul, user_id=user_id)
+
+            await run_drained_write("Update agent", _update_agent)
 
         logger.info(f"Updated agent '{name}'")
 
-        refreshed_cfg = load_agent_config(name, user_id=user_id)
-        return _agent_config_to_response(refreshed_cfg, include_soul=True, user_id=user_id)
+        def _refresh() -> AgentResponse:
+            # Worker thread: re-read config + SOUL off the event loop.
+            refreshed_cfg = load_agent_config(name, user_id=user_id)
+            return _agent_config_to_response(refreshed_cfg, include_soul=True, user_id=user_id)
+
+        return await asyncio.to_thread(_refresh)
 
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Failed to update agent '{name}': {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to update agent: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to update agent")
 
 
 class UserProfileResponse(BaseModel):
-    """Response model for the global user profile (USER.md)."""
+    """Response model for the user-scoped profile (USER.md)."""
 
     content: str | None = Field(default=None, description="USER.md content, or null if not yet created")
 
 
 class UserProfileUpdateRequest(BaseModel):
-    """Request body for setting the global user profile."""
+    """Request body for setting the user-scoped profile."""
 
     content: str = Field(default="", description="USER.md content — describes the user's background and preferences")
 
@@ -604,53 +778,80 @@ class UserProfileUpdateRequest(BaseModel):
     "/user-profile",
     response_model=UserProfileResponse,
     summary="Get User Profile",
-    description="Read the global USER.md file that is injected into all custom agents.",
+    description="Read the caller's per-user USER.md file.",
 )
-async def get_user_profile() -> UserProfileResponse:
-    """Return the current USER.md content.
+@require_permission("agents", "read")
+async def get_user_profile(request: Request) -> UserProfileResponse:
+    """Return the current user's USER.md content.
+
+    The file is scoped to the caller's user bucket
+    (``{base_dir}/users/{user_id}/USER.md``), so one user can never read or
+    write the prompt context of another.
 
     Returns:
         UserProfileResponse with content=None if USER.md does not exist yet.
     """
     _require_agents_api_enabled()
+    user_id = get_effective_user_id()
+
+    # Path resolution (``get_paths()`` lazily builds absolute paths) and the
+    # stat/read are filesystem work; keep them off the event loop like every
+    # other handler in this router.
+    def _read_profile() -> str | None:
+        user_md_path = get_paths().user_md_file(user_id)
+        if not user_md_path.exists():
+            return None
+        return user_md_path.read_text(encoding="utf-8").strip()
 
     try:
-        user_md_path = get_paths().user_md_file
-        if not user_md_path.exists():
-            return UserProfileResponse(content=None)
-        raw = user_md_path.read_text(encoding="utf-8").strip()
+        raw = await asyncio.to_thread(_read_profile)
         return UserProfileResponse(content=raw or None)
     except Exception as e:
         logger.error(f"Failed to read user profile: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to read user profile: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to read user profile")
 
 
 @router.put(
     "/user-profile",
     response_model=UserProfileResponse,
     summary="Update User Profile",
-    description="Write the global USER.md file that is injected into all custom agents.",
+    description="Write the caller's per-user USER.md file.",
 )
-async def update_user_profile(request: UserProfileUpdateRequest) -> UserProfileResponse:
-    """Create or overwrite the global USER.md.
+@require_permission("agents", "write")
+async def update_user_profile(body: UserProfileUpdateRequest, request: Request) -> UserProfileResponse:
+    """Create or overwrite the current user's USER.md.
+
+    The write targets the caller's own user bucket, so one user can never
+    write the profile of another. (Storage and retrieval only — nothing at
+    this head consumes USER.md for prompt injection; this route and the GET
+    above are its only readers/writers.)
 
     Args:
-        request: The update request with the new USER.md content.
+        body: The update request with the new USER.md content.
+        request: The FastAPI request (used by the permission decorator).
 
     Returns:
         UserProfileResponse with the saved content.
     """
     _require_agents_api_enabled()
+    user_id = get_effective_user_id()
+
+    def _write_profile() -> Path:
+        user_md_path = get_paths().user_md_file(user_id)
+        user_md_path.parent.mkdir(parents=True, exist_ok=True)
+        # newline="" stores the submitted text verbatim; a default text write
+        # would turn its LF into CRLF on Windows, so the bytes on disk no longer
+        # matched the content this endpoint accepts and returns.
+        user_md_path.write_text(body.content, encoding="utf-8", newline="")
+        return user_md_path
 
     try:
-        paths = get_paths()
-        paths.base_dir.mkdir(parents=True, exist_ok=True)
-        paths.user_md_file.write_text(request.content, encoding="utf-8")
-        logger.info(f"Updated USER.md at {paths.user_md_file}")
-        return UserProfileResponse(content=request.content or None)
+        user_md_path = await run_drained_write("Update user profile", _write_profile)
+        logger.info(f"Updated USER.md at {user_md_path}")
+        return UserProfileResponse(content=body.content or None)
     except Exception as e:
         logger.error(f"Failed to update user profile: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to update user profile: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to update user profile")
 
 
 @router.delete(
@@ -659,7 +860,8 @@ async def update_user_profile(request: UserProfileUpdateRequest) -> UserProfileR
     summary="Delete Custom Agent",
     description="Delete a custom agent and all its files (config, SOUL.md, memory).",
 )
-async def delete_agent(name: str) -> None:
+@require_permission("agents", "write")
+async def delete_agent(name: str, request: Request) -> None:
     """Delete a custom agent.
 
     Args:
@@ -670,31 +872,19 @@ async def delete_agent(name: str) -> None:
             shared copy exists (suggesting the migration script).
     """
     _require_agents_api_enabled()
+    _validate_agent_name(name)
     name = _normalize_agent_name(name)
     if _is_reserved_agent_name(name):
-        raise HTTPException(
-            status_code=403,
-            detail=f"Reserved Agent '{name}' cannot be deleted",
-        )
+        raise HTTPException(status_code=403, detail=f"Reserved agent '{name}' cannot be deleted")
     user_id = get_effective_user_id()
-    paths = get_paths()
-
-    def _remove_agent_dir() -> tuple[str, str]:
-        # Runs in a worker thread: resolving the base dir, probing the directory
-        # (`exists`), and removing it (`rmtree`) are all blocking filesystem IO
-        # that must stay off the event loop.
-        agent_dir = paths.user_agent_dir(user_id, name)
-        if not agent_dir.exists():
-            outcome = "legacy" if paths.agent_dir(name).exists() else "missing"
-            return outcome, str(agent_dir)
-        shutil.rmtree(agent_dir)
-        return "deleted", str(agent_dir)
 
     try:
-        outcome, agent_dir = await asyncio.to_thread(_remove_agent_dir)
+        # Off the event loop: resolve store + cancel → delete → cancel-on-success
+        # (get_agent_store / memory manager do blocking config and FS I/O).
+        outcome = await run_drained_write("Delete agent", _delete_agent_with_memory_cancel, (), name, user_id)
     except Exception as e:
         logger.error(f"Failed to delete agent '{name}': {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to delete agent: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to delete agent")
 
     if outcome == "legacy":
         raise HTTPException(
@@ -703,5 +893,52 @@ async def delete_agent(name: str) -> None:
         )
     if outcome == "missing":
         raise HTTPException(status_code=404, detail=f"Agent '{name}' not found")
+    if outcome == "not-custom-agent":
+        raise HTTPException(
+            status_code=409,
+            detail=(f"Directory for '{name}' contains memory data but is not a custom agent because config.yaml is missing; it was preserved."),
+        )
 
-    logger.info(f"Deleted agent '{name}' from {agent_dir}")
+    logger.info(f"Deleted agent '{name}'")
+
+
+def _delete_agent_with_memory_cancel(name: str, user_id: str | None) -> AgentDeleteOutcome:
+    """Cancel buffered memory, delete the agent, then cancel again on success.
+
+    Runs entirely in a worker thread so blocking store/memory/config I/O stays
+    off the event loop. Pre-delete cancel closes the debounce-timer race during
+    rmtree; post-success cancel covers work enqueued mid-delete. A rejected
+    delete may still drop buffered work; that update is re-fed on the next turn.
+    """
+    store = get_agent_store()
+    _cancel_pending_memory_for_agent(name, user_id)
+    outcome = store.delete(name, user_id=user_id)
+    if outcome == "deleted":
+        _cancel_pending_memory_for_agent(name, user_id)
+    return outcome
+
+
+def _cancel_pending_memory_for_agent(name: str, user_id: str | None) -> None:
+    """Best-effort cancel of buffered memory extraction for one agent scope.
+
+    Always attempts cancellation even if memory is currently disabled: settings
+    are hot-reloadable and disabling does not destroy an already-live queue.
+    Failure must never fail agent deletion: a dropped update is re-fed on the
+    next conversation turn per the queue contract.
+
+    Callers must run this off the event loop (blocking config/manager I/O).
+    """
+    try:
+        cancelled = get_memory_manager().cancel_by_agent(name, user_id=user_id)
+        if cancelled:
+            logger.info(
+                "Cancelled %d pending memory update(s) for agent '%s'",
+                cancelled,
+                name,
+            )
+    except Exception:
+        logger.warning(
+            "Failed to cancel pending memory updates for agent '%s' (non-fatal)",
+            name,
+            exc_info=True,
+        )

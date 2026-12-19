@@ -1,9 +1,10 @@
 import type { Message } from "@langchain/langgraph-sdk";
 
 import type { Translations } from "@/core/i18n/locales/types";
+import { getToolCalls } from "@/core/messages/tool-calls";
 
 import { getUsageMetadata, type TokenUsage } from "./usage";
-import { hasContent } from "./utils";
+import { extractContentFromMessage } from "./utils";
 
 export type TokenUsageInlineMode = "off" | "per_turn" | "step_debug";
 
@@ -67,8 +68,8 @@ interface TokenUsageAttribution {
 
 // Precise write_todos labels come from the backend attribution payload.
 // The frontend fallback intentionally stays generic so we do not duplicate
-// vassilflow.agents.middlewares.token_usage_middleware::_build_todo_actions
-// and risk the two diffing algorithms drifting apart.
+// backend/packages/harness/vassilflow/agents/middlewares/token_usage_middleware.py
+//::_build_todo_actions and risk the two diffing algorithms drifting apart.
 
 export function getTokenUsageViewPreset(
   preferences: TokenUsagePreferences,
@@ -146,7 +147,7 @@ export function buildTokenDebugSteps(
       }
     }
 
-    for (const toolCall of message.tool_calls ?? []) {
+    for (const toolCall of getToolCalls(message)) {
       const toolArgs = (toolCall.args ?? {}) as Record<string, unknown>;
 
       if (toolCall.name === "write_todos") {
@@ -166,7 +167,8 @@ export function buildTokenDebugSteps(
     }
 
     if (actionLabels.length === 0) {
-      if (hasContent(message)) {
+      // Thinking-only blocks (Anthropic) carry no visible answer content.
+      if (extractContentFromMessage(message).length > 0) {
         actionLabels.push(t.tokenUsage.finalAnswer);
       } else {
         actionLabels.push(t.common.thinking);

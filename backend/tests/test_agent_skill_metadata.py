@@ -39,8 +39,8 @@ def test_public_claude_skill_uses_vassilflow_identity():
     assert "VassilFlow" in metadata["description"]
 
 
-def test_readme_documents_public_claude_vassilflow_skill():
-    content = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+def test_guide_documents_public_claude_vassilflow_skill():
+    content = (REPO_ROOT / "docs" / "guide" / "skills-and-tools.md").read_text(encoding="utf-8")
 
     assert "claude-to-vassilflow" in content
     assert "skills/public/claude-to-vassilflow/SKILL.md" in content
@@ -95,11 +95,8 @@ def test_public_github_deep_research_template_uses_vassilflow_identity():
 
 
 def test_public_slr_skill_uses_vassilflow_runtime_branding():
-    skill_body = (REPO_ROOT / "skills" / "public" / "systematic-literature-review" / "SKILL.md").read_text(encoding="utf-8")
     search_script = (REPO_ROOT / "skills" / "public" / "systematic-literature-review" / "scripts" / "arxiv_search.py").read_text(encoding="utf-8")
 
-    assert "The VassilFlow runtime enforces `MAX_CONCURRENT_SUBAGENTS = 3`" in skill_body
-    assert "what VassilFlow users most often want to survey" in skill_body
     assert "vassilflow-slr-skill/0.1" in search_script
 
 

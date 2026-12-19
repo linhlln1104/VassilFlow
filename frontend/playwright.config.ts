@@ -1,13 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const chromeExecutablePath = process.env.PLAYWRIGHT_CHROME_EXECUTABLE_PATH;
-const webServerCommand =
-  process.env.PLAYWRIGHT_WEB_SERVER_COMMAND ?? "pnpm build && pnpm start";
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
-const webServerTimeout = Number.parseInt(
-  process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS ?? "",
-  10,
-);
+const skipWebServer = process.env.PLAYWRIGHT_SKIP_WEB_SERVER === "1";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -27,23 +21,20 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: {
-        ...devices["Desktop Chrome"],
-        ...(chromeExecutablePath
-          ? { launchOptions: { executablePath: chromeExecutablePath } }
-          : {}),
-      },
+      use: { ...devices["Desktop Chrome"] },
     },
   ],
 
-  webServer: {
-    command: webServerCommand,
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: Number.isFinite(webServerTimeout) ? webServerTimeout : 120_000,
-    env: {
-      SKIP_ENV_VALIDATION: "1",
-      VASSILFLOW_AUTH_DISABLED: "1",
-    },
-  },
+  webServer: skipWebServer
+    ? undefined
+    : {
+        command: "pnpm exec next build && pnpm exec next start",
+        url: baseURL,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+        env: {
+          SKIP_ENV_VALIDATION: "1",
+          VASSILFLOW_AUTH_DISABLED: "1",
+        },
+      },
 });

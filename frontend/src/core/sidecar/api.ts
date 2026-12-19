@@ -16,8 +16,11 @@ type SidecarThreadSearchClient = {
   };
 };
 
-// The find-then-create flow has no backend upsert. Coalesce concurrent creates
-// for one parent thread so fast double-clicks cannot create duplicate sidecars.
+// The find-then-create flow is two independent round-trips with no backend
+// upsert, so a double-click on "Ask in side chat" or two callers racing on the
+// same parent thread can each create a duplicate sidecar thread. Coalesce
+// concurrent creates for the same parent behind a single in-flight promise so
+// only one thread is created; the entry is cleared once it settles.
 const inFlightCreates = new Map<string, Promise<AgentThread>>();
 
 export async function createSidecarThread({

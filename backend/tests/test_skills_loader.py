@@ -3,8 +3,11 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from vassilflow.config.skills_config import SkillsConfig
 from vassilflow.skills.storage import get_or_new_skill_storage
+from vassilflow.skills.storage.local_skill_storage import LocalSkillStorage
 
 
 def _write_skill(skill_dir: Path, name: str, description: str) -> None:
@@ -16,8 +19,6 @@ def _write_skill(skill_dir: Path, name: str, description: str) -> None:
 
 def test_get_skills_root_path_points_to_current_project_skills(tmp_path: Path, monkeypatch):
     """get_skills_root_path() should point to the caller project skills directory."""
-    monkeypatch.delenv("VASSILFLOW_SKILLS_PATH", raising=False)
-    monkeypatch.delenv("VASSILFLOW_PROJECT_ROOT", raising=False)
     monkeypatch.delenv("VASSILFLOW_SKILLS_PATH", raising=False)
     monkeypatch.delenv("VASSILFLOW_PROJECT_ROOT", raising=False)
     monkeypatch.chdir(tmp_path)
@@ -65,6 +66,63 @@ def test_load_skills_discovers_nested_skills_and_sets_container_paths(tmp_path: 
     assert team_skill.get_container_file_path() == "/mnt/skills/custom/team/helper/SKILL.md"
 
 
+def test_local_storage_accepts_external_custom_skill_directory_symlink(tmp_path: Path):
+    skills_root = tmp_path / "skills"
+    external_file = tmp_path / "external-skills" / "external-skill" / "SKILL.md"
+    external_file.parent.mkdir(parents=True)
+    external_file.write_text("---\nname: external-skill\ndescription: An external skill\n---\n", encoding="utf-8")
+
+    linked_dir = skills_root / "custom" / "external-skill"
+    linked_file = linked_dir / "SKILL.md"
+    linked_dir.parent.mkdir(parents=True)
+    try:
+        linked_dir.symlink_to(external_file.parent, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink creation requires SeCreateSymbolicLinkPrivilege")
+        raise
+
+    storage = LocalSkillStorage(host_path=str(skills_root))
+
+    assert storage.validate_skill_file_path(linked_file) == external_file
+
+
+def test_load_skills_discovers_parenthesized_portable_allowed_tools(tmp_path: Path):
+    skills_root = tmp_path / "skills"
+    skill_dir = skills_root / "custom" / "tavily-cli"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: tavily-cli\ndescription: Tavily CLI\nallowed-tools: Bash(tvly *)\n---\n\n# Tavily CLI\n",
+        encoding="utf-8",
+    )
+
+    skills = get_or_new_skill_storage(skills_path=skills_root).load_skills(enabled_only=False)
+
+    skill = next(skill for skill in skills if skill.name == "tavily-cli")
+    assert skill.allowed_tools == ("Bash(tvly *)",)
+
+
+def test_load_skills_stops_at_skill_package_boundary(tmp_path: Path):
+    """SKILL.md files inside an existing skill package are support data, not skills."""
+    skills_root = tmp_path / "skills"
+
+    _write_skill(skills_root / "public" / "reviewer", "reviewer", "Reviews skills")
+    _write_skill(
+        skills_root / "public" / "reviewer" / "evals" / "fixtures" / "injection",
+        "injection-example",
+        "Calibration fixture",
+    )
+    _write_skill(
+        skills_root / "public" / "reviewer" / "examples" / "helper",
+        "nested-example",
+        "Nested package example",
+    )
+
+    skills = get_or_new_skill_storage(skills_path=skills_root).load_skills(enabled_only=False)
+
+    assert {skill.name for skill in skills} == {"reviewer"}
+
+
 def test_load_skills_skips_hidden_directories(tmp_path: Path):
     """Hidden directories should be excluded from recursive discovery."""
     skills_root = tmp_path / "skills"
@@ -83,31 +141,13 @@ def test_load_skills_skips_hidden_directories(tmp_path: Path):
     assert "secret-skill" not in names
 
 
-def test_load_skills_preserves_public_and_custom_with_same_name(tmp_path: Path):
+def test_load_skills_prefers_custom_over_public_with_same_name(tmp_path: Path):
     skills_root = tmp_path / "skills"
     _write_skill(skills_root / "public" / "shared-skill", "shared-skill", "Public version")
     _write_skill(skills_root / "custom" / "shared-skill", "shared-skill", "Custom version")
 
     skills = get_or_new_skill_storage(skills_path=skills_root).load_skills(enabled_only=False)
-    shared = {skill.id: skill for skill in skills if skill.name == "shared-skill"}
+    shared = next(skill for skill in skills if skill.name == "shared-skill")
 
-    assert set(shared) == {"public:shared-skill", "custom:shared-skill"}
-    assert shared["public:shared-skill"].description == "Public version"
-    assert shared["custom:shared-skill"].description == "Custom version"
-
-
-def test_load_skills_uses_category_qualified_enabled_state(tmp_path: Path, monkeypatch):
-    skills_root = tmp_path / "skills"
-    extensions_config = tmp_path / "extensions_config.json"
-    _write_skill(skills_root / "public" / "shared-skill", "shared-skill", "Public version")
-    _write_skill(skills_root / "custom" / "shared-skill", "shared-skill", "Custom version")
-    extensions_config.write_text(
-        '{"mcpServers": {}, "skills": {"public:shared-skill": {"enabled": false}, "custom:shared-skill": {"enabled": true}}}',
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("VASSILFLOW_EXTENSIONS_CONFIG_PATH", str(extensions_config))
-
-    skills = get_or_new_skill_storage(skills_path=skills_root).load_skills(enabled_only=False)
-    enabled = {skill.id: skill.enabled for skill in skills if skill.name == "shared-skill"}
-
-    assert enabled == {"public:shared-skill": False, "custom:shared-skill": True}
+    assert shared.category == "custom"
+    assert shared.description == "Custom version"

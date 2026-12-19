@@ -55,6 +55,7 @@ const routingSteps = [
 export function SkillsSection({ className }: { className?: string }) {
   return (
     <Section
+      id="skills"
       className={cn("w-full bg-[#0b0d10]", className)}
       title="Skill Routing Without Name Collisions"
       subtitle="VassilFlow treats skills as stable capabilities. Display names can be friendly; execution stays bound to explicit IDs, policies, and run metadata."

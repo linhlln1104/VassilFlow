@@ -23,19 +23,19 @@ import {
 } from "@/components/ui/sheet";
 import { iconForAgent, isSafeAgentLaunchPath } from "@/core/agents";
 import type {
-  Agent,
   AgentCategory,
   AgentDataAccess,
   AgentOrigin,
+  CatalogAgent,
 } from "@/core/agents";
 import { useI18n } from "@/core/i18n/hooks";
 
 interface AgentProfileSheetProps {
-  agent: Agent | null;
+  agent: CatalogAgent | null;
   open: boolean;
   pinned: boolean;
   onOpenChange: (open: boolean) => void;
-  onTogglePin: (agent: Agent) => void;
+  onTogglePin: (agent: CatalogAgent) => void;
 }
 
 function BadgeList({ values }: { values: string[] }) {

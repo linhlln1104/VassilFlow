@@ -1,0 +1,41 @@
+---
+title: Find and Use Extensions
+description: Choose an extension, review it, install it and remove it again.
+---
+
+import { Callout } from "nextra/components";
+
+# Find and Use Extensions
+
+VassilFlow has no public extension catalog. Install extensions you wrote, or packages from an author you trust. An extension must declare the `vassilflow.extensions` entry point, so a package built for another host does not load.
+
+<Callout type="warning">
+  Extensions run with Gateway privileges. Have an operator review the source and version before installing the package in your deployment.
+</Callout>
+
+## Check it first
+
+Read the extension's documentation for the supported `vassilflow-extension-api` versions, external services, credentials, permissions and storage. Try the package in staging before you install it in a stable deployment.
+
+## Install
+
+`SOURCE` accepts a local directory, a Git URL or an exact package version. Run the commands from the VassilFlow repository root, confirm the installation when prompted, then check the list.
+
+```bash
+make extension-install SOURCE=/absolute/path/to/your-extension
+make extension-list
+```
+
+Find the record created under `plugins:` in `config.yaml`. Edit its `config` block in place, keeping the other fields, and restart the Gateway. If the extension has no effect, check its `enabled` flag and the Gateway startup logs. See [Troubleshooting](/docs/harness/extensions/troubleshooting).
+
+## Pause or uninstall
+
+Choose one command. Disable keeps the settings, enable restores loading and remove uninstalls the package. Restart the Gateway after the change.
+
+```bash
+make extension-disable NAME=your-extension
+make extension-enable NAME=your-extension
+make extension-remove NAME=your-extension
+```
+
+For upgrades, Docker and Helm, see [Operating Extensions](/docs/harness/extensions/operations). To write your own package, see [Quick Start](/docs/harness/extensions/quick-start) and [Contribute and Publish Extensions](/docs/harness/extensions/contributing).

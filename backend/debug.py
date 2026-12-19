@@ -20,6 +20,8 @@ import logging
 
 from dotenv import load_dotenv
 
+from vassilflow.env import load_selected_env_file
+
 try:
     from prompt_toolkit import PromptSession
     from prompt_toolkit.history import InMemoryHistory
@@ -28,7 +30,8 @@ try:
 except ImportError:
     _HAS_PROMPT_TOOLKIT = False
 
-load_dotenv()
+if not load_selected_env_file():
+    load_dotenv()
 
 _LOG_FMT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 _LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
@@ -71,7 +74,7 @@ async def main():
     app_config = get_app_config()
     apply_logging_level(app_config.log_level)
 
-    # Delay the rest of the VassilFlow imports until *after* logging is installed
+    # Delay the rest of the vassilflow imports until *after* logging is installed
     # so that any import-time side effects (e.g. vassilflow.agents starts a
     # background skill-loader thread on import) emit logs to debug.log instead
     # of leaking onto the interactive terminal via Python's lastResort handler.

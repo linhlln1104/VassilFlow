@@ -1,0 +1,41 @@
+---
+title: 查找与使用扩展
+description: 选择、审查、安装和移除扩展。
+---
+
+import { Callout } from "nextra/components";
+
+# 查找与使用扩展
+
+VassilFlow 没有公开的扩展目录。请安装自己编写的扩展，或来自可信作者的扩展包。扩展必须声明 `vassilflow.extensions` 入口点，因此为其他宿主构建的包不会被加载。
+
+<Callout type="warning">
+  扩展代码以 Gateway 的权限运行。请先审查来源和版本，再由运维人员在部署环境中安装。
+</Callout>
+
+## 先检查
+
+阅读扩展文档，确认它支持的 `vassilflow-extension-api` 版本，以及外部服务、凭据、权限和存储要求。在正式部署中安装之前，先在测试环境验证。
+
+## 安装
+
+`SOURCE` 可以是本地目录、Git 地址或指定版本的包。在 VassilFlow 仓库根目录运行，确认安装提示后检查列表。
+
+```bash
+make extension-install SOURCE=/absolute/path/to/your-extension
+make extension-list
+```
+
+在 `config.yaml` 的 `plugins:` 下找到新增的记录，直接修改其中的 `config`，保留其他字段，然后重启 Gateway。如果扩展没有生效，请检查 `enabled` 开关和 Gateway 启动日志，参见[故障排查](/docs/harness/extensions/troubleshooting)。
+
+## 停用或卸载
+
+按需选择一条命令。停用会保留设置，启用会恢复加载，移除会卸载扩展包。修改后重启 Gateway。
+
+```bash
+make extension-disable NAME=your-extension
+make extension-enable NAME=your-extension
+make extension-remove NAME=your-extension
+```
+
+升级、Docker 和 Helm 部署见[运维扩展](/docs/harness/extensions/operations)。编写自己的扩展见[快速上手](/docs/harness/extensions/quick-start)和[贡献与发布扩展](/docs/harness/extensions/contributing)。

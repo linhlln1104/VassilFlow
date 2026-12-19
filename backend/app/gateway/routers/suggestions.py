@@ -1,15 +1,16 @@
-import json
+import asyncio
 import logging
-import re
 
 from fastapi import APIRouter, Depends, Request
-from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from app.gateway.authz import require_permission
-from app.gateway.deps import get_config
+import vassilflow.utils.llm_text as llm_text
+from app.gateway.authz import _is_internal_caller, authorize_model_use, require_permission
+from app.gateway.deps import get_config, get_current_user_from_request
 from vassilflow.config.app_config import AppConfig
-from vassilflow.models import create_chat_model
+from vassilflow.config.suggestions_config import DEFAULT_MAX_SUGGESTIONS, MAX_SUGGESTIONS_LIMIT
+from vassilflow.utils.oneshot_llm import run_oneshot_llm
+from vassilflow.utils.thread_id import ThreadId
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ class SuggestionMessage(BaseModel):
 
 class SuggestionsRequest(BaseModel):
     messages: list[SuggestionMessage] = Field(..., description="Recent conversation messages")
-    n: int = Field(default=3, ge=1, le=5, description="Number of suggestions to generate")
+    n: int = Field(default=DEFAULT_MAX_SUGGESTIONS, ge=1, le=MAX_SUGGESTIONS_LIMIT, description="Number of suggestions to generate")
     model_name: str | None = Field(default=None, description="Optional model override")
 
 
@@ -33,53 +34,16 @@ class SuggestionsResponse(BaseModel):
 
 class SuggestionsConfigResponse(BaseModel):
     enabled: bool = Field(..., description="Whether follow-up suggestions are enabled globally")
+    max_suggestions: int = Field(..., ge=1, le=MAX_SUGGESTIONS_LIMIT, description="Maximum number of follow-up suggestions to generate")
 
 
-# Matches a complete <think>...</think> block (case-insensitive, spans newlines).
-_THINK_BLOCK_RE = re.compile(r"<think\b[^>]*>.*?</think\s*>", re.IGNORECASE | re.DOTALL)
-# Matches a dangling, unclosed <think> (model truncated at max_tokens mid-thought).
-_OPEN_THINK_RE = re.compile(r"<think\b[^>]*>", re.IGNORECASE)
-
-
-def _strip_think_blocks(text: str) -> str:
-    """Remove reasoning-model ``<think>...</think>`` blocks from the response.
-
-    Reasoning models such as MiniMax-M3 inline their chain-of-thought into the
-    message ``content`` wrapped in ``<think>...</think>`` (``reasoning_split``
-    defaults to false), rather than exposing a separate ``reasoning_content``
-    field. The thinking text frequently contains ``[`` / ``]`` characters, which
-    corrupted the downstream ``find('[')`` / ``rfind(']')`` JSON extraction and
-    produced empty suggestions. We strip the reasoning before parsing so only
-    the actual answer remains.
-    """
-    text = _THINK_BLOCK_RE.sub("", text)
-    # Drop any unclosed <think> (and everything after it) left by truncation.
-    open_match = _OPEN_THINK_RE.search(text)
-    if open_match:
-        text = text[: open_match.start()]
-    return text.strip()
-
-
-def _strip_markdown_code_fence(text: str) -> str:
-    stripped = text.strip()
-    if not stripped.startswith("```"):
-        return stripped
-    lines = stripped.splitlines()
-    if len(lines) >= 3 and lines[0].startswith("```") and lines[-1].startswith("```"):
-        return "\n".join(lines[1:-1]).strip()
-    return stripped
+_strip_markdown_code_fence = llm_text.strip_markdown_code_fence
+_strip_think_blocks_outside_json_strings = llm_text.strip_think_blocks_outside_json_strings
 
 
 def _parse_json_string_list(text: str) -> list[str] | None:
-    candidate = _strip_think_blocks(text)
-    candidate = _strip_markdown_code_fence(candidate)
-    start = candidate.find("[")
-    end = candidate.rfind("]")
-    if start == -1 or end == -1 or end <= start:
-        return None
-    candidate = candidate[start : end + 1]
     try:
-        data = json.loads(candidate)
+        data = llm_text.decode_json_payload(text)
     except Exception:
         return None
     if not isinstance(data, list):
@@ -95,35 +59,38 @@ def _parse_json_string_list(text: str) -> list[str] | None:
     return out
 
 
-def _extract_response_text(content: object) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in content:
-            if isinstance(block, str):
-                parts.append(block)
-            elif isinstance(block, dict) and block.get("type") in {"text", "output_text"}:
-                text = block.get("text")
-                if isinstance(text, str):
-                    parts.append(text)
-        return "\n".join(parts) if parts else ""
-    if content is None:
-        return ""
-    return str(content)
+# Follow-up questions need the gist of each message, not a whole research
+# report resent on every turn (title generation clips the same way).
+_MAX_MESSAGE_CHARS = 1000
+# Bound the total prompt too: only the most recent messages are used (the web
+# UI sends six). Older ones are dropped rather than rejected, so API clients
+# that send a longer history keep working.
+_MAX_MESSAGES = 20
+
+
+def _clip_message(content: str) -> str:
+    text = content.strip()
+    if len(text) > _MAX_MESSAGE_CHARS:
+        return text[:_MAX_MESSAGE_CHARS] + " …"
+    return text
 
 
 def _format_conversation(messages: list[SuggestionMessage]) -> str:
     parts: list[str] = []
-    for m in messages:
+    for m in messages[-_MAX_MESSAGES:]:
         role = m.role.strip().lower()
+        text = _clip_message(m.content)
         if role in ("user", "human"):
-            parts.append(f"User: {m.content.strip()}")
+            parts.append(f"User: {text}")
         elif role in ("assistant", "ai"):
-            parts.append(f"Assistant: {m.content.strip()}")
+            parts.append(f"Assistant: {text}")
         else:
-            parts.append(f"{m.role}: {m.content.strip()}")
+            parts.append(f"{m.role}: {text}")
     return "\n".join(parts).strip()
+
+
+def _configured_max_suggestions(config: AppConfig) -> int:
+    return getattr(config.suggestions, "max_suggestions", DEFAULT_MAX_SUGGESTIONS)
 
 
 @router.get(
@@ -135,7 +102,7 @@ def _format_conversation(messages: list[SuggestionMessage]) -> str:
 async def get_suggestions_config(
     config: AppConfig = Depends(get_config),
 ) -> SuggestionsConfigResponse:
-    return SuggestionsConfigResponse(enabled=config.suggestions.enabled)
+    return SuggestionsConfigResponse(enabled=config.suggestions.enabled, max_suggestions=_configured_max_suggestions(config))
 
 
 @router.post(
@@ -146,7 +113,7 @@ async def get_suggestions_config(
 )
 @require_permission("threads", "read", owner_check=True)
 async def generate_suggestions(
-    thread_id: str,
+    thread_id: ThreadId,
     body: SuggestionsRequest,
     request: Request,
     config: AppConfig = Depends(get_config),
@@ -156,10 +123,16 @@ async def generate_suggestions(
     if not body.messages:
         return SuggestionsResponse(suggestions=[])
 
-    n = body.n
+    n = min(body.n, _configured_max_suggestions(config))
     conversation = _format_conversation(body.messages)
     if not conversation:
         return SuggestionsResponse(suggestions=[])
+
+    # Check the same effective model the factory will use, including its
+    # default when the caller omits model_name. Keep permission failures out
+    # of the best-effort LLM error handler below so a denial remains a 403.
+    user = await get_current_user_from_request(request)
+    await asyncio.to_thread(authorize_model_use, user, body.model_name, is_internal=_is_internal_caller(request, user), app_config=config)
 
     system_instruction = (
         "You are generating follow-up questions to help the user continue the conversation.\n"
@@ -174,9 +147,14 @@ async def generate_suggestions(
     user_content = f"Conversation Context:\n{conversation}\n\nGenerate {n} follow-up questions"
 
     try:
-        model = create_chat_model(name=body.model_name, thinking_enabled=False, app_config=config)
-        response = await model.ainvoke([SystemMessage(content=system_instruction), HumanMessage(content=user_content)], config={"run_name": "suggest_agent"})
-        raw = _extract_response_text(response.content)
+        raw = await run_oneshot_llm(
+            system_instruction=system_instruction,
+            user_content=user_content,
+            run_name="suggest_agent",
+            app_config=config,
+            model_name=body.model_name,
+            thread_id=thread_id,
+        )
         suggestions = _parse_json_string_list(raw) or []
         cleaned = [s.replace("\n", " ").strip() for s in suggestions if s.strip()]
         cleaned = cleaned[:n]

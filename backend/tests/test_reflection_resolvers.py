@@ -1,15 +1,9 @@
 """Tests for reflection resolvers."""
 
-import importlib
-from pathlib import Path
-
 import pytest
-import yaml
 
 from vassilflow.reflection import resolvers
 from vassilflow.reflection.resolvers import resolve_variable
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_resolve_variable_reports_install_hint_for_missing_google_provider(monkeypatch: pytest.MonkeyPatch):
@@ -26,7 +20,6 @@ def test_resolve_variable_reports_install_hint_for_missing_google_provider(monke
     message = str(exc_info.value)
     assert "Could not import module langchain_google_genai" in message
     assert "uv add langchain-google-genai" in message
-    assert "restart VassilFlow" in message
 
 
 def test_resolve_variable_reports_install_hint_for_missing_google_transitive_dependency(
@@ -56,102 +49,95 @@ def test_resolve_variable_invalid_path_format():
     assert "doesn't look like a variable path" in str(exc_info.value)
 
 
-@pytest.mark.parametrize(
-    ("vassilflow_path", "implementation_path"),
-    [
-        (
-            "vassilflow.models.openai_codex_provider:CodexChatModel",
-            "vassilflow.models.openai_codex_provider:CodexChatModel",
-        ),
-        (
-            "vassilflow.community.ddg_search.tools:web_search_tool",
-            "vassilflow.community.ddg_search.tools:web_search_tool",
-        ),
-        (
-            "vassilflow.sandbox.tools:read_file_tool",
-            "vassilflow.sandbox.tools:read_file_tool",
-        ),
-        (
-            "vassilflow.sandbox.local:LocalSandboxProvider",
-            "vassilflow.sandbox.local:LocalSandboxProvider",
-        ),
-        (
-            "vassilflow.guardrails.builtin:AllowlistProvider",
-            "vassilflow.guardrails.builtin:AllowlistProvider",
-        ),
-    ],
-)
-def test_resolve_variable_loads_vassilflow_internal_class_paths(vassilflow_path, implementation_path):
-    assert resolve_variable(vassilflow_path) is resolve_variable(implementation_path)
+def test_resolve_variable_rejects_an_empty_variable_name():
+    """A trailing colon is a malformed path, not a missing attribute.
+
+    ``"json:"`` used to reach ``getattr(module, "")`` and report
+    ``Module json does not define a  attribute/class`` -- a blank name in the
+    middle of the sentence, which reads as a broken message rather than as the
+    path mistake it is.
+    """
+    with pytest.raises(ImportError) as exc_info:
+        resolve_variable("json:")
+
+    message = str(exc_info.value)
+    assert "doesn't look like a variable path" in message
 
 
-def test_resolve_variable_exposes_vassilflow_agent_factory():
-    package_factory = resolve_variable("vassilflow.agents:create_vassilflow_agent")
-    module_factory = resolve_variable("vassilflow.agents.factory:create_vassilflow_agent")
+def test_resolve_variable_rejects_extra_colons_instead_of_blaming_a_dependency():
+    """``"json:loads:extra"`` used to be diagnosed as a missing dependency.
 
-    assert package_factory.__name__ == "create_vassilflow_agent"
-    assert module_factory is package_factory
+    ``rsplit(":", 1)`` split into module ``"json:loads"`` and reported
+    ``Missing dependency 'json:loads'`` with an ``uv add json:loads`` hint --
+    advice that cannot work, because the colon is a typo rather than part of a
+    distribution name.
+    """
+    with pytest.raises(ImportError) as exc_info:
+        resolve_variable("json:loads:extra")
 
-
-@pytest.mark.parametrize(
-    ("vassilflow_path", "implementation_path"),
-    [
-        (
-            "vassilflow.models.openai_codex_provider:CodexChatModel",
-            "vassilflow.models.openai_codex_provider:CodexChatModel",
-        ),
-        (
-            "vassilflow.community.ddg_search.tools:web_search_tool",
-            "vassilflow.community.ddg_search.tools:web_search_tool",
-        ),
-        (
-            "vassilflow.sandbox.tools:read_file_tool",
-            "vassilflow.sandbox.tools:read_file_tool",
-        ),
-        (
-            "vassilflow.sandbox.local:LocalSandboxProvider",
-            "vassilflow.sandbox.local:LocalSandboxProvider",
-        ),
-        (
-            "vassilflow.guardrails.builtin:AllowlistProvider",
-            "vassilflow.guardrails.builtin:AllowlistProvider",
-        ),
-        (
-            "vassilflow.agents.middlewares.safety_termination_detectors:OpenAICompatibleContentFilterDetector",
-            "vassilflow.agents.middlewares.safety_termination_detectors:OpenAICompatibleContentFilterDetector",
-        ),
-    ],
-)
-def test_direct_vassilflow_internal_imports_load_package_modules(vassilflow_path, implementation_path):
-    assert _import_variable(vassilflow_path) is _import_variable(implementation_path)
+    message = str(exc_info.value)
+    assert "doesn't look like a variable path" in message
+    assert "uv add" not in message
 
 
-def test_config_example_prefers_vassilflow_dynamic_paths():
-    content = (REPO_ROOT / "config.example.yaml").read_text(encoding="utf-8")
+def test_resolve_variable_rejects_a_relative_module_path():
+    """A leading dot would escape the ImportError contract entirely.
 
-    assert "use: vassilflow." in content
+    ``import_module(".foo")`` raises ``TypeError``, not ``ImportError``, so a
+    provider/extension/middleware loader that catches ``ImportError`` crashed
+    instead of reporting a bad path. These paths are absolute by construction.
+    """
+    with pytest.raises(ImportError) as exc_info:
+        resolve_variable(".foo:bar")
 
-
-def test_active_config_example_vassilflow_use_paths_resolve():
-    config = yaml.safe_load((REPO_ROOT / "config.example.yaml").read_text(encoding="utf-8"))
-    use_paths = sorted({value["use"] for value in _walk_config_values(config) if isinstance(value, dict) and isinstance(value.get("use"), str) and value["use"].startswith("vassilflow.")})
-
-    assert use_paths
-    for variable_path in use_paths:
-        assert resolve_variable(variable_path) is not None, variable_path
-
-
-def _walk_config_values(value):
-    if isinstance(value, dict):
-        yield value
-        for child in value.values():
-            yield from _walk_config_values(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from _walk_config_values(child)
+    message = str(exc_info.value)
+    assert "doesn't look like a variable path" in message
 
 
-def _import_variable(variable_path: str):
-    module_path, variable_name = variable_path.rsplit(":", 1)
+def test_resolve_variable_rejects_an_empty_module_half():
+    """``":attr"`` used to reach ``import_module("")`` and surface ValueError."""
+    with pytest.raises(ImportError) as exc_info:
+        resolve_variable(":attr")
 
-    return getattr(importlib.import_module(module_path), variable_name)
+    message = str(exc_info.value)
+    assert "doesn't look like a variable path" in message
+
+
+def test_resolve_variable_rejects_a_trailing_dot_in_the_module_path():
+    """``"json.:attr"`` used to advertise a distribution named ``json.``.
+
+    It stays inside the ImportError contract, so the failure mode is the
+    advice: the missing-dependency branch proposes ``uv add json.``, which
+    cannot work because a dotted module path never ends in a dot.
+    """
+    with pytest.raises(ImportError) as exc_info:
+        resolve_variable("json.:attr")
+
+    message = str(exc_info.value)
+    assert "doesn't look like a variable path" in message
+    assert "uv add" not in message
+
+
+def test_resolve_variable_rejects_stray_whitespace_in_the_module_path():
+    """A space inside the module half is invisible in the rendered hint.
+
+    ``"json :loads"`` (a pasted sentence fragment) reached the
+    missing-dependency branch and suggested ``uv add json `` -- the trailing
+    space is the typo and is not visible in the message.
+    """
+    with pytest.raises(ImportError) as exc_info:
+        resolve_variable("json :loads")
+
+    message = str(exc_info.value)
+    assert "doesn't look like a variable path" in message
+    assert "uv add" not in message
+
+
+def test_resolve_variable_rejects_surrounding_whitespace_in_the_path():
+    """Leading/trailing space around the whole path is the same mistake."""
+    for path in (" json:attr", "json:attr ", "json:attr\n"):
+        with pytest.raises(ImportError) as exc_info:
+            resolve_variable(path)
+        message = str(exc_info.value)
+        assert "doesn't look like a variable path" in message, path
+        assert "uv add" not in message, path

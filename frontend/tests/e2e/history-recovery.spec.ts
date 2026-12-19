@@ -10,7 +10,7 @@ const threads = [
   { thread_id: MOCK_THREAD_ID, title: "History recovery first" },
   { thread_id: MOCK_THREAD_ID_2, title: "History recovery second" },
 ];
-const messagesPattern = /\/api\/threads\/[^/]+\/runs\/[^/]+\/messages/;
+const messagesPattern = /\/api\/threads\/[^/]+\/messages\/page/;
 
 test("history HTTP errors keep the conversation and allow an explicit retry", async ({
   page,
@@ -30,16 +30,18 @@ test("history HTTP errors keep the conversation and allow an explicit retry", as
               data: [
                 {
                   run_id: `run-${MOCK_THREAD_ID}`,
+                  seq: 1,
                   content: {
                     id: "restored-history",
                     type: "ai",
                     content: "Recovered earlier history",
                   },
-                  metadata: {},
+                  metadata: { caller: "lead_agent" },
                   created_at: "2024-01-01T00:00:00Z",
                 },
               ],
               has_more: false,
+              next_before_seq: null,
             },
       ),
     });
@@ -59,29 +61,6 @@ test("history HTTP errors keep the conversation and allow an explicit retry", as
   await retry.click();
   await expect(page.getByText("Recovered earlier history")).toBeVisible();
   await expect(retry).toBeHidden();
-});
-
-test("a failed runs list exposes the same retry control", async ({ page }) => {
-  mockLangGraphAPI(page, { threads });
-  let fail = true;
-  await page.route(/\/api\/langgraph\/threads\/[^/]+\/runs(\?|$)/, (route) =>
-    fail
-      ? route.fulfill({
-          status: 403,
-          contentType: "application/json",
-          body: JSON.stringify({ detail: "unavailable" }),
-        })
-      : route.fallback(),
-  );
-  await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
-  const retry = page.getByRole("button", { name: "Retry history" });
-  await expect(retry).toBeVisible({ timeout: 30_000 });
-  fail = false;
-  await retry.click();
-  await expect(retry).toBeHidden();
-  await expect(
-    page.getByText("Response in thread History recovery first"),
-  ).toBeVisible();
 });
 
 test("switching threads discards a delayed history failure from the previous thread", async ({

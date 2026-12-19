@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 import stat
+from unittest.mock import patch
 
 import pytest
+from support.symlinks import symlink_or_skip
 
-from vassilflow.skills.storage import get_or_new_skill_storage
+from vassilflow.config.paths import Paths
+from vassilflow.skills.storage import get_or_new_skill_storage, reset_skill_storage
+from vassilflow.skills.storage.user_scoped_skill_storage import UserScopedSkillStorage
+
+
+@pytest.fixture(autouse=True)
+def _reset_storages():
+    reset_skill_storage()
+    yield
+    reset_skill_storage()
 
 
 @pytest.fixture()
@@ -15,9 +26,26 @@ def storage(tmp_path):
 
 
 @pytest.fixture()
+def user_storage(tmp_path):
+    """UserScopedSkillStorage for user 'test-user'."""
+    with patch("vassilflow.config.paths.get_paths", return_value=Paths(base_dir=tmp_path)):
+        with patch("vassilflow.config.paths._paths", None):
+            s = UserScopedSkillStorage("test-user", host_path=str(tmp_path))
+    return s
+
+
+@pytest.fixture()
 def skill_dir(tmp_path, storage):
     """Pre-create the skill directory so symlink tests can plant files inside."""
     d = tmp_path / "custom" / "demo-skill"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+@pytest.fixture()
+def user_skill_dir(tmp_path, user_storage):
+    """Pre-create the user-scoped skill directory."""
+    d = tmp_path / "users" / "test-user" / "skills" / "custom" / "demo-skill"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -120,7 +148,7 @@ def test_rejects_dotdot_only(storage):
 # ---------------------------------------------------------------------------
 
 
-def test_rejects_symlink_pointing_outside(tmp_path, storage, skill_dir, symlink_or_skip):
+def test_rejects_symlink_pointing_outside(tmp_path, storage, skill_dir):
     outside = tmp_path / "outside.txt"
     link = skill_dir / "escape_link.txt"
     symlink_or_skip(link, outside)
@@ -128,16 +156,16 @@ def test_rejects_symlink_pointing_outside(tmp_path, storage, skill_dir, symlink_
         storage.write_custom_skill("demo-skill", "escape_link.txt", "x")
 
 
-def test_rejects_symlink_dir_pointing_outside(tmp_path, storage, skill_dir, symlink_or_skip):
+def test_rejects_symlink_dir_pointing_outside(tmp_path, storage, skill_dir):
     outside_dir = tmp_path / "outside_dir"
     outside_dir.mkdir()
     link_dir = skill_dir / "linked_dir"
-    symlink_or_skip(link_dir, outside_dir, target_is_directory=True)
+    symlink_or_skip(link_dir, outside_dir)
     with pytest.raises(ValueError, match="skill directory"):
         storage.write_custom_skill("demo-skill", "linked_dir/file.txt", "x")
 
 
-def test_allows_symlink_within_skill_dir(tmp_path, storage, skill_dir, symlink_or_skip):
+def test_allows_symlink_within_skill_dir(tmp_path, storage, skill_dir):
     """A symlink that resolves inside the skill directory is allowed.
 
     Because target is resolved before writing, the write goes to the real file
@@ -174,3 +202,42 @@ def test_rejects_invalid_skill_name_in_path_helpers(storage, name, method_name):
     method = getattr(storage, method_name)
     with pytest.raises(ValueError, match="hyphen-case"):
         method(name)
+
+
+# ---------------------------------------------------------------------------
+# UserScopedSkillStorage write tests
+# ---------------------------------------------------------------------------
+
+
+def test_user_scoped_write_creates_file_in_user_dir(tmp_path, user_storage):
+    user_storage.write_custom_skill("demo-skill", "SKILL.md", "# hello")
+    user_file = tmp_path / "users" / "test-user" / "skills" / "custom" / "demo-skill" / "SKILL.md"
+    assert user_file.read_text() == "# hello"
+    # Does not create in global custom
+    assert not (tmp_path / "custom" / "demo-skill" / "SKILL.md").exists()
+
+
+def test_user_scoped_write_creates_subdirectory(tmp_path, user_storage):
+    user_storage.write_custom_skill("demo-skill", "references/ref.md", "# ref")
+    assert (tmp_path / "users" / "test-user" / "skills" / "custom" / "demo-skill" / "references" / "ref.md").exists()
+
+
+def test_user_scoped_write_is_atomic_overwrite(tmp_path, user_storage):
+    user_storage.write_custom_skill("demo-skill", "SKILL.md", "first")
+    user_storage.write_custom_skill("demo-skill", "SKILL.md", "second")
+    assert (tmp_path / "users" / "test-user" / "skills" / "custom" / "demo-skill" / "SKILL.md").read_text() == "second"
+
+
+def test_user_scoped_rejects_empty_string(user_storage):
+    with pytest.raises(ValueError, match="empty"):
+        user_storage.write_custom_skill("demo-skill", "", "x")
+
+
+def test_user_scoped_rejects_dotdot_escape(user_storage):
+    with pytest.raises(ValueError, match="skill directory"):
+        user_storage.write_custom_skill("demo-skill", "../../escaped.txt", "x")
+
+
+def test_user_scoped_rejects_invalid_skill_name(user_storage):
+    with pytest.raises(ValueError, match="hyphen-case"):
+        user_storage.get_custom_skill_dir("../../escaped")

@@ -1,11 +1,23 @@
 import { expect, test } from "@playwright/test";
 
-import { handleRunStreamValues, mockLangGraphAPI } from "./utils/mock-api";
+import { handleRunStream, mockLangGraphAPI } from "./utils/mock-api";
 
-test("completed reasoning keeps its measured time without changing control mode", async ({
+test("completed live reasoning collapses and keeps its label without changing control mode", async ({
   page,
 }) => {
-  mockLangGraphAPI(page);
+  const responseMessage = {
+    id: "ai-reasoning",
+    type: "ai",
+    content: "A complete reply.",
+    additional_kwargs: { reasoning_content: "I considered the question." },
+  };
+  mockLangGraphAPI(page, {
+    // The finished run reloads its stored messages.
+    createdThreadMessages: [
+      { id: "human-reasoning", type: "human", content: "Explain briefly" },
+      responseMessage,
+    ],
+  });
   const warnings: string[] = [];
   page.on("console", (message) => {
     if (/changing from (uncontrolled|controlled) to/.test(message.text())) {
@@ -13,17 +25,11 @@ test("completed reasoning keeps its measured time without changing control mode"
     }
   });
   await page.route("**/runs/stream", async (route) => {
-    // Give the turn a non-zero duration before delivering a complete reply.
+    // Keep the turn open for a moment before delivering a complete reply.
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    return handleRunStreamValues(route, [
-      { id: "human-reasoning", type: "human", content: "Explain briefly" },
-      {
-        id: "ai-reasoning",
-        type: "ai",
-        content: "A complete reply.",
-        additional_kwargs: { reasoning_content: "I considered the question." },
-      },
-    ]);
+    return handleRunStream(route, {}, undefined, {
+      responseMessage,
+    });
   });
 
   await page.goto("/workspace/chats/new");
@@ -33,14 +39,13 @@ test("completed reasoning keeps its measured time without changing control mode"
   await textarea.press("Enter");
 
   await expect(page.getByText("A complete reply.")).toBeVisible();
-  const reasoning = page.getByRole("button", {
-    name: /Thought for \d+ seconds/,
-  });
+  // The measured time comes from the server; reasoning-duration.spec.ts has it.
+  const reasoning = page.getByRole("button", { name: /Reasoning$/ });
   await expect(reasoning).toBeVisible();
-  const measuredLabel = await reasoning.textContent();
+  const label = await reasoning.textContent();
   await expect(reasoning).toHaveAttribute("aria-expanded", "false");
   await reasoning.click();
   await expect(reasoning).toHaveAttribute("aria-expanded", "true");
-  await expect(reasoning).toHaveText(measuredLabel!);
+  await expect(reasoning).toHaveText(label!);
   expect(warnings).toEqual([]);
 });

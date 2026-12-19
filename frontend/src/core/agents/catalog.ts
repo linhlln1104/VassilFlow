@@ -3,6 +3,8 @@ import type {
   AgentCategory,
   AgentLaunchMetadata,
   AgentOrigin,
+  AgentProductMetadata,
+  CatalogAgent,
 } from "./types";
 
 export const PINNED_AGENT_IDS_KEY_PREFIX = "vassilflow.agents.pinned.";
@@ -24,11 +26,43 @@ export interface ToggleAgentPinResult {
   reason: "limit" | null;
 }
 
+function legacyCustomAgentProduct(agent: Agent): AgentProductMetadata {
+  return {
+    id: `personal:${agent.name}`,
+    display_name: agent.display_name?.trim() ? agent.display_name : agent.name,
+    origin: "personal",
+    category: "custom",
+    icon: "bot",
+    status: "available",
+    required_tools: [],
+    missing_requirements: [],
+    degraded_requirements: [],
+    readiness: [],
+    data_access: [],
+    starter_prompts: [],
+    chat_extension: null,
+    launch: {
+      kind: "chat",
+      path: `/workspace/agents/${encodeURIComponent(agent.name)}/chats/new`,
+      project_kind: null,
+    },
+    management: {
+      can_edit: true,
+      can_delete: true,
+    },
+  };
+}
+
+/** Product metadata of an agent; custom-agent defaults when the API sent none. */
+export function productOf(agent: Agent): AgentProductMetadata {
+  return agent.product ?? legacyCustomAgentProduct(agent);
+}
+
 function normalizedQuery(query: string): string {
   return query.trim().toLocaleLowerCase();
 }
 
-function searchableAgentText(agent: Agent): string {
+function searchableAgentText(agent: CatalogAgent): string {
   return [
     agent.product.display_name,
     agent.name,
@@ -46,9 +80,9 @@ function searchableAgentText(agent: Agent): string {
 }
 
 export function filterAgentCatalog(
-  agents: Agent[],
+  agents: CatalogAgent[],
   filter: AgentCatalogFilter,
-): Agent[] {
+): CatalogAgent[] {
   const query = normalizedQuery(filter.query);
   return agents.filter((agent) => {
     const matchesOrigin =
@@ -62,9 +96,9 @@ export function filterAgentCatalog(
 }
 
 export function partitionPinnedAgents(
-  agents: Agent[],
+  agents: CatalogAgent[],
   pinnedIds: string[],
-): { pinned: Agent[]; others: Agent[] } {
+): { pinned: CatalogAgent[]; others: CatalogAgent[] } {
   const pinnedOrder = new Map(
     pinnedIds.map((id, index) => [id, index] as const),
   );
@@ -80,7 +114,7 @@ export function partitionPinnedAgents(
 
 export function retainAvailablePinnedAgentIds(
   pinnedIds: string[],
-  agents: Agent[],
+  agents: CatalogAgent[],
 ): string[] {
   const availableIds = new Set(agents.map((agent) => agent.product.id));
   return normalizePinnedAgentIds(pinnedIds).filter((id) =>

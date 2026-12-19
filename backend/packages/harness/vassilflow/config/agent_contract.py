@@ -45,6 +45,24 @@ class AgentRuntimePolicy:
     data_access: frozenset[AgentDataAccess] | None = None
     allow_mcp_tools: bool = False
     allow_acp_agents: bool = False
+    # Admit every MCP tool the assembly already narrowed through ``mcp_plugins``,
+    # whose names are unknown when the policy is resolved.
+    allow_plugin_mcp_tools: bool = False
+    # MCP servers an operator bound to this exact Agent definition through
+    # ``mcp_agent_auth``. Their tools are admitted; other MCP tools stay denied.
+    bound_mcp_servers: frozenset[str] = frozenset()
+
+    def allows_bound_mcp_server(self, server_name: object) -> bool:
+        """Whether an operator-reviewed credential binding admits this server."""
+
+        return isinstance(server_name, str) and server_name in self.bound_mcp_servers
+
+    def allows_tool_name(self, name: object, *, is_mcp: bool = False) -> bool:
+        """Whether the name allowlist admits a tool of the given provenance."""
+
+        if self.allowed_tool_names is None or name in self.allowed_tool_names:
+            return True
+        return is_mcp and self.allow_mcp_tools and self.allow_plugin_mcp_tools
 
 
 def is_default_agent_alias(value: object) -> bool:
@@ -66,6 +84,8 @@ def serialize_agent_runtime_policy(
         "agent_data_access": (sorted(policy.data_access) if policy.data_access is not None else None),
         "agent_allow_mcp_tools": policy.allow_mcp_tools,
         "agent_allow_acp_agents": policy.allow_acp_agents,
+        **({"agent_allow_plugin_mcp_tools": True} if policy.allow_plugin_mcp_tools else {}),
+        **({"agent_bound_mcp_servers": sorted(policy.bound_mcp_servers)} if policy.bound_mcp_servers else {}),
     }
 
 
@@ -101,11 +121,14 @@ def deserialize_agent_runtime_policy(
     allowed_tools = values.get("allowed_tools")
     data_access = values.get("agent_data_access")
     valid_data_scopes = frozenset(AGENT_DATA_ACCESS_SCOPES)
+    bound_servers = values.get("agent_bound_mcp_servers")
     return AgentRuntimePolicy(
         allowed_tool_names=(None if allowed_tools is None else frozenset(str(name) for name in allowed_tools) if isinstance(allowed_tools, (list, tuple, set, frozenset)) else frozenset()),
         data_access=(None if data_access is None else frozenset(scope for scope in data_access if isinstance(scope, str) and scope in valid_data_scopes) if isinstance(data_access, (list, tuple, set, frozenset)) else frozenset()),
         allow_mcp_tools=values.get("agent_allow_mcp_tools") is True,
         allow_acp_agents=values.get("agent_allow_acp_agents") is True,
+        allow_plugin_mcp_tools=values.get("agent_allow_plugin_mcp_tools") is True,
+        bound_mcp_servers=frozenset(name for name in bound_servers if isinstance(name, str)) if isinstance(bound_servers, (list, tuple, set, frozenset)) else frozenset(),
     )
 
 
@@ -117,7 +140,7 @@ def resolve_agent_identity(assistant_id: str | None) -> CanonicalAgentIdentity:
     if not isinstance(assistant_id, str):
         raise ValueError("assistant_id must be a string or null")
 
-    raw = assistant_id.strip().lower()
+    raw = assistant_id.strip(" \t").lower()
     if not raw:
         raise ValueError("assistant_id cannot be empty")
     if raw in _DEFAULT_ASSISTANT_ALIASES:

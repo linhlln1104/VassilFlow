@@ -1,80 +1,98 @@
-export const MAX_PREVIEW_ROWS = 200;
-export const MAX_PREVIEW_COLUMNS = 50;
-const MAX_PREVIEW_CHARACTERS = 1_048_576;
+import Papa from "papaparse";
 
-export type DelimitedPreview = {
-  /** Non-empty records, at most one header plus `MAX_PREVIEW_ROWS`. */
-  rows: string[][];
-  /** Widest record read, which may exceed `MAX_PREVIEW_COLUMNS`. */
-  columnCount: number;
-  /** Whether the file continues past the rows returned. */
-  limited: boolean;
-};
+import {
+  DELIMITED_COLUMN_LIMIT,
+  DELIMITED_RECORD_LIMIT,
+  type DelimitedPreviewInput,
+  type DelimitedPreviewResult,
+} from "./delimited-preview-types";
 
-/** Excel writes `.csv` with semicolons where the comma is a decimal mark. */
-function detectCsvDelimiter(content: string): string {
-  const newline = content.search(/[\r\n]/);
-  const header = (newline < 0 ? content : content.slice(0, newline)).replace(
-    /"[^"]*"/g,
-    "",
-  );
-  return header.split(";").length > header.split(",").length ? ";" : ",";
+export type { DelimitedPreviewResult } from "./delimited-preview-types";
+
+/** Find the first record separator outside quoted fields, even in a prefix. */
+function detectRecordNewline(content: string, delimiter: string) {
+  let quoted = false;
+  let fieldStart = true;
+  for (let index = 0; index < content.length; index++) {
+    const char = content[index];
+    if (quoted) {
+      if (char === '"') {
+        if (content[index + 1] === '"') index++;
+        else quoted = false;
+      }
+      continue;
+    }
+    if (char === '"' && fieldStart) quoted = true;
+    else if (char === "\r") return content[index + 1] === "\n" ? "\r\n" : "\r";
+    else if (char === "\n") return "\n";
+    fieldStart = char === delimiter;
+  }
+  // No complete record separator: Papa still validates quotes and the caller
+  // drops an unfinished terminal record when the input is truncated.
+  return "\n";
 }
 
-/** Reads the first rows of a CSV or TSV file, including quoted fields. */
-export function parseDelimitedPreview(
-  source: string,
-  language: "csv" | "tsv",
-): DelimitedPreview {
-  const content = source.replace(/^\uFEFF/, "");
-  const delimiter = language === "tsv" ? "\t" : detectCsvDelimiter(content);
-  const end = Math.min(content.length, MAX_PREVIEW_CHARACTERS);
-  const rows: string[][] = [];
-  let columnCount = 0;
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  let index = 0;
-
-  const endRow = () => {
-    row.push(field);
-    field = "";
-    if (row.length > 1 || row[0] !== "") {
-      columnCount = Math.max(columnCount, row.length);
-      rows.push(row.slice(0, MAX_PREVIEW_COLUMNS));
-    }
-    row = [];
+/** Parse only the bounded, already-loaded sample. Runs exclusively in a Worker. */
+export function parseDelimitedPreview({
+  content,
+  delimiter,
+  truncated,
+}: DelimitedPreviewInput): DelimitedPreviewResult {
+  // Papa strips BOM too; strip here so cursor and length use the same coordinates.
+  let input = content.startsWith("\uFEFF") ? content.slice(1) : content;
+  // Papa's auto-detection can count CRs inside an unfinished quoted field.
+  const newline = detectRecordNewline(input, delimiter);
+  // A range may end halfway through CRLF. Without the LF, Papa treats the CR
+  // after a closing quote as malformed syntax. Keep the terminal record
+  // incomplete so the normal prefix handling below discards it.
+  if (truncated && newline !== "\r" && input.endsWith("\r")) {
+    input = input.slice(0, -1);
+  }
+  const result: DelimitedPreviewResult = {
+    rows: [],
+    columnCount: 0,
+    limited: truncated,
+    unevenRows: false,
   };
-
-  for (; index < end && rows.length <= MAX_PREVIEW_ROWS; index += 1) {
-    const char = content[index]!;
-    if (quoted) {
-      if (char !== '"') {
-        field += char;
-      } else if (content[index + 1] === '"') {
-        field += char;
-        index += 1;
-      } else {
-        quoted = false;
+  let cursor = 0;
+  let firstWidth: number | undefined;
+  Papa.parse<string[]>(input, {
+    delimiter,
+    newline,
+    header: false,
+    dynamicTyping: false,
+    skipEmptyLines: false,
+    worker: false,
+    download: false,
+    step(record, parser) {
+      const nextCursor = record.meta.cursor;
+      const terminal = nextCursor === input.length;
+      const incompleteQuotes =
+        record.errors.length > 0 &&
+        record.errors.every((error) => error.code === "MissingQuotes");
+      if (record.errors.length > 0) {
+        if (truncated && terminal && incompleteQuotes) {
+          parser.abort();
+          return;
+        }
+        throw new Error("Invalid delimited file syntax");
       }
-    } else if (char === '"' && field === "") {
-      quoted = true;
-    } else if (char === delimiter) {
-      row.push(field);
-      field = "";
-    } else if (char === "\n" || char === "\r") {
-      if (char === "\r" && content[index + 1] === "\n") {
-        index += 1;
+      // Papa emits an EOF empty row after a trailing record separator. Its cursor
+      // does not advance; actual blank records consume their separator.
+      if (nextCursor === cursor) return;
+      cursor = nextCursor;
+      if (truncated && terminal && !input.endsWith(record.meta.linebreak))
+        return;
+      const width = record.data.length;
+      firstWidth ??= width;
+      result.unevenRows ||= width !== firstWidth;
+      result.columnCount = Math.max(result.columnCount, width);
+      result.rows.push(record.data.slice(0, DELIMITED_COLUMN_LIMIT));
+      if (result.rows.length === DELIMITED_RECORD_LIMIT) {
+        result.limited ||= cursor < input.length;
+        parser.abort();
       }
-      endRow();
-    } else {
-      field += char;
-    }
-  }
-
-  const limited = index < content.length;
-  if (!limited) {
-    endRow();
-  }
-  return { rows, columnCount, limited };
+    },
+  });
+  return result;
 }

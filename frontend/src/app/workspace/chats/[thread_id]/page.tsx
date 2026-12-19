@@ -1,7 +1,5 @@
-"use client";
+import ChatPage from "@/components/workspace/chats/chat-page";
 
-import { ThreadChatPage } from "@/components/workspace/chats/thread-chat-page";
-
-export default function ChatPage() {
-  return <ThreadChatPage />;
+export default function WorkspaceChatPage() {
+  return <ChatPage />;
 }

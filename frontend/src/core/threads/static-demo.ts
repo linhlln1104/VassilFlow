@@ -10,6 +10,70 @@ export const DEMO_THREAD_IDS = [
   "vf-demo-runtime-readiness",
 ] as const;
 
+export const SHOWCASE_ROUTE_PREFIX = "/showcase";
+
+export const STATIC_DEMO_ARTIFACTS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  "vf-demo-orchestrator-run": ["user-data/outputs/orchestrator-runbook.md"],
+  "vf-demo-skill-routing": ["user-data/outputs/skill-routing-blueprint.md"],
+  "vf-demo-artifact-builder": [
+    "user-data/outputs/artifact-manifest.json",
+    "user-data/outputs/deployment-checklist.md",
+  ],
+  "vf-demo-runtime-readiness": [
+    "user-data/outputs/runtime-readiness-runbook.md",
+  ],
+};
+
+const STATIC_DEMO_ARTIFACT_SETS = Object.fromEntries(
+  Object.entries(STATIC_DEMO_ARTIFACTS).map(([threadId, artifacts]) => [
+    threadId,
+    new Set(artifacts),
+  ]),
+) as Readonly<Record<string, ReadonlySet<string>>>;
+
+export function resolveStaticDemoArtifact(
+  threadId: string,
+  encodedSegments: readonly string[],
+): string | null {
+  const allowedArtifacts = STATIC_DEMO_ARTIFACT_SETS[threadId];
+  if (!allowedArtifacts || encodedSegments[0] !== "mnt") return null;
+
+  let segments: string[];
+  try {
+    segments = encodedSegments.map((segment) => decodeURIComponent(segment));
+  } catch {
+    return null;
+  }
+  if (
+    segments.some(
+      (segment) =>
+        segment.length === 0 ||
+        segment === "." ||
+        segment === ".." ||
+        segment.includes("/") ||
+        segment.includes("\\"),
+    )
+  ) {
+    return null;
+  }
+
+  const artifactPath = segments.slice(1).join("/");
+  if (!allowedArtifacts.has(artifactPath)) return null;
+  return `/demo/threads/${threadId}/${artifactPath}`;
+}
+
+const DEMO_THREAD_ID_SET = new Set<string>(DEMO_THREAD_IDS);
+
+export function isDemoThreadId(threadId: string): boolean {
+  return DEMO_THREAD_ID_SET.has(threadId);
+}
+
+export function pathOfPublicDemoThread(threadId: string): string {
+  return `${SHOWCASE_ROUTE_PREFIX}/${encodeURIComponent(threadId)}`;
+}
+
 export type ThreadSearchParams = NonNullable<
   Parameters<ThreadsClient["search"]>[0]
 >;

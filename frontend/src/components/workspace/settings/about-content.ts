@@ -2,7 +2,9 @@
  * About VassilFlow markdown content. Inlined to avoid raw-loader dependency
  * (Turbopack cannot resolve raw-loader for .md imports).
  */
-export const aboutMarkdown = `# [About VassilFlow](https://github.com/linhlln1104/VassilFlow)
+import { APP_VERSION } from "@/version";
+
+export const aboutMarkdown = `# [About VassilFlow ${APP_VERSION}](https://github.com/linhlln1104/VassilFlow)
 
 > **VassilFlow Harness for Long-Horizon Agent Runs**
 

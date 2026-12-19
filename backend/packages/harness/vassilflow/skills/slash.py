@@ -3,10 +3,20 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from vassilflow.skills.types import Skill, skill_reference_matches
+from vassilflow.constants import DEFAULT_SKILLS_CONTAINER_PATH
+from vassilflow.skills.types import Skill
 
-RESERVED_SLASH_SKILL_NAMES = frozenset({"bootstrap", "help", "memory", "models", "new", "status"})
+#: Composer control names that may own the leading slash and must not be
+#: treated as ``/skill`` activations when their command syntax matches.
+#: These values plus :data:`_SLASH_SKILL_RE` are mirrored by the frontend parser in
+#: ``frontend/src/core/skills/slash.ts``; both sides are pinned to the shared
+#: fixture at ``contracts/slash_skill_contract.json`` by contract tests
+#: (``tests/test_slash_skill_contract.py`` here, ``slash-contract.test.ts`` on
+#: the frontend), so a reserved command or grammar change in only one language
+#: fails CI.
+RESERVED_SLASH_SKILL_NAMES = frozenset({"agent", "bootstrap", "context", "goal", "help", "memory", "model", "models", "new", "status"})
 _SLASH_SKILL_RE = re.compile(r"^/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\s+|$)")
+_CONTEXT_COMPACT_ARGUMENT = "compact"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,11 +42,12 @@ def parse_slash_skill_reference(text: str) -> SlashSkillReference | None:
     if not match:
         return None
     name = match.group(1)
-    if name in RESERVED_SLASH_SKILL_NAMES:
+    remaining_text = text[match.end() :].lstrip()
+    if name in RESERVED_SLASH_SKILL_NAMES and not (name == "context" and remaining_text.strip().casefold() != _CONTEXT_COMPACT_ARGUMENT):
         return None
     return SlashSkillReference(
         name=name,
-        remaining_text=text[match.end() :].lstrip(),
+        remaining_text=remaining_text,
     )
 
 
@@ -45,20 +56,18 @@ def resolve_slash_skill(
     skills: list[Skill],
     *,
     available_skills: set[str] | None = None,
-    container_base_path: str = "/mnt/skills",
+    container_base_path: str = DEFAULT_SKILLS_CONTAINER_PATH,
 ) -> ResolvedSlashSkill | None:
     """Resolve text into an enabled, whitelisted skill activation if possible."""
     reference = parse_slash_skill_reference(text)
     if reference is None:
         return None
-
-    def is_available(skill: Skill) -> bool:
-        return available_skills is None or any(skill_reference_matches(skill.name, skill.category, allowed) for allowed in available_skills)
-
-    matches = [candidate for candidate in skills if candidate.name == reference.name and candidate.enabled and is_available(candidate)]
-    if len(matches) != 1:
+    if available_skills is not None and reference.name not in available_skills:
         return None
-    skill = matches[0]
+
+    skill = next((candidate for candidate in skills if candidate.name == reference.name and candidate.enabled), None)
+    if skill is None:
+        return None
 
     return ResolvedSlashSkill(
         skill=skill,

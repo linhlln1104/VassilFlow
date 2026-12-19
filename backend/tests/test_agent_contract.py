@@ -223,6 +223,7 @@ def test_mcp_boundary_rechecks_provenance_and_stdio_data_policy() -> None:
             denied_runtime,
             {},
             tool_name="srv_read",
+            server_name="srv",
             is_stdio=False,
         )
 
@@ -243,6 +244,7 @@ def test_mcp_boundary_rechecks_provenance_and_stdio_data_policy() -> None:
             restricted_stdio_runtime,
             {"path": "draft.txt"},
             tool_name="srv_read",
+            server_name="srv",
             is_stdio=True,
         )
 
@@ -263,5 +265,50 @@ def test_mcp_boundary_rechecks_provenance_and_stdio_data_policy() -> None:
             wrong_name_runtime,
             {},
             tool_name="srv_write",
+            server_name="srv",
             is_stdio=False,
         )
+
+
+def test_tool_groups_admit_the_group_owned_tools_of_every_source(monkeypatch) -> None:
+    from vassilflow.community.cua.tools import build_computer_tools
+    from vassilflow.computer.policy import COMPUTER_TOOL_NAMES
+    from vassilflow.extensions.plugin_tools import plugin_tool_name
+
+    declaration = SimpleNamespace(name="lookup", group="crm")
+    loaded = SimpleNamespace(plugins=(("pkg", SimpleNamespace(namespace="acme", tools=(declaration, SimpleNamespace(name="other", group="billing")))),))
+    monkeypatch.setattr("vassilflow.extensions.get_agent_build_extensions", lambda: loaded)
+
+    policy = resolve_agent_runtime_policy(agent_config=AgentConfig(name="seller", tool_groups=["crm", "computer"]), builtin_agent=None, app_config=SimpleNamespace(tools=[]))
+
+    assert policy is not None
+    assert policy.allows_tool_name(plugin_tool_name("acme", "lookup"))
+    assert not policy.allows_tool_name(plugin_tool_name("acme", "other"))
+    assert COMPUTER_TOOL_NAMES <= policy.allowed_tool_names
+    config = SimpleNamespace(computer_use={"enabled": True, "backend": "remote_cua"})
+    assert {tool.name for tool in build_computer_tools(config, accepts_images=True, groups=None)} <= COMPUTER_TOOL_NAMES
+
+
+def test_bound_mcp_server_is_admitted_without_opening_other_servers() -> None:
+    from langchain_core.tools import StructuredTool, ToolException
+
+    from vassilflow.config.agent_contract import serialize_agent_runtime_policy
+    from vassilflow.mcp.tools import _enforce_mcp_agent_policy
+    from vassilflow.tools.mcp_metadata import tag_mcp_tool
+
+    policy = resolve_agent_runtime_policy(
+        agent_config=AgentConfig(name="seller", tool_groups=[]),
+        builtin_agent=None,
+        app_config=SimpleNamespace(tools=[]),
+        bound_mcp_servers=["tickets"],
+    )
+    assert policy is not None
+    tools = [tag_mcp_tool(StructuredTool.from_function(lambda: "", name=f"{server}_read", description="Read."), server_name=server) for server in ("tickets", "other")]
+    assert [tool.name for tool in filter_tools_by_agent_policy(tools, policy)] == ["tickets_read"]
+
+    serialized = serialize_agent_runtime_policy(policy)
+    assert deserialize_agent_runtime_policy(serialized) == policy
+    runtime = SimpleNamespace(context={"agent_policy": serialized}, config={})
+    _enforce_mcp_agent_policy(runtime, {}, tool_name="tickets_read", server_name="tickets", is_stdio=False)
+    with pytest.raises(ToolException, match="MCP tools"):
+        _enforce_mcp_agent_policy(runtime, {}, tool_name="other_read", server_name="other", is_stdio=False)

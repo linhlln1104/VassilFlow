@@ -59,7 +59,7 @@ def test_compose_provisioner_defaults_use_vassilflow_labels(compose_file: str):
 
 @pytest.mark.skipif(BASH_EXECUTABLE is None, reason="bash is required for docker.sh naming tests")
 def test_docker_script_defaults_to_vassilflow_project_and_sandbox_prefix():
-    command = f'export VASSILFLOW_DOCKER_CLI_AUTH=0 VASSILFLOW_DOCKER_CLI_AUTH=0; source \'{DOCKER_SCRIPT}\' >/dev/null && printf \'%s\\n%s\\n%s\\n\' "$COMPOSE_PROJECT_NAME" "$COMPOSE_CMD" "$SANDBOX_CONTAINER_PREFIX"'
+    command = f'export VASSILFLOW_DOCKER_CLI_AUTH=0 VASSILFLOW_DOCKER_CLI_AUTH=0; source \'{DOCKER_SCRIPT}\' >/dev/null && printf \'%s\\n%s\\n%s\\n\' "$COMPOSE_PROJECT" "$COMPOSE_CMD" "$SANDBOX_CONTAINER_PREFIX"'
 
     output = subprocess.check_output(
         [BASH_EXECUTABLE, "-lc", command],
@@ -107,6 +107,6 @@ def test_scripts_use_vassilflow_docker_names():
     docker_script = (REPO_ROOT / "scripts" / "docker.sh").read_text(encoding="utf-8")
     deploy_script = (REPO_ROOT / "scripts" / "deploy.sh").read_text(encoding="utf-8")
 
-    assert 'COMPOSE_PROJECT_NAME="${VASSILFLOW_DOCKER_DEV_PROJECT:-vassilflow-dev}"' in docker_script
+    assert 'COMPOSE_PROJECT="${VASSILFLOW_DOCKER_DEV_PROJECT:-vassilflow-dev}"' in docker_script
     assert 'SANDBOX_CONTAINER_PREFIX="${VASSILFLOW_SANDBOX_CONTAINER_PREFIX:-vassilflow-sandbox}"' in docker_script
     assert 'COMPOSE_PROJECT_NAME="${VASSILFLOW_DOCKER_PROJECT:-vassilflow}"' in deploy_script

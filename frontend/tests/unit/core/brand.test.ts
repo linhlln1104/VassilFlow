@@ -15,7 +15,7 @@ describe("VassilFlow brand constants", () => {
       "https://api.github.com/repos/linhlln1104/VassilFlow",
     );
     expect(APP_DOCS_REPOSITORY_BASE).toBe(
-      "https://github.com/linhlln1104/VassilFlow/tree/main/frontend/src/content",
+      "https://github.com/linhlln1104/VassilFlow/tree/main/frontend",
     );
   });
 });

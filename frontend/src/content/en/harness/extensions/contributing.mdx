@@ -1,0 +1,38 @@
+---
+title: Contribute and Publish Extensions
+description: Propose an extension, develop and test the package, then publish it.
+---
+
+# Contribute and Publish Extensions
+
+Develop the extension and its tests in an independent repository and publish the installable package from there. VassilFlow itself only holds the extension interface.
+
+## Discuss the proposal
+
+Open an [Extension proposal](https://github.com/linhlln1104/VassilFlow/issues/new?template=extension-proposal.yml). Describe a concrete user problem, the features and design, VassilFlow hooks and permissions, target versions and maintainers. For a prototype, link the repository, source directory and a commit reviewers can inspect.
+
+Use the [contribution guidelines](https://github.com/linhlln1104/VassilFlow/blob/main/CONTRIBUTING.md#propose-a-new-extension) to agree on scope. If a reusable hook is missing, discuss and implement that hook separately in VassilFlow. Keep the new extension's behavior, browser assets and tests in its own repository.
+
+## Develop and verify the package
+
+Follow [Quick Start](/docs/harness/extensions/quick-start) to implement `install(registry, config)`. A package has three names: the distribution name for installation, the Python module for imports and the entry point name for management commands.
+
+```toml
+[project]
+name = "acme-report-sections"
+
+[project.entry-points."vassilflow.extensions"]
+report-sections = "acme_report_sections:install"
+```
+
+Declare the supported `vassilflow-extension-api` versions. Document configuration, external dependencies, permissions and an observable result in the README. Run the tests in the extension's development environment, then check packaging from a VassilFlow checkout with its backend environment installed.
+
+```bash
+uv run --project backend --no-sync python scripts/check_extension.py /absolute/path/to/your-extension
+```
+
+Install the built wheel in a separate test deployment, restart the Gateway and verify the task from the proposal. For a UI extension, exercise the packaged [browser assets](/docs/harness/extensions/plugins). Keep offline tests in `tests/` and run database or live-service cases in separate isolated jobs.
+
+## Publish
+
+Publish the wheel to PyPI or a private index, or let users install from a Git tag. For PyPI, [Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) avoids long-lived tokens. Tag the commit you publish, and verify the package against each VassilFlow release you support.

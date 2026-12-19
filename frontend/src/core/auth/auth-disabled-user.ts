@@ -1,5 +1,3 @@
-import { envValue } from "../env-aliases";
-
 import type { User } from "./types";
 
 export const AUTH_DISABLED_USER: User = {
@@ -7,6 +5,7 @@ export const AUTH_DISABLED_USER: User = {
   email: "default@test.local",
   system_role: "admin",
   needs_setup: false,
+  disabled: false,
   oauth_provider: null,
 };
 
@@ -14,13 +13,13 @@ const PRODUCTION_ENV_VALUES = new Set(["prod", "production"]);
 
 function isExplicitProductionEnvironment() {
   return ["VASSILFLOW_ENV", "ENVIRONMENT"].some((name) =>
-    PRODUCTION_ENV_VALUES.has((envValue(name) ?? "").trim().toLowerCase()),
+    PRODUCTION_ENV_VALUES.has((process.env[name] ?? "").trim().toLowerCase()),
   );
 }
 
 export function isAuthDisabledMode() {
   return (
-    envValue("VASSILFLOW_AUTH_DISABLED") === "1" &&
+    process.env.VASSILFLOW_AUTH_DISABLED === "1" &&
     !isExplicitProductionEnvironment()
   );
 }

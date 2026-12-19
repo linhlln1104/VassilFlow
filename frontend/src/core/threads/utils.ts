@@ -1,5 +1,8 @@
 import type { Message } from "@langchain/langgraph-sdk";
 
+import type { Translations } from "@/core/i18n/locales/types";
+import { modelControlDisplayText } from "@/core/messages/model-control";
+
 import type { AgentThread, AgentThreadContext } from "./types";
 
 // Namespaced to match other internal metadata keys (``vassilflow_sidecar``,
@@ -12,6 +15,11 @@ export const THREAD_ARCHIVED_METADATA_KEY = "vassilflow_archived";
 export function isThreadArchived(thread: Pick<AgentThread, "metadata">) {
   return thread.metadata?.[THREAD_ARCHIVED_METADATA_KEY] === true;
 }
+
+// Reserved metadata key recording a thread's project membership
+// (``metadata.vassilflow_project_id``). Keep in sync with the backend
+// thread_meta constant and the E2E mock-api constant.
+export const THREAD_PROJECT_METADATA_KEY = "vassilflow_project_id";
 
 export type ChannelThreadSource = {
   type: "im_channel";
@@ -28,39 +36,50 @@ type ThreadRouteTarget =
       metadata?: Record<string, unknown> | null;
     };
 
+export function isLeadAgentId(assistantId: string): boolean {
+  return assistantId === "lead_agent" || assistantId === "lead-agent";
+}
+
+/**
+ * The agent owning a thread. The stored `assistant_id` is authoritative; rows
+ * without one fall back to the run context and then the metadata. Undefined for
+ * default-agent conversations.
+ */
+export function agentNameOfThread(thread: {
+  assistant_id?: string | null;
+  context?: Pick<AgentThreadContext, "agent_name"> | null;
+  metadata?: Record<string, unknown> | null;
+}): string | undefined {
+  if (thread.assistant_id) {
+    return isLeadAgentId(thread.assistant_id) ? undefined : thread.assistant_id;
+  }
+  const contextAgent = thread.context?.agent_name;
+  if (contextAgent) {
+    return contextAgent;
+  }
+  const metaAgent = thread.metadata?.agent_name;
+  return typeof metaAgent === "string" && metaAgent ? metaAgent : undefined;
+}
+
 export function pathOfThread(
   thread: ThreadRouteTarget,
   context?: Pick<AgentThreadContext, "agent_name"> | null,
 ) {
   const threadId = typeof thread === "string" ? thread : thread.thread_id;
-  let agentName: string | undefined;
-  if (typeof thread === "string") {
-    agentName = context?.agent_name;
-  } else {
-    if (typeof thread.assistant_id === "string") {
-      if (
-        thread.assistant_id !== "lead_agent" &&
-        thread.assistant_id !== "lead-agent"
-      ) {
-        agentName = thread.assistant_id;
-      }
-    } else {
-      agentName = thread.context?.agent_name;
-      if (!agentName) {
-        const metaAgent = thread.metadata?.agent_name;
-        if (typeof metaAgent === "string") {
-          agentName = metaAgent;
-        }
-      }
-    }
-  }
+  const encodedThreadId = encodeURIComponent(threadId);
+  const agentName =
+    typeof thread === "string"
+      ? context?.agent_name
+      : agentNameOfThread(thread);
 
   return agentName
-    ? `/workspace/agents/${encodeURIComponent(agentName)}/chats/${threadId}`
-    : `/workspace/chats/${threadId}`;
+    ? `/workspace/agents/${encodeURIComponent(agentName)}/chats/${encodedThreadId}`
+    : `/workspace/chats/${encodedThreadId}`;
 }
 
 export function textOfMessage(message: Message) {
+  const selectedModelText = modelControlDisplayText(message);
+  if (selectedModelText !== null) return selectedModelText;
   if (typeof message.content === "string") {
     return message.content;
   } else if (Array.isArray(message.content)) {
@@ -76,12 +95,25 @@ export function textOfMessage(message: Message) {
   return null;
 }
 
-export function titleOfThread(thread: AgentThread) {
-  return thread.values?.title ?? "Untitled";
+/**
+ * The thread's title, or `untitledLabel` when it has none. UI callers pass
+ * the localized `t.pages.untitled`; export filenames keep the English default.
+ */
+export function titleOfThread(thread: AgentThread, untitledLabel = "Untitled") {
+  return thread.values?.title ?? untitledLabel;
 }
 
 export function isThreadPinned(thread: Pick<AgentThread, "metadata">) {
   return thread.metadata?.[THREAD_PINNED_METADATA_KEY] === true;
+}
+
+export function projectIdOfThread(
+  thread: Pick<AgentThread, "metadata">,
+): string | null {
+  const projectId = thread.metadata?.[THREAD_PROJECT_METADATA_KEY];
+  return typeof projectId === "string" && projectId.length > 0
+    ? projectId
+    : null;
 }
 
 export function sortPinnedThreads<T extends Pick<AgentThread, "metadata">>(
@@ -98,22 +130,45 @@ export function sortPinnedThreads<T extends Pick<AgentThread, "metadata">>(
     .map(({ thread }) => thread);
 }
 
+/**
+ * English fallback names for providers without a localized
+ * `threads.origin.providers.*` entry (and for callers without translations).
+ */
 const CHANNEL_PROVIDER_LABELS: Record<string, string> = {
+  buzz: "Buzz",
   dingtalk: "DingTalk",
   discord: "Discord",
   feishu: "Feishu",
+  github: "GitHub",
+  qq: "QQ",
   slack: "Slack",
   telegram: "Telegram",
   wechat: "WeChat",
   wecom: "WeCom",
 };
 
-function labelOfChannelProvider(provider: string) {
-  return CHANNEL_PROVIDER_LABELS[provider] ?? provider;
+/**
+ * A provider's display name: the localized `threads.origin.providers.*` entry
+ * when `t` is given and knows it, else the English name, else the raw id (an
+ * unknown provider only).
+ */
+export function labelOfChannelProvider(
+  provider: string,
+  t?: Pick<Translations, "threads">,
+): string {
+  const localized: Record<string, string> | undefined =
+    t?.threads.origin.providers;
+  if (localized && Object.hasOwn(localized, provider)) {
+    return localized[provider]!;
+  }
+  return Object.hasOwn(CHANNEL_PROVIDER_LABELS, provider)
+    ? CHANNEL_PROVIDER_LABELS[provider]!
+    : provider;
 }
 
 export function channelSourceOfThread(
   thread: Pick<AgentThread, "metadata">,
+  t?: Pick<Translations, "threads">,
 ): ChannelThreadSource | null {
   const source = thread.metadata?.channel_source;
   if (!source || typeof source !== "object" || Array.isArray(source)) {
@@ -133,6 +188,6 @@ export function channelSourceOfThread(
   return {
     type: "im_channel",
     provider: normalizedProvider,
-    label: labelOfChannelProvider(normalizedProvider),
+    label: labelOfChannelProvider(normalizedProvider, t),
   };
 }

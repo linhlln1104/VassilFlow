@@ -1,13 +1,11 @@
+import { fileURLToPath } from "node:url";
+
 /**
  * Run `build` or `dev` with `SKIP_ENV_VALIDATION` to skip env validation. This is especially useful
  * for Docker builds.
  */
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import "./src/env.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { getAllowedDevOrigins } from "./src/dev-origins.js";
 
 function getInternalServiceURL(envKey, fallbackURL) {
   const configured = process.env[envKey]?.trim();
@@ -21,7 +19,6 @@ const withNextra = nextra({});
 
 /** @type {import("next").NextConfig} */
 const config = {
-  outputFileTracingRoot: __dirname,
   output:
     process.env.NEXT_CONFIG_BUILD_OUTPUT === "standalone"
       ? "standalone"
@@ -30,7 +27,11 @@ const config = {
     locales: ["en", "zh"],
     defaultLocale: "en",
   },
+  turbopack: {
+    root: fileURLToPath(new URL(".", import.meta.url)),
+  },
   devIndicators: false,
+  allowedDevOrigins: getAllowedDevOrigins(),
   async rewrites() {
     const rewrites = [];
     const gatewayURL = getInternalServiceURL(
@@ -84,4 +85,12 @@ const config = {
   },
 };
 
-export default withNextra(config);
+const nextConfig = withNextra(config);
+// Nextra shares this content loader between webpack and Turbopack.
+const [mdxLoader] = nextConfig.turbopack.rules["*.{md,mdx}"].loaders;
+mdxLoader.options = { ...mdxLoader.options, nextraLoader: mdxLoader.loader };
+mdxLoader.loader = fileURLToPath(
+  new URL("./src/core/blog/mdx-loader.cjs", import.meta.url),
+);
+
+export default nextConfig;

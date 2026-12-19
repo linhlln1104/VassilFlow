@@ -3,7 +3,6 @@
 import {
   BugIcon,
   ChevronsUpDown,
-  GlobeIcon,
   InfoIcon,
   LifeBuoyIcon,
   Settings2Icon,
@@ -23,7 +22,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   APP_CONTACT_URL,
@@ -33,7 +31,8 @@ import {
 import { useI18n } from "@/core/i18n/hooks";
 
 import { GithubIcon } from "./github-icon";
-import { SettingsDialog } from "./settings";
+import { useSettingsDialog } from "./settings";
+import { useWorkspaceSidebarExpanded } from "./workspace-sidebar-frame";
 
 function NavMenuButtonContent({
   isSidebarOpen,
@@ -56,12 +55,9 @@ function NavMenuButtonContent({
 }
 
 export function WorkspaceNavMenu() {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsDefaultSection, setSettingsDefaultSection] = useState<
-    "appearance" | "memory" | "tools" | "skills" | "notification" | "about"
-  >("appearance");
+  const { openSettings } = useSettingsDialog();
   const [mounted, setMounted] = useState(false);
-  const { open: isSidebarOpen } = useSidebar();
+  const isSidebarOpen = useWorkspaceSidebarExpanded();
   const { t } = useI18n();
 
   useEffect(() => {
@@ -70,11 +66,6 @@ export function WorkspaceNavMenu() {
 
   return (
     <>
-      <SettingsDialog
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        defaultSection={settingsDefaultSection}
-      />
       <SidebarMenu className="w-full">
         <SidebarMenuItem>
           {mounted ? (
@@ -95,24 +86,13 @@ export function WorkspaceNavMenu() {
                 <DropdownMenuGroup>
                   <DropdownMenuItem
                     onClick={() => {
-                      setSettingsDefaultSection("appearance");
-                      setSettingsOpen(true);
+                      openSettings("appearance");
                     }}
                   >
                     <Settings2Icon />
                     {t.common.settings}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <a
-                    href={APP_REPOSITORY_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <DropdownMenuItem>
-                      <GlobeIcon />
-                      {t.workspace.officialWebsite}
-                    </DropdownMenuItem>
-                  </a>
                   <a
                     href={APP_REPOSITORY_URL}
                     target="_blank"
@@ -148,8 +128,7 @@ export function WorkspaceNavMenu() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {
-                    setSettingsDefaultSection("about");
-                    setSettingsOpen(true);
+                    openSettings("about");
                   }}
                 >
                   <InfoIcon />

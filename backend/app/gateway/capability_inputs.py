@@ -10,7 +10,9 @@ from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from vassilflow.capabilities import (
+from vassilflow.config.agent_contract import CanonicalAgentIdentity
+from vassilflow.config.builtin_agents import get_builtin_agent
+from vassilflow.domain_capabilities import (
     CAPABILITY_INPUT_SCHEMA,
     CAPABILITY_INPUTS_CONTEXT_KEY,
     MAX_CAPABILITY_INPUTS,
@@ -23,8 +25,6 @@ from vassilflow.capabilities import (
     CapabilityResolutionContext,
     load_capability_adapters,
 )
-from vassilflow.config.agent_contract import CanonicalAgentIdentity
-from vassilflow.config.builtin_agents import get_builtin_agent
 
 logger = logging.getLogger(__name__)
 

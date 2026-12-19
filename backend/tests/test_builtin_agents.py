@@ -1,10 +1,8 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
 from app.gateway.agent_catalog import build_builtin_agent_product
-from vassilflow.capabilities import CapabilityReadinessCheck
 from vassilflow.config.agents_config import AgentConfig
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.builtin_agents import (
@@ -16,6 +14,7 @@ from vassilflow.config.builtin_agents import (
 )
 from vassilflow.config.sandbox_config import SandboxConfig
 from vassilflow.config.tool_config import ToolConfig
+from vassilflow.domain_capabilities import CapabilityReadinessCheck
 
 SAMPLE_TOOL_PROVIDERS = {
     "sample_inspect": "sample_agent_fixture:sample_inspect_tool",
@@ -205,15 +204,14 @@ def test_assistants_compat_deduplicates_builtin_and_custom_ids(monkeypatch) -> N
 def test_sample_runtime_uses_builtin_profile_without_update_tool(monkeypatch) -> None:
     from vassilflow.agents.lead_agent import agent as lead_agent_module
 
-    app_config = MagicMock()
-    app_config.tools = _sample_config().tools
-    app_config.get_model_config.return_value = SimpleNamespace(
-        supports_thinking=False,
-        supports_vision=False,
+    app_config = AppConfig.model_validate(
+        {
+            "models": [{"name": "model", "use": "langchain_openai:ChatOpenAI", "model": "model"}],
+            "sandbox": {"use": "vassilflow.sandbox.local:LocalSandboxProvider"},
+            "memory": {"enabled": False},
+        }
     )
-    app_config.tool_search.enabled = False
-    app_config.skills.deferred_discovery = False
-    app_config.skills.container_path = "/mnt/skills"
+    app_config.tools = _sample_config().tools
 
     seen_groups: list[list[str] | None] = []
     captured_prompt: dict[str, object] = {}
@@ -242,8 +240,8 @@ def test_sample_runtime_uses_builtin_profile_without_update_tool(monkeypatch) ->
     monkeypatch.setattr(lead_agent_module, "create_agent", lambda **kwargs: kwargs)
     monkeypatch.setattr(
         lead_agent_module,
-        "_load_enabled_skills_for_tool_policy",
-        lambda available_skills, *, app_config: [],
+        "_load_enabled_available_skills",
+        lambda available_skills, **kwargs: [],
     )
     monkeypatch.setattr(
         lead_agent_module,

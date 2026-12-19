@@ -3,9 +3,13 @@ import threading
 from collections import OrderedDict
 from pathlib import Path
 
+from vassilflow.config.paths import SkillSandboxScope
+from vassilflow.constants import DEFAULT_SKILLS_CONTAINER_PATH
+from vassilflow.sandbox.exceptions import SandboxRuntimeError
 from vassilflow.sandbox.local.local_sandbox import LocalSandbox, PathMapping
 from vassilflow.sandbox.sandbox import Sandbox
 from vassilflow.sandbox.sandbox_provider import SandboxProvider
+from vassilflow.sandbox.security import is_host_bash_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +64,24 @@ class LocalSandboxProvider(SandboxProvider):
     next ``acquire``; the evicted thread's next ``acquire`` rebuilds a fresh
     sandbox (losing only its ``_agent_written_paths`` reverse-resolve hint,
     which gracefully degrades read_file output).
+
+    Agents access the managed ``/mnt/skills`` projection through the virtual
+    file tools. The provider advertises the managed view only for local
+    workspace configurations.
     """
 
     uses_thread_data_mounts = True
     needs_upload_permission_adjustment = False
+
+    @property
+    def supports_agent_skill_isolation(self) -> bool:
+        """Whether the current tool surface can enforce the managed view."""
+        try:
+            return not is_host_bash_allowed()
+        except Exception:
+            # An unreadable config must not turn a host-process provider into
+            # an isolation boundary by accident.
+            return False
 
     def __init__(self, max_cached_threads: int = DEFAULT_MAX_CACHED_THREAD_SANDBOXES):
         """Initialize the local sandbox provider with static path mappings.
@@ -73,20 +91,43 @@ class LocalSandboxProvider(SandboxProvider):
                 the LRU cache. When exceeded, the least-recently-used entry is
                 evicted on the next ``acquire``.
         """
+        self._skills_container_path = DEFAULT_SKILLS_CONTAINER_PATH
         self._path_mappings = self._setup_path_mappings()
         self._generic_sandbox: LocalSandbox | None = None
         self._thread_sandboxes: OrderedDict[tuple[str, str], LocalSandbox] = OrderedDict()
         self._max_cached_threads = max_cached_threads
         self._lock = threading.Lock()
+        self._environment = self._load_sandbox_environment()
+
+    def _load_sandbox_environment(self) -> dict[str, str]:
+        """Load operator-configured ``sandbox.environment`` for local sandboxes.
+
+        The file-backed AppConfig loader has already substituted every ``$VAR``
+        reference in field values before the parsed config reaches here, so the
+        values are consumed verbatim — re-resolving would corrupt a credential
+        that legitimately starts with ``$`` (e.g. host ``APP_PASSWORD='$s3cret'``
+        would be re-expanded into a different variable or the empty string).
+        Missing/unloadable config yields an empty mapping (nothing injected;
+        scrubbing alone applies).
+        """
+        try:
+            from vassilflow.config import get_app_config
+
+            sandbox_config = get_app_config().sandbox
+        except Exception:
+            return {}
+        env_config = getattr(sandbox_config, "environment", None) or {}
+        return dict(env_config)
 
     def _setup_path_mappings(self) -> list[PathMapping]:
         """
         Setup static path mappings shared by every sandbox this provider yields.
 
-        Static mappings cover the skills directory and any custom mounts from
-        ``config.yaml`` — both are process-wide and identical for every thread.
-        Per-thread ``/mnt/user-data/...`` and ``/mnt/acp-workspace`` mappings
-        are appended inside :meth:`acquire` because they depend on
+        Static mappings cover the **public** skills directory and any custom
+        mounts from ``config.yaml`` — both are process-wide and identical for
+        every thread.  Per-thread ``/mnt/user-data/...``, ``/mnt/acp-workspace``
+        and ``/mnt/skills/custom`` mappings are appended inside
+        :meth:`_build_thread_path_mappings` because they depend on
         ``thread_id`` and the effective ``user_id``.
 
         Returns:
@@ -94,27 +135,50 @@ class LocalSandboxProvider(SandboxProvider):
         """
         mappings: list[PathMapping] = []
 
-        # Map skills container path to local skills directory
+        # Map skills: split mount for public + legacy + custom
         try:
             from vassilflow.config import get_app_config
 
             config = get_app_config()
-            skills_path = config.skills.get_skills_path()
             container_path = config.skills.container_path
+            self._skills_container_path = container_path.rstrip("/")
+            projection = self._ensure_skills_projection()
 
-            # Only add mapping if skills directory exists
-            if skills_path.exists():
+            # Public skills: global, read-only — static, shared by all threads
+            public_skills_path = projection.public
+            if public_skills_path.exists():
                 mappings.append(
                     PathMapping(
-                        container_path=container_path,
-                        local_path=str(skills_path),
-                        read_only=True,  # Skills directory is always read-only
+                        container_path=f"{container_path}/public",
+                        local_path=str(public_skills_path),
+                        read_only=True,
                     )
                 )
 
+            # NOTE: Legacy skills mount is NOT included here because it must
+            # only be exposed to users who have no per-user custom skills yet
+            # (mirroring ``UserScopedSkillStorage._iter_skill_files`` which only
+            # surfaces SkillCategory.LEGACY to such users). Including it for
+            # every user would let users with per-user custom skills still
+            # ``read_file("/mnt/skills/legacy/<name>/SKILL.md")`` and read
+            # content the listing layer told them doesn't exist. See review
+            # feedback on PR #3889 — the legacy mount is now built in
+            # ``_build_thread_path_mappings`` after we know the user_id.
+
+            # NOTE: Custom skills mount is NOT included here because it is
+            # per-user and must be built dynamically per-thread inside
+            # ``_build_thread_path_mappings``.  The static mount that previously
+            # bound ``get_effective_user_id()`` at init time was incorrect:
+            # every subsequent user's sandbox would resolve
+            # ``/mnt/skills/custom`` to the init-time user's directory.
+
             # Map custom mounts from sandbox config
+            _RESERVED_CONTAINER_PATHS = {container_path}
             _RESERVED_CONTAINER_PREFIXES = [
-                container_path,
+                f"{container_path}/public",
+                f"{container_path}/custom",
+                f"{container_path}/integrations",
+                f"{container_path}/legacy",
                 _ACP_WORKSPACE_VIRTUAL_PREFIX,
                 _USER_DATA_VIRTUAL_PREFIX,
             ]
@@ -141,7 +205,7 @@ class LocalSandboxProvider(SandboxProvider):
                         continue
 
                     # Reject mounts that conflict with reserved container paths
-                    if any(container_path == p or container_path.startswith(p + "/") for p in _RESERVED_CONTAINER_PREFIXES):
+                    if container_path in _RESERVED_CONTAINER_PATHS or any(container_path == p or container_path.startswith(p + "/") for p in _RESERVED_CONTAINER_PREFIXES):
                         logger.warning(
                             "Mount container_path conflicts with reserved prefix, skipping: %s",
                             mount.container_path,
@@ -195,6 +259,64 @@ class LocalSandboxProvider(SandboxProvider):
         return (user_id, thread_id)
 
     @staticmethod
+    def _ensure_skills_projection(user_id: str | None = None, *, thread_id: str | None = None):
+        """Best-effort: a projection failure must not fail sandbox acquire.
+
+        Mirrors the surrounding skill-mount setup, which has always logged
+        and continued rather than failing the whole acquire (e.g. missing
+        config.yaml in a test double). Callers see ``None`` and skip the
+        skill mounts for this acquire; the projection self-heals on a later
+        acquire once the underlying condition clears.
+        """
+        from vassilflow.config import get_app_config
+        from vassilflow.skills.projection import (
+            ensure_skill_projections,
+            get_thread_skill_projection_paths,
+            thread_skill_projection_exists,
+        )
+        from vassilflow.skills.storage import get_or_new_skill_storage, get_or_new_user_skill_storage
+
+        try:
+            config = get_app_config()
+            if user_id is None:
+                storage = get_or_new_skill_storage(app_config=config)
+            else:
+                storage = get_or_new_user_skill_storage(user_id, app_config=config)
+                if thread_id is not None and thread_skill_projection_exists(storage, thread_id):
+                    return get_thread_skill_projection_paths(storage, thread_id)
+            return ensure_skill_projections(storage)
+        except Exception as exc:
+            logger.warning(
+                "Could not ensure skills projection for user/thread %s/%s: %s",
+                user_id,
+                thread_id,
+                exc,
+                exc_info=True,
+            )
+            return None
+
+    @staticmethod
+    def _append_public_skill_mapping(mappings: list[PathMapping], projection) -> None:
+        if projection is None:
+            return
+        try:
+            from vassilflow.config import get_app_config
+
+            container_path = get_app_config().skills.container_path.rstrip("/")
+            public_container_path = f"{container_path}/public"
+            if any(mapping.container_path.rstrip("/") == public_container_path for mapping in mappings):
+                return
+            mappings.append(
+                PathMapping(
+                    container_path=public_container_path,
+                    local_path=str(projection.public),
+                    read_only=True,
+                )
+            )
+        except Exception as exc:
+            logger.warning("Could not append public skill mapping: %s", exc, exc_info=True)
+
+    @staticmethod
     def _sandbox_id_for_thread(thread_id: str, user_id: str) -> str:
         return f"local:{user_id}:{thread_id}"
 
@@ -209,19 +331,23 @@ class LocalSandboxProvider(SandboxProvider):
         return (user_id, thread_id)
 
     @staticmethod
-    def _build_thread_path_mappings(thread_id: str, *, user_id: str | None = None) -> list[PathMapping]:
-        """Build per-thread path mappings for /mnt/user-data and /mnt/acp-workspace.
+    def _build_thread_path_mappings(thread_id: str, *, user_id: str | None = None, skill_projection=None) -> list[PathMapping]:
+        """Build per-thread path mappings for /mnt/user-data, /mnt/acp-workspace,
+        and /mnt/skills/custom.
 
         Uses the explicitly resolved user id when provided, falling back to
-        :func:`get_effective_user_id` for legacy callers.
+        :func:`get_effective_user_id` for legacy callers.  Custom skills are
+        mounted per-user (read-only) because agent writes custom skills via
+        ``skill_manage_tool`` on the host filesystem, not inside the sandbox.
         """
+        from vassilflow.config import get_app_config
         from vassilflow.config.paths import get_paths
 
         paths = get_paths()
         effective_user_id = LocalSandboxProvider._effective_acquire_user_id(user_id)
         paths.ensure_thread_dirs(thread_id, user_id=effective_user_id)
 
-        return [
+        mappings = [
             # Aggregate parent mapping so ``ls /mnt/user-data`` and other
             # parent-level operations behave the same as inside AIO (where the
             # parent directory is real and contains the three subdirs). Longer
@@ -254,6 +380,81 @@ class LocalSandboxProvider(SandboxProvider):
             ),
         ]
 
+        # Category mounts stay present for the sandbox lifetime. Their
+        # enabled-only contents change beneath these stable roots.
+        try:
+            config = get_app_config()
+            skills_container_path = config.skills.container_path
+            projection = skill_projection if skill_projection is not None else LocalSandboxProvider._ensure_skills_projection(effective_user_id)
+
+            if projection is not None:
+                thread_projection_root = paths.thread_skills_view_dir(
+                    thread_id,
+                    user_id=effective_user_id,
+                )
+                if projection.public.parent == thread_projection_root:
+                    mappings.append(
+                        PathMapping(
+                            container_path=skills_container_path,
+                            local_path=str(thread_projection_root),
+                            read_only=True,
+                        )
+                    )
+                else:
+                    mappings.extend(
+                        [
+                            PathMapping(
+                                container_path=f"{skills_container_path}/public",
+                                local_path=str(projection.public),
+                                read_only=True,
+                            ),
+                            PathMapping(
+                                container_path=f"{skills_container_path}/custom",
+                                local_path=str(projection.custom),
+                                read_only=True,
+                            ),
+                            PathMapping(
+                                container_path=f"{skills_container_path}/legacy",
+                                local_path=str(projection.legacy),
+                                read_only=True,
+                            ),
+                            PathMapping(
+                                container_path=f"{skills_container_path}/integrations",
+                                local_path=str(projection.integrations),
+                                read_only=True,
+                            ),
+                        ]
+                    )
+        except Exception as exc:
+            logger.warning("Could not setup per-thread skills projection mounts: %s", exc, exc_info=True)
+
+        return mappings
+
+    def _without_managed_skill_mappings(
+        self,
+        mappings: list[PathMapping],
+        *,
+        policy_scoped: bool,
+    ) -> list[PathMapping]:
+        """Drop mappings that would overlap the selected managed skill view.
+
+        Ordinary sandboxes retain operator-defined mounts elsewhere below the
+        configured skills root for backward compatibility. A policy-scoped
+        sandbox removes the entire subtree before installing its coherent root
+        mapping, so a nested custom mount cannot bypass the Agent allowlist.
+        """
+        root = self._skills_container_path
+        managed_categories = tuple(f"{root}/{category}" for category in ("public", "custom", "legacy", "integrations"))
+
+        def conflicts(mapping: PathMapping) -> bool:
+            path = mapping.container_path.rstrip("/")
+            if path == root:
+                return True
+            prefixes = (root,) if policy_scoped else managed_categories
+            return any(path == prefix or path.startswith(prefix + "/") for prefix in prefixes)
+
+        return [mapping for mapping in mappings if not conflicts(mapping)]
+
     def acquire(self, thread_id: str | None = None, *, user_id: str | None = None) -> str:
         """Return a sandbox id scoped to *thread_id* (or the generic singleton).
 
@@ -270,34 +471,68 @@ class LocalSandboxProvider(SandboxProvider):
         global _singleton
 
         if thread_id is None:
+            skill_projection = self._ensure_skills_projection()
             with self._lock:
                 if self._generic_sandbox is None:
-                    self._generic_sandbox = LocalSandbox("local", path_mappings=list(self._path_mappings))
+                    mappings = list(self._path_mappings)
+                    self._append_public_skill_mapping(mappings, skill_projection)
+                    self._generic_sandbox = LocalSandbox("local", path_mappings=mappings, environment=self._environment)
                     _singleton = self._generic_sandbox
                 return self._generic_sandbox.id
 
         effective_user_id = self._effective_acquire_user_id(user_id)
+        # Runs on every acquire, including cache hits, to self-heal drift —
+        # cheap (~3-4 ms metadata walk) when the manifest is fresh. If another
+        # worker mutated this user's skills since the last check, this
+        # triggers a full rebuild (~400 ms measured locally) under the
+        # cross-process projection lock, serializing concurrent acquires and
+        # mutations for that user. Acceptable for an editing-frequency event.
+        #
+        # A thread view exists only to enforce an Agent skill allowlist, and
+        # SandboxMiddleware keeps it fresh only while this provider can enforce
+        # one. Use the shared projection if support cannot be established to
+        # avoid pinning a stale restricted view.
+        skill_projection = self._ensure_skills_projection(
+            effective_user_id,
+            thread_id=thread_id if self.supports_agent_skill_isolation else None,
+        )
         key = self._thread_key(thread_id, effective_user_id)
-
-        # Fast path under lock.
-        with self._lock:
-            cached = self._thread_sandboxes.get(key)
-            if cached is not None:
-                # Mark as most-recently used so frequently-touched threads
-                # survive eviction.
-                self._thread_sandboxes.move_to_end(key)
-                return cached.id
 
         # ``_build_thread_path_mappings`` touches the filesystem
         # (``ensure_thread_dirs``); release the lock during I/O.
-        new_mappings = list(self._path_mappings) + self._build_thread_path_mappings(thread_id, user_id=effective_user_id)
+        from vassilflow.config.paths import get_paths
+
+        policy_scoped = bool(
+            skill_projection is not None
+            and skill_projection.public.parent
+            == get_paths().thread_skills_view_dir(
+                thread_id,
+                user_id=effective_user_id,
+            )
+        )
+        if isinstance(thread_id, SkillSandboxScope) and not policy_scoped:
+            raise SandboxRuntimeError("The isolated sandbox skill projection is unavailable")
+        new_mappings = self._without_managed_skill_mappings(
+            list(self._path_mappings),
+            policy_scoped=policy_scoped,
+        )
+        new_mappings += self._build_thread_path_mappings(
+            thread_id,
+            user_id=effective_user_id,
+            skill_projection=skill_projection,
+        )
 
         with self._lock:
-            # Re-check after the lock-free I/O: another caller may have
-            # populated the cache while we were computing mappings.
             cached = self._thread_sandboxes.get(key)
-            if cached is None:
-                cached = LocalSandbox(self._sandbox_id_for_thread(thread_id, effective_user_id), path_mappings=new_mappings)
+            if cached is None or cached.path_mappings != new_mappings:
+                replacement = LocalSandbox(
+                    self._sandbox_id_for_thread(thread_id, effective_user_id),
+                    path_mappings=new_mappings,
+                    environment=self._environment,
+                )
+                if cached is not None:
+                    replacement._agent_written_paths.update(cached._agent_written_paths)
+                cached = replacement
                 self._thread_sandboxes[key] = cached
                 self._evict_until_within_cap_locked()
             else:
@@ -358,7 +593,7 @@ class LocalSandboxProvider(SandboxProvider):
         ``reset_sandbox_provider()`` calls this to ensure config / mount
         changes take effect on the next ``acquire()``. We also reset the
         module-level ``_singleton`` alias so older callers/tests that reach
-        into it see a fresh state.
+        # into it see a fresh state.
         """
         global _singleton
         with self._lock:

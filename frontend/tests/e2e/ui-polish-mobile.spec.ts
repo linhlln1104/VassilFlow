@@ -3,6 +3,23 @@ import { expect, test } from "@playwright/test";
 import { MOCK_THREAD_ID, mockLangGraphAPI } from "./utils/mock-api";
 
 test.describe("UI polish mobile regressions", () => {
+  test("workspace exposes mobile sidebar navigation from the chat header", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    mockLangGraphAPI(page);
+
+    await page.goto("/workspace/chats/new");
+
+    await page.getByRole("button", { name: /toggle sidebar/i }).click();
+
+    await expect(page.getByRole("link", { name: /new chat/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /agents/i })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(375);
+  });
+
   test("mobile artifacts open in a drawer without horizontal overflow", async ({
     page,
   }) => {
@@ -34,8 +51,6 @@ test.describe("UI polish mobile regressions", () => {
   }) => {
     mockLangGraphAPI(page);
     await page.goto("/workspace/chats/new");
-    // The theme provider sets the class itself while the page hydrates.
-    await expect(page.getByPlaceholder(/how can i assist you/i)).toBeVisible();
 
     const readRing = () =>
       page.evaluate(() =>
@@ -55,6 +70,9 @@ test.describe("UI polish mobile regressions", () => {
     const darkRing = await readRing();
     expect(darkRing).not.toBe("transparent");
     expect(darkRing).not.toBe("");
+
+    // The two themes must resolve to different ring tokens, otherwise the test
+    // would pass trivially if <html> were stuck in one mode.
     expect(darkRing).not.toBe(lightRing);
   });
 });

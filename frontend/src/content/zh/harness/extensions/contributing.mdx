@@ -1,0 +1,38 @@
+---
+title: 贡献与发布扩展
+description: 提交扩展提案，开发并测试扩展包，然后发布。
+---
+
+# 贡献与发布扩展
+
+将扩展代码和测试放在独立仓库，并从该仓库发布可安装的包。VassilFlow 仓库只维护扩展接口。
+
+## 先讨论提案
+
+提交 [Extension proposal](https://github.com/linhlln1104/VassilFlow/issues/new?template=extension-proposal.yml)。举一个用户实际会遇到的问题，说明主要功能、解决方案、需要的 VassilFlow 接口和权限、计划支持的版本和维护者。已有原型时附上仓库、代码目录和可供审阅的提交。
+
+按[贡献指南](https://github.com/linhlln1104/VassilFlow/blob/main/CONTRIBUTING.md#propose-a-new-extension)确定边界。如果缺少通用接口，在 VassilFlow 中单独讨论和实现该接口。新扩展的业务代码、浏览器资源和测试在独立仓库开发。
+
+## 开发和验证
+
+按[快速上手](/docs/harness/extensions/quick-start)实现 `install(registry, config)`。扩展包有三个名称：安装用的发行名、导入用的 Python 模块名，以及管理命令使用的入口名。
+
+```toml
+[project]
+name = "acme-report-sections"
+
+[project.entry-points."vassilflow.extensions"]
+report-sections = "acme_report_sections:install"
+```
+
+声明支持的 `vassilflow-extension-api` 版本。将配置示例、外部依赖、权限和可观察的预期结果写进 README。在扩展仓库的开发环境运行测试，再从已配置好后端环境的 VassilFlow 仓库根目录检查打包结果。
+
+```bash
+uv run --project backend --no-sync python scripts/check_extension.py /absolute/path/to/your-extension
+```
+
+打包检查通过后，在独立测试部署中安装构建出的 wheel，重启 Gateway，验证用户能完成提案中的任务。带界面的扩展还应测试打包后的[浏览器资源](/docs/harness/extensions/plugins)。把离线测试放在 `tests/`，对依赖数据库或真实服务的用例另设隔离测试任务。
+
+## 发布
+
+将 wheel 发布到 PyPI 或私有索引，也可以让用户从 Git 标签安装。发布到 PyPI 时，[Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) 可以避免使用长期令牌。为发布的提交打标签，并针对每个支持的 VassilFlow 版本重新验证。

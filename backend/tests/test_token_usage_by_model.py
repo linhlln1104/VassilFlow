@@ -88,53 +88,6 @@ class TestJournalByModel:
         assert data["lead_agent_tokens"] == 15
         assert data["total_tokens"] == 15
 
-    def test_lead_agent_cache_read_tokens_are_recorded_sparsely(self) -> None:
-        j = _journal()
-        j.on_llm_end(
-            _make_llm_response(
-                usage={
-                    "input_tokens": 1000,
-                    "output_tokens": 200,
-                    "total_tokens": 1200,
-                    "input_token_details": {"cache_read": 750},
-                },
-                model_name="cached-model",
-            ),
-            run_id=uuid4(),
-            parent_run_id=None,
-            tags=["lead_agent"],
-        )
-        data = j.get_completion_data()
-        assert data["token_usage_by_model"] == {
-            "cached-model": {
-                "input_tokens": 1000,
-                "output_tokens": 200,
-                "total_tokens": 1200,
-                "cache_read_tokens": 750,
-            },
-        }
-
-    def test_zero_cache_read_keeps_historical_bucket_shape(self) -> None:
-        j = _journal()
-        j.on_llm_end(
-            _make_llm_response(
-                usage={
-                    "input_tokens": 10,
-                    "output_tokens": 5,
-                    "total_tokens": 15,
-                    "input_token_details": {"cache_read": 0},
-                },
-                model_name="lead-model",
-            ),
-            run_id=uuid4(),
-            parent_run_id=None,
-            tags=["lead_agent"],
-        )
-        data = j.get_completion_data()
-        assert data["token_usage_by_model"] == {
-            "lead-model": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
-        }
-
     def test_middleware_call_lands_on_its_own_model(self) -> None:
         """A middleware (e.g. title/summarization) on a different model gets its own bucket."""
         j = _journal()
@@ -221,31 +174,6 @@ class TestJournalByModel:
         assert data["subagent_tokens"] == 25
         # Invariant the issue calls out: by_model sums to total_tokens.
         assert sum(b["total_tokens"] for b in data["token_usage_by_model"].values()) == data["total_tokens"]
-
-    def test_subagent_external_records_preserve_cache_read_tokens(self) -> None:
-        j = _journal()
-        j.record_external_llm_usage_records(
-            [
-                {
-                    "source_run_id": "sub-1",
-                    "caller": "subagent:general-purpose",
-                    "model_name": "subagent-model",
-                    "input_tokens": 1000,
-                    "output_tokens": 250,
-                    "total_tokens": 1250,
-                    "cache_read_tokens": 900,
-                },
-            ],
-        )
-        data = j.get_completion_data()
-        assert data["token_usage_by_model"] == {
-            "subagent-model": {
-                "input_tokens": 1000,
-                "output_tokens": 250,
-                "total_tokens": 1250,
-                "cache_read_tokens": 900,
-            },
-        }
 
     def test_subagent_record_without_model_falls_back_to_unknown(self) -> None:
         j = _journal()
@@ -499,5 +427,270 @@ async def test_include_active_picks_up_running_progress_snapshot(tmp_path):
         assert active["total_runs"] == 1
         assert active["by_model"] == {"lead-model": {"tokens": 70, "runs": 1}}
         assert active["total_tokens"] == 70
+    finally:
+        await _close_sql_engine()
+
+
+# ---------------------------------------------------------------------------
+# Prompt-cache-hit accounting (powers cache-aware cost estimation in
+# /api/console): cache_read_tokens is a *sparse* bucket key — present only
+# when a provider reported cache hits — so pre-existing bucket shapes and
+# exact-equality assertions above stay valid.
+# ---------------------------------------------------------------------------
+
+
+class TestJournalCacheRead:
+    @pytest.mark.parametrize(("reported", "expected"), [(8, 8), (100, 10)])
+    def test_cache_read_is_bounded_before_accumulating_calls(self, reported: int, expected: int) -> None:
+        j = _journal()
+        j.on_llm_end(
+            _make_llm_response(
+                usage={"input_tokens": 10, "output_tokens": 10, "total_tokens": 20, "input_token_details": {"cache_read": reported}},
+                model_name="m",
+            ),
+            run_id=uuid4(),
+            parent_run_id=None,
+            tags=["lead_agent"],
+        )
+        # Excess hits from the first call must not discount the second call.
+        j.on_llm_end(
+            _make_llm_response(usage={"input_tokens": 90, "output_tokens": 5, "total_tokens": 95}, model_name="m"),
+            run_id=uuid4(),
+            parent_run_id=None,
+            tags=["lead_agent"],
+        )
+        data = j.get_completion_data()
+        assert data["token_usage_by_model"]["m"] == {
+            "input_tokens": 100,
+            "output_tokens": 15,
+            "total_tokens": 115,
+            "cache_read_tokens": expected,
+        }
+
+    def test_bucket_without_cache_hits_keeps_legacy_shape(self) -> None:
+        j = _journal()
+        j.on_llm_end(
+            _make_llm_response(usage={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}, model_name="m"),
+            run_id=uuid4(),
+            parent_run_id=None,
+            tags=["lead_agent"],
+        )
+        assert j.get_completion_data()["token_usage_by_model"]["m"] == {
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "total_tokens": 15,
+        }
+
+    @pytest.mark.parametrize(("reported", "expected"), [(25, {"cache_read_tokens": 25}), (100, {"cache_read_tokens": 40}), (-1, {})])
+    def test_external_records_carry_cache_read(self, reported: int, expected: dict[str, int]) -> None:
+        j = _journal()
+        j.record_external_llm_usage_records(
+            [
+                {
+                    "source_run_id": "sub-1",
+                    "caller": "subagent:general-purpose",
+                    "model_name": "sub-m",
+                    "input_tokens": 40,
+                    "output_tokens": 10,
+                    "total_tokens": 50,
+                    "cache_read_tokens": reported,
+                },
+            ],
+        )
+        bucket = j.get_completion_data()["token_usage_by_model"]["sub-m"]
+        assert bucket == {"input_tokens": 40, "output_tokens": 10, "total_tokens": 50, **expected}
+
+    def test_deepseek_raw_usage_normalizes_to_cache_read(self) -> None:
+        """Pin the DeepSeek chat-completions shape end-to-end: the raw
+        ``prompt_tokens_details.cached_tokens`` field is what langchain-openai's
+        ``_create_usage_metadata`` normalizes into
+        ``input_token_details.cache_read`` (DeepSeek's top-level
+        ``prompt_cache_hit/miss_tokens`` are redundant aliases LangChain does
+        not read), and the journal captures it. The derived cache-miss count
+        (input − cache_read) must equal DeepSeek's own
+        ``prompt_cache_miss_tokens``, which is what cache-aware pricing bills
+        at the full input price."""
+        from langchain_openai.chat_models.base import _create_usage_metadata
+
+        raw = {
+            "prompt_tokens": 106,
+            "completion_tokens": 112,
+            "total_tokens": 218,
+            "prompt_tokens_details": {"cached_tokens": 64},
+            "prompt_cache_hit_tokens": 64,
+            "prompt_cache_miss_tokens": 42,
+        }
+        usage = _create_usage_metadata(raw)
+        j = _journal()
+        j.on_llm_end(
+            _make_llm_response(usage=dict(usage), model_name="deepseek-chat"),
+            run_id=uuid4(),
+            parent_run_id=None,
+            tags=["lead_agent"],
+        )
+        bucket = j.get_completion_data()["token_usage_by_model"]["deepseek-chat"]
+        assert bucket == {
+            "input_tokens": 106,
+            "output_tokens": 112,
+            "total_tokens": 218,
+            "cache_read_tokens": 64,
+        }
+        assert bucket["input_tokens"] - bucket["cache_read_tokens"] == raw["prompt_cache_miss_tokens"]
+
+    @pytest.mark.parametrize(("reported", "expected"), [(20, 20), (100, 30)])
+    def test_collector_extracts_cache_read_from_usage_metadata(self, reported: int, expected: int) -> None:
+        from vassilflow.subagents.token_collector import SubagentTokenCollector
+
+        collector = SubagentTokenCollector("subagent:general-purpose")
+        collector.on_llm_end(
+            _make_llm_response(
+                usage={"input_tokens": 30, "output_tokens": 6, "total_tokens": 36, "input_token_details": {"cache_read": reported}},
+                model_name="sub-m",
+            ),
+            run_id=uuid4(),
+        )
+        records = collector.snapshot_records()
+        assert len(records) == 1
+        assert records[0]["cache_read_tokens"] == expected
+
+    @pytest.mark.parametrize("usage", [{"input_tokens": 30}, {"input_tokens": 0, "input_token_details": {"cache_read": 5}}])
+    def test_collector_omits_cache_read_key_when_no_cache_hits(self, usage: dict) -> None:
+        from vassilflow.subagents.token_collector import SubagentTokenCollector
+
+        collector = SubagentTokenCollector("subagent:general-purpose")
+        collector.on_llm_end(
+            _make_llm_response(
+                usage={**usage, "output_tokens": 6, "total_tokens": usage["input_tokens"] + 6},
+                model_name="sub-m",
+            ),
+            run_id=uuid4(),
+        )
+        records = collector.snapshot_records()
+        assert len(records) == 1
+        # Sparse record shape: no explicit 0 when the provider reported no
+        # cache hits (record_external_llm_usage_records treats absent as 0).
+        assert "cache_read_tokens" not in records[0]
+
+
+@pytest.mark.anyio
+async def test_settled_non_success_runs_included_in_both_stores(tmp_path):
+    """Interrupted, timed-out, and waiting_for_input runs persist consumed tokens
+    and must be counted in aggregate_tokens_by_thread across both stores."""
+    from datetime import UTC, datetime
+
+    async def _seed_all_statuses(store) -> None:
+        await store.put("run-success", thread_id=_THREAD, status="pending", model_name="lead-model")
+        await store.update_run_completion(
+            "run-success",
+            status="success",
+            total_input_tokens=60,
+            total_output_tokens=40,
+            total_tokens=100,
+            llm_call_count=1,
+            lead_agent_tokens=100,
+            token_usage_by_model={"lead-model": {"input_tokens": 60, "output_tokens": 40, "total_tokens": 100}},
+        )
+        await store.put("run-error", thread_id=_THREAD, status="pending", model_name="lead-model")
+        await store.update_run_completion(
+            "run-error",
+            status="error",
+            total_input_tokens=15,
+            total_output_tokens=5,
+            total_tokens=20,
+            llm_call_count=1,
+            lead_agent_tokens=20,
+            token_usage_by_model={"lead-model": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20}},
+        )
+        await store.put("run-interrupted", thread_id=_THREAD, status="pending", model_name="lead-model")
+        await store.update_run_completion(
+            "run-interrupted",
+            status="interrupted",
+            total_input_tokens=50,
+            total_output_tokens=20,
+            total_tokens=70,
+            llm_call_count=2,
+            lead_agent_tokens=40,
+            subagent_tokens=30,
+            token_usage_by_model={
+                "lead-model": {"input_tokens": 30, "output_tokens": 10, "total_tokens": 40},
+                "subagent-model": {"input_tokens": 20, "output_tokens": 10, "total_tokens": 30},
+            },
+        )
+        await store.put("run-timeout", thread_id=_THREAD, status="pending", model_name="timeout-model")
+        await store.update_run_completion(
+            "run-timeout",
+            status="timeout",
+            total_input_tokens=25,
+            total_output_tokens=5,
+            total_tokens=30,
+            llm_call_count=1,
+            lead_agent_tokens=30,
+            token_usage_by_model={"timeout-model": {"input_tokens": 25, "output_tokens": 5, "total_tokens": 30}},
+        )
+        await store.put("run-paused", thread_id=_THREAD, status="pending", model_name="pause-model")
+        await store.update_run_completion(
+            "run-paused",
+            status="waiting_for_input",
+            total_input_tokens=10,
+            total_output_tokens=5,
+            total_tokens=15,
+            llm_call_count=1,
+            lead_agent_tokens=15,
+            token_usage_by_model={"pause-model": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}},
+        )
+        await store.put("run-running", thread_id=_THREAD, status="pending", model_name="active-model")
+        await store.update_status("run-running", "running")
+        await store.update_run_progress(
+            "run-running",
+            total_input_tokens=8,
+            total_output_tokens=2,
+            total_tokens=10,
+            lead_agent_tokens=10,
+            token_usage_by_model={"active-model": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10}},
+        )
+        # Only one inflight (pending/running) run may exist per thread; put pending on a sibling thread.
+        await store.put("run-pending", thread_id=f"{_THREAD}-pending", status="pending", model_name="pending-model")
+
+    mem = MemoryRunStore()
+    sql = await _make_sql_repo(tmp_path)
+    try:
+        await _seed_all_statuses(mem)
+        await _seed_all_statuses(sql)
+
+        for store in (mem, sql):
+            pending_only = await store.aggregate_tokens_by_thread(f"{_THREAD}-pending", include_active=True)
+            assert pending_only["total_runs"] == 0
+            assert pending_only["total_tokens"] == 0
+
+            settled = await store.aggregate_tokens_by_thread(_THREAD)
+            assert settled["total_runs"] == 5
+            assert settled["total_tokens"] == 235
+            assert settled["total_input_tokens"] == 160
+            assert settled["total_output_tokens"] == 75
+            assert settled["by_caller"] == {"lead_agent": 205, "subagent": 30, "middleware": 0}
+            assert settled["by_model"] == {
+                "lead-model": {"tokens": 160, "runs": 3},
+                "subagent-model": {"tokens": 30, "runs": 1},
+                "timeout-model": {"tokens": 30, "runs": 1},
+                "pause-model": {"tokens": 15, "runs": 1},
+            }
+            assert sum(b["tokens"] for b in settled["by_model"].values()) == settled["total_tokens"]
+
+            with_active = await store.aggregate_tokens_by_thread(_THREAD, include_active=True)
+            assert with_active["total_runs"] == 6
+            assert with_active["total_tokens"] == 245
+            assert with_active["by_model"]["active-model"] == {"tokens": 10, "runs": 1}
+
+        assert await mem.aggregate_tokens_by_thread(_THREAD) == await sql.aggregate_tokens_by_thread(_THREAD)
+        assert await mem.aggregate_tokens_by_thread(_THREAD, include_active=True) == await sql.aggregate_tokens_by_thread(_THREAD, include_active=True)
+
+        # Answering the paused run transitions waiting_for_input -> success without double-counting.
+        answered_at = datetime.now(UTC).isoformat()
+        assert await mem.answer_approval("run-paused", metadata={}, answered_updated_at=answered_at) is True
+        assert await sql.answer_approval("run-paused", metadata={}, answered_updated_at=answered_at) is True
+        for store in (mem, sql):
+            after_answer = await store.aggregate_tokens_by_thread(_THREAD)
+            assert after_answer["total_runs"] == 5
+            assert after_answer["total_tokens"] == 235
     finally:
         await _close_sql_engine()

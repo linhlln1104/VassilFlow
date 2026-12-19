@@ -14,6 +14,12 @@ export type ThreadCompactResponse = {
   total_tokens: number;
 };
 
+export type CompactThreadContextOptions = {
+  signal?: AbortSignal;
+  agentName?: string | null;
+  modelName?: string | null;
+};
+
 export type ThreadBranchResponse = {
   thread_id: string;
   parent_thread_id: string;
@@ -26,10 +32,6 @@ export type BranchThreadFromTurnInput = {
   messageId: string;
   messageIds?: string[];
   title?: string;
-};
-
-export type CompactThreadContextOptions = {
-  signal?: AbortSignal;
 };
 
 export type ThreadMetadataPatch = Record<string, unknown>;
@@ -51,11 +53,11 @@ async function readThreadAPIError(
 ): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: unknown };
-    if (typeof body.detail === "string" && body.detail.trim()) {
+    if (typeof body.detail === "string" && body.detail) {
       return body.detail;
     }
   } catch {
-    // Fall back to the caller-provided message below.
+    // Fall through to the caller-provided message.
   }
   return fallback;
 }
@@ -78,57 +80,6 @@ export async function fetchThreadTokenUsage(
   }
 
   return (await response.json()) as ThreadTokenUsageResponse;
-}
-
-export async function compactThreadContext(
-  threadId: string,
-  options: CompactThreadContextOptions = {},
-): Promise<ThreadCompactResponse> {
-  const response = await fetchWithAuth(
-    `${getBackendBaseURL()}/api/threads/${encodeURIComponent(threadId)}/compact`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        force: true,
-      }),
-      signal: options.signal,
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(
-      await readThreadAPIError(response, "Failed to compact context."),
-    );
-  }
-
-  return (await response.json()) as ThreadCompactResponse;
-}
-
-export async function patchThreadMetadata(
-  threadId: string,
-  metadata: ThreadMetadataPatch,
-): Promise<ThreadMetadataPatchResponse> {
-  const response = await fetchWithAuth(
-    `${getBackendBaseURL()}/api/threads/${encodeURIComponent(threadId)}`,
-    {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ metadata }),
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(
-      await readThreadAPIError(response, "Failed to update conversation."),
-    );
-  }
-
-  return (await response.json()) as ThreadMetadataPatchResponse;
 }
 
 export async function branchThreadFromTurn(
@@ -157,6 +108,110 @@ export async function branchThreadFromTurn(
   }
 
   return (await response.json()) as ThreadBranchResponse;
+}
+
+export async function patchThreadMetadata(
+  threadId: string,
+  metadata: ThreadMetadataPatch,
+): Promise<ThreadMetadataPatchResponse> {
+  const response = await fetchWithAuth(
+    `${getBackendBaseURL()}/api/threads/${encodeURIComponent(threadId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ metadata }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await readThreadAPIError(response, "Failed to update conversation."),
+    );
+  }
+
+  return (await response.json()) as ThreadMetadataPatchResponse;
+}
+
+export async function createThread(
+  threadId: string,
+  projectId?: string,
+  /** Agent to bind the thread to; without it the first run binds it. */
+  assistantId?: string,
+): Promise<AgentThread> {
+  const response = await fetchWithAuth(`${getBackendBaseURL()}/api/threads`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      thread_id: threadId,
+      ...(projectId ? { project_id: projectId } : {}),
+      ...(assistantId ? { assistant_id: assistantId } : {}),
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await readThreadAPIError(response, "Failed to create conversation."),
+    );
+  }
+
+  return (await response.json()) as AgentThread;
+}
+
+export async function moveThreadToProject(
+  threadId: string,
+  projectId: string | null,
+): Promise<ThreadMetadataPatchResponse> {
+  const response = await fetchWithAuth(
+    `${getBackendBaseURL()}/api/threads/${encodeURIComponent(threadId)}/move`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ project_id: projectId }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await readThreadAPIError(response, "Failed to move conversation."),
+    );
+  }
+
+  return (await response.json()) as ThreadMetadataPatchResponse;
+}
+
+export async function compactThreadContext(
+  threadId: string,
+  options: CompactThreadContextOptions = {},
+): Promise<ThreadCompactResponse> {
+  const response = await fetchWithAuth(
+    `${getBackendBaseURL()}/api/threads/${encodeURIComponent(threadId)}/compact`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        force: true,
+        ...(options.agentName ? { agent_name: options.agentName } : {}),
+        ...(options.modelName ? { model_name: options.modelName } : {}),
+      }),
+      signal: options.signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await readThreadAPIError(response, "Failed to compact context."),
+    );
+  }
+
+  return (await response.json()) as ThreadCompactResponse;
 }
 
 /** Gateway extension not forwarded by the LangGraph SDK's search method. */

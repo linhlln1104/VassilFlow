@@ -5,14 +5,14 @@ Covers the three-branch decision table:
 | DB state                              | Action                                  |
 |---------------------------------------|-----------------------------------------|
 | empty                                 | create_all + stamp head                 |
-| pre-alembic (VassilFlow tables, no alembic_version) | create_all (baseline tables only, backfill) + stamp baseline + upgrade head |
+| legacy (VassilFlow tables, no alembic_version) | create_all (baseline tables only, backfill) + stamp baseline + upgrade head |
 | versioned                             | upgrade head                            |
 
 Each test seeds a temp SQLite to the relevant pre-state, runs
 ``bootstrap_schema``, and asserts both the resulting schema and the
 ``alembic_version`` row.
 
-The pre-alembic branch is exercised across three scenarios: token-usage column
+The legacy branch is exercised across three scenarios: token-usage column
 missing, token-usage column already present, and a baseline-era table
 missing entirely (the ``channel_*`` backfill case). The first two prove the
 column-level idempotent helpers handle both sub-cases; the third proves the
@@ -22,16 +22,21 @@ table-level backfill works.
 from __future__ import annotations
 
 import asyncio
+import os
+import uuid
 from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import create_async_engine
+from alembic import command
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from support.postgres import asyncpg_test_url
 
 # Pre-import models so Base.metadata is populated before bootstrap reads it.
 import vassilflow.persistence.models  # noqa: F401
 from vassilflow.persistence.base import Base
 from vassilflow.persistence.bootstrap import (
+    _BASELINE_INDEX_NAMES,
     _BASELINE_TABLE_NAMES,
     _decide_state,
     _get_alembic_config,
@@ -41,13 +46,15 @@ from vassilflow.persistence.bootstrap import (
     bootstrap_schema,
 )
 from vassilflow.persistence.migrations._helpers import _normalize_default
+from vassilflow.persistence.postgres_schema import build_asyncpg_connect_args
+from vassilflow.persistence.scheduled_tasks import ScheduledTaskRepository
 
 # Mark only async tests via the decorator below; module-level pytestmark would
 # spuriously warn for the sync ``TestDecideState`` cases.
 asyncio_test = pytest.mark.asyncio
 
 
-HEAD = "0004_scheduled_run_active_index"
+HEAD = _get_head_revision()
 BASELINE = "0001_baseline"
 
 
@@ -60,9 +67,14 @@ async def _table_names(engine) -> set[str]:
         return await conn.run_sync(lambda c: set(sa.inspect(c).get_table_names()))
 
 
-async def _runs_columns(engine) -> set[str]:
+async def _table_columns(engine, table_name: str) -> dict[str, dict]:
     async with engine.connect() as conn:
-        return await conn.run_sync(lambda c: {col["name"] for col in sa.inspect(c).get_columns("runs")})
+        columns = await conn.run_sync(lambda c: sa.inspect(c).get_columns(table_name))
+    return {column["name"]: column for column in columns}
+
+
+async def _runs_columns(engine) -> set[str]:
+    return set(await _table_columns(engine, "runs"))
 
 
 async def _runs_column_meta(engine, column_name: str) -> dict:
@@ -72,6 +84,11 @@ async def _runs_column_meta(engine, column_name: str) -> dict:
         if c["name"] == column_name:
             return c
     raise AssertionError(f"column {column_name!r} not found in runs")
+
+
+async def _runs_index_names(engine) -> set[str]:
+    async with engine.connect() as conn:
+        return await conn.run_sync(lambda c: {ix["name"] for ix in sa.inspect(c).get_indexes("runs")})
 
 
 async def _alembic_version(engine) -> str | None:
@@ -141,7 +158,21 @@ async def test_empty_branch_creates_all_and_stamps_head(tmp_path: Path) -> None:
         }:
             assert required in tables, f"missing table: {required}"
         assert "token_usage_by_model" in await _runs_columns(engine)
+        assert "cancel_action" in await _runs_columns(engine)
+        assert "cancel_requested_at" in await _runs_columns(engine)
+        thread_columns = await _table_columns(engine, "threads_meta")
+        task_columns = await _table_columns(engine, "mcp_tasks")
+        assert thread_columns["incarnation"]["nullable"] is True
+        assert task_columns["thread_incarnation"]["nullable"] is True
+        operation_kind = await _runs_column_meta(engine, "operation_kind")
+        assert operation_kind["nullable"] is False
         assert await _alembic_version(engine) == HEAD
+        # The partial unique index on (thread_id WHERE status IN pending/running)
+        # must exist on a fresh DB because the empty-branch stamps head without
+        # running migrations, so the index has to come from ``Base.metadata``.
+        indexes = await _runs_index_names(engine)
+        assert "uq_runs_thread_active" in indexes, indexes
+        assert "ix_runs_lease" in indexes, indexes
     finally:
         await engine.dispose()
 
@@ -183,7 +214,7 @@ async def test_legacy_missing_channel_tables_get_backfilled(tmp_path: Path) -> N
         await _seed_legacy_missing_channel_tables(engine)
         tables = await _table_names(engine)
         # Sanity-check the seeded pre-state: ``runs`` triggers the legacy
-        # branch (has_application_tables=True, no alembic_version) while the
+        # branch (has_vassilflow_tables=True, no alembic_version) while the
         # channel_* tables are absent.
         assert "runs" in tables
         assert "alembic_version" not in tables
@@ -283,6 +314,8 @@ async def test_legacy_with_manual_workaround_column_warns_on_drift(
         # JSON ≈ JSON, so the equivalence check must NOT produce a "type" diff
         # entry here -- that would be a false positive on the matching-type case.
         assert "type actual=" not in msg, f"unexpected type drift on matching JSON column: {msg!r}"
+        helper_warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and r.name == "vassilflow.persistence.migrations._helpers"]
+        assert helper_warnings == [msg], f"expected only the token_usage_by_model drift, got: {helper_warnings!r}"
     finally:
         await engine.dispose()
 
@@ -323,7 +356,146 @@ async def test_legacy_with_wrong_type_workaround_warns_on_type_drift(
         # Nullability + server_default match the model -- no other diffs.
         assert "nullable" not in msg, f"unexpected nullability drift on matching column: {msg!r}"
         assert "server_default" not in msg, f"unexpected server_default drift on matching column: {msg!r}"
+        # The seed is the full model schema minus this one column, so every
+        # other column a revision finds already present matches the model and
+        # the real drift must not be buried among false positives.
+        helper_warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and r.name == "vassilflow.persistence.migrations._helpers"]
+        assert helper_warnings == [msg], f"expected only the token_usage_by_model drift, got: {helper_warnings!r}"
     finally:
+        await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# No false positives: a column a revision finds already present in the model's
+# own shape must stay quiet on both dialects. The model spells types and
+# defaults generically (``sa.String``, ``sa.BigInteger``, ``sa.DateTime``,
+# ``server_default="0"``, ``sa.false()``) while reflection reports the
+# dialect's spelling (``VARCHAR``, ``BIGINT``, Postgres ``TIMESTAMP``, ``'0'``),
+# so the comparator must render the model side through the dialect first.
+# ---------------------------------------------------------------------------
+
+
+async def _drift_engine(tmp_path: Path, backend: str):
+    if backend == "sqlite":
+        return create_async_engine(_url(tmp_path)), ""
+    uri = os.environ.get("TEST_POSTGRES_URI")
+    if not uri:
+        pytest.skip("requires TEST_POSTGRES_URI (real Postgres drift reflection)")
+    schema = f"drift_{uuid.uuid4().hex}"
+    engine = create_async_engine(asyncpg_test_url(uri), connect_args=build_asyncpg_connect_args(schema))
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(f'CREATE SCHEMA "{schema}"'))
+    return engine, schema
+
+
+@asyncio_test
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+async def test_scheduled_task_delegation_upgrade_retry_and_downgrade(tmp_path, backend):
+    previous = "0062_mcp_agent_grants"
+    revision = "0063_scheduled_task_subagents"
+    engine, schema = await _drift_engine(tmp_path, backend)
+    try:
+        cfg = _get_alembic_config(engine, postgres_schema=schema or None)
+        await asyncio.to_thread(command.upgrade, cfg, previous)
+        insert = sa.text(
+            "INSERT INTO scheduled_tasks "
+            "(id, user_id, context_mode, title, prompt, schedule_type, schedule_spec, timezone, status, "
+            "overlap_policy, run_count, last_occurrence_seq, created_at, updated_at) "
+            "VALUES ('existing', 'owner', 'fresh_thread_per_run', 'Report', 'Write report', 'cron', "
+            "'{}', 'UTC', 'paused', 'enqueue', 4, 4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        )
+        async with engine.begin() as conn:
+            await conn.execute(insert)
+
+        await asyncio.to_thread(command.upgrade, cfg, revision)
+        repo = ScheduledTaskRepository(async_sessionmaker(engine, expire_on_commit=False))
+        task = await repo.get("existing", user_id="owner")
+        assert task["subagent_enabled"] is False
+        assert task["run_count"] == 4
+
+        await repo.update("existing", user_id="owner", updates={"subagent_enabled": True})
+        await asyncio.to_thread(command.stamp, cfg, previous)
+        await asyncio.to_thread(command.upgrade, cfg, revision)
+        assert (await repo.get("existing", user_id="owner"))["subagent_enabled"] is True
+
+        await asyncio.to_thread(command.downgrade, cfg, previous)
+        async with engine.connect() as conn:
+            columns = await conn.run_sync(lambda sync: sa.inspect(sync).get_columns("scheduled_tasks"))
+            assert "subagent_enabled" not in {column["name"] for column in columns}
+            row = (await conn.execute(sa.text("SELECT title, run_count FROM scheduled_tasks WHERE id = 'existing'"))).one()
+            assert row == ("Report", 4)
+
+        await asyncio.to_thread(command.upgrade, cfg, revision)
+        task = await repo.get("existing", user_id="owner")
+        assert task["subagent_enabled"] is False
+        assert task["run_count"] == 4
+    finally:
+        try:
+            if schema:
+                async with engine.begin() as conn:
+                    await conn.execute(sa.text(f'DROP SCHEMA "{schema}" CASCADE'))
+        finally:
+            await engine.dispose()
+
+
+def _seed_at_revision(revision: str, *, drop_version_row: bool):
+    async def seed(engine, schema: str) -> None:
+        await asyncio.to_thread(_upgrade, _get_alembic_config(engine, postgres_schema=schema), revision)
+        if drop_version_row:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("DROP TABLE alembic_version"))
+
+    return seed
+
+
+async def _seed_model_schema_without_version_row(engine, schema: str) -> None:
+    # The empty branch commits ``create_all`` before it stamps head; a process
+    # that dies in between leaves exactly this, and the next start takes the
+    # legacy branch over columns every revision finds already present.
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+
+async def _seed_model_schema_with_text_token_usage(engine, schema: str) -> None:
+    await _seed_model_schema_without_version_row(engine, schema)
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE runs DROP COLUMN token_usage_by_model"))
+        await conn.execute(sa.text("ALTER TABLE runs ADD COLUMN token_usage_by_model TEXT NOT NULL DEFAULT '{}'"))
+
+
+@asyncio_test
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+@pytest.mark.parametrize(
+    ("seed", "expected_drift"),
+    [
+        pytest.param(_seed_at_revision(BASELINE, drop_version_row=True), [], id="pre_alembic_baseline"),
+        # 0025 re-runs 0023's ``safe_add_column`` for ``runs.change_seq``.
+        pytest.param(_seed_at_revision("0022_scheduled_occurrence_seq", drop_version_row=False), [], id="upgrade_across_change_seq_repair"),
+        pytest.param(_seed_model_schema_without_version_row, [], id="model_schema_without_version_row"),
+        pytest.param(_seed_model_schema_with_text_token_usage, ["runs.token_usage_by_model"], id="real_drift_only"),
+    ],
+)
+async def test_bootstrap_warns_only_on_columns_that_really_drift(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    backend: str,
+    seed,
+    expected_drift: list[str],
+) -> None:
+    engine, schema = await _drift_engine(tmp_path, backend)
+    try:
+        await seed(engine, schema)
+
+        with caplog.at_level("WARNING", logger="vassilflow.persistence.migrations._helpers"):
+            await bootstrap_schema(engine, backend=backend, postgres_schema=schema)
+
+        assert await _alembic_version(engine) == HEAD
+        warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and r.name == "vassilflow.persistence.migrations._helpers"]
+        assert [m.removeprefix("safe_add_column: ").split(" ", 1)[0] for m in warned] == expected_drift, f"unexpected drift warnings: {warned!r}"
+    finally:
+        if schema:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
         await engine.dispose()
 
 
@@ -370,6 +542,101 @@ def test_type_equivalent_returns_true_on_missing_info() -> None:
     assert _type_equivalent(None, sa.JSON()) is True
     assert _type_equivalent(sa.JSON(), None) is True
     assert _type_equivalent("", "JSON") is True
+
+
+def test_type_equivalent_renders_model_types_through_the_dialect() -> None:
+    """The model's generic types meet reflection's dialect types on equal terms."""
+    from sqlalchemy.dialects import postgresql, sqlite
+
+    from vassilflow.persistence.migrations._helpers import _type_equivalent
+
+    sqlite_dialect = sqlite.dialect()
+    postgres_dialect = postgresql.dialect()
+    # Reflected (actual) on the left, model (desired) on the right.
+    assert _type_equivalent(sa.VARCHAR(length=128), sa.String(length=128), sqlite_dialect) is True
+    assert _type_equivalent(sa.BIGINT(), sa.BigInteger(), sqlite_dialect) is True
+    assert _type_equivalent(sqlite.DATETIME(), sa.DateTime(timezone=True), sqlite_dialect) is True
+    assert _type_equivalent(sa.VARCHAR(length=64), sa.String(length=64), postgres_dialect) is True
+    assert _type_equivalent(sa.BIGINT(), sa.BigInteger(), postgres_dialect) is True
+    assert _type_equivalent(postgresql.TIMESTAMP(timezone=True), sa.DateTime(timezone=True), postgres_dialect) is True
+    assert _type_equivalent(postgresql.JSONB(), sa.JSON(), postgres_dialect) is True
+    # Precision is a parameter like length; the time-zone suffix is not.
+    assert _type_equivalent(postgresql.TIMESTAMP(timezone=True, precision=3), sa.DateTime(timezone=True), postgres_dialect) is True
+    assert _type_equivalent(postgresql.TIMESTAMP(timezone=False, precision=3), sa.DateTime(timezone=True), postgres_dialect) is False
+    # Rendering both sides must not hide a real mismatch.
+    assert _type_equivalent(sa.TEXT(), sa.JSON(), sqlite_dialect) is False
+    assert _type_equivalent(sa.TEXT(), sa.JSON(), postgres_dialect) is False
+    assert _type_equivalent(postgresql.TIMESTAMP(timezone=False), sa.DateTime(timezone=True), postgres_dialect) is False
+    assert _type_equivalent(sa.INTEGER(), sa.BigInteger(), postgres_dialect) is False
+    # SQLite reflects an unrecognized declared type as NullType, which no
+    # dialect can render: missing info, not drift.
+    assert _type_equivalent(sa.types.NullType(), sa.String(length=64), sqlite_dialect) is True
+
+
+def test_normalize_default_renders_model_defaults_like_reflection() -> None:
+    """``server_default="0"`` / ``sa.false()`` compare equal to how each dialect reflects them."""
+    from sqlalchemy.dialects import postgresql, sqlite
+
+    sqlite_dialect = sqlite.dialect()
+    postgres_dialect = postgresql.dialect()
+    string_zero = sa.Column("c", sa.Integer(), server_default="0").server_default
+    false_default = sa.Column("c", sa.Boolean(), server_default=sa.false()).server_default
+
+    # SQLite reflects ``DEFAULT '0'`` quoted; Postgres reflects it bare on an
+    # integer column and as ``'0'::bigint`` on a bigint one.
+    assert _normalize_default(string_zero, sqlite_dialect) == _normalize_default("'0'", sqlite_dialect) == "0"
+    assert _normalize_default(string_zero, postgres_dialect) == _normalize_default("0", postgres_dialect) == "0"
+    assert _normalize_default("'0'::bigint", postgres_dialect) == "0"
+    assert _normalize_default(false_default, sqlite_dialect) == _normalize_default("0", sqlite_dialect)
+    assert _normalize_default(false_default, postgres_dialect) == _normalize_default("false", postgres_dialect)
+    assert _normalize_default(sa.text("'{}'")) == _normalize_default("'{}'::jsonb") == "{}"
+    # A different default still differs.
+    assert _normalize_default(string_zero, sqlite_dialect) != _normalize_default("'1'", sqlite_dialect)
+    assert _normalize_default(false_default, postgres_dialect) != _normalize_default("true", postgres_dialect)
+
+    # An explicit empty-string default is a default, not the absence of one.
+    empty_string = sa.Column("c", sa.Text(), server_default="").server_default
+    assert _normalize_default(empty_string, sqlite_dialect) == _normalize_default("''", sqlite_dialect) == ""
+    assert _normalize_default("''::text", postgres_dialect) == ""
+    assert _normalize_default(None) is None
+
+
+@asyncio_test
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+async def test_empty_string_default_stays_distinct_from_no_default(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    backend: str,
+) -> None:
+    """``DEFAULT ''`` and no default drift from each other, through real reflection."""
+    from vassilflow.persistence.migrations._helpers import _check_column_drift
+
+    engine, schema = await _drift_engine(tmp_path, backend)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("CREATE TABLE drift_defaults (empty_default TEXT DEFAULT '', no_default TEXT)"))
+
+        def check(sync_conn) -> None:
+            inspector = sa.inspect(sync_conn)
+            columns = {column["name"]: column for column in inspector.get_columns("drift_defaults")}
+            _check_column_drift("drift_defaults", sa.Column("no_default", sa.Text(), server_default=""), columns["no_default"], inspector.dialect)
+            _check_column_drift("drift_defaults", sa.Column("empty_default", sa.Text()), columns["empty_default"], inspector.dialect)
+            # Matching empty-string defaults stay quiet.
+            _check_column_drift("drift_defaults", sa.Column("empty_default", sa.Text(), server_default=""), columns["empty_default"], inspector.dialect)
+
+        with caplog.at_level("WARNING", logger="vassilflow.persistence.migrations._helpers"):
+            async with engine.connect() as conn:
+                await conn.run_sync(check)
+
+        warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and r.name == "vassilflow.persistence.migrations._helpers"]
+        assert len(warned) == 2, f"expected exactly the two mismatched defaults, got: {warned!r}"
+        assert "drift_defaults.no_default" in warned[0] and "server_default actual=None desired=''" in warned[0], warned[0]
+        assert "drift_defaults.empty_default" in warned[1] and "server_default actual='' desired=None" in warned[1], warned[1]
+    finally:
+        if schema:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        await engine.dispose()
 
 
 # ---------------------------------------------------------------------------
@@ -514,7 +781,7 @@ async def test_create_all_and_alembic_upgrade_produce_same_schema(tmp_path: Path
 
 
 # ---------------------------------------------------------------------------
-# Baseline-table-restriction guards. The pre-alembic branch's backfill must
+# Baseline-table-restriction guards. The legacy branch's backfill must
 # create *only* the baseline-era tables, not the full ``Base.metadata``.
 # Otherwise it would pre-empt a future ``op.create_table`` revision for a
 # newly-added model (the revision would crash with ``relation already
@@ -539,10 +806,39 @@ async def test_baseline_table_names_constant_matches_0001(tmp_path: Path) -> Non
         async with engine.connect() as conn:
             reflected = await conn.run_sync(lambda c: set(sa.inspect(c).get_table_names()))
         # ``alembic_version`` is alembic's bookkeeping table, not part of
-        # our schema -- the constant is about VassilFlow baseline tables.
+        # our schema -- the constant is about VassilFlow-owned baseline tables.
         reflected.discard("alembic_version")
 
         assert reflected == _BASELINE_TABLE_NAMES, f"_BASELINE_TABLE_NAMES drifted from 0001_baseline.upgrade()'s output: only-in-0001={sorted(reflected - _BASELINE_TABLE_NAMES)} only-in-constant={sorted(_BASELINE_TABLE_NAMES - reflected)}"
+    finally:
+        await engine.dispose()
+
+
+@asyncio_test
+async def test_baseline_index_names_constant_matches_0001(tmp_path: Path) -> None:
+    """Guard: ``_BASELINE_INDEX_NAMES`` must match the set of indexes that
+    ``0001_baseline.upgrade()`` actually creates. Editing 0001 (or adding an
+    index to the ORM model without a corresponding migration guard) without
+    updating this constant fires this test.
+    """
+    engine = create_async_engine(_url(tmp_path))
+    try:
+        cfg = _get_alembic_config(engine)
+        await asyncio.to_thread(_upgrade, cfg, "0001_baseline")
+
+        async with engine.connect() as conn:
+            all_indexes: set[str] = set()
+            for table_name in _BASELINE_TABLE_NAMES:
+                indexes = await conn.run_sync(lambda c, t=table_name: {ix["name"] for ix in sa.inspect(c).get_indexes(t)})
+                all_indexes.update(indexes)
+
+        # alembic_version also gets an index from alembic's own table --
+        # filter it out like the table guard filters alembic_version.
+        all_indexes.discard("ix_alembic_version")
+
+        assert all_indexes == _BASELINE_INDEX_NAMES, (
+            f"_BASELINE_INDEX_NAMES drifted from 0001_baseline.upgrade()'s output:\nonly-in-0001={sorted(all_indexes - _BASELINE_INDEX_NAMES)}\nonly-in-constant={sorted(_BASELINE_INDEX_NAMES - all_indexes)}"
+        )
     finally:
         await engine.dispose()
 
@@ -581,33 +877,218 @@ async def test_legacy_backfill_skips_non_baseline_tables(tmp_path: Path) -> None
 
 
 # ---------------------------------------------------------------------------
+# Legacy backfill: an index added to the ORM model after the table was first
+# provisioned must also be created by the backfill helper, not only when the
+# table itself is missing. ``create_all`` with ``checkfirst=True`` skips a
+# table and all its ``Index`` objects when the table already exists (it only
+# checks the table, not each index). The backfill must therefore create every
+# baseline table's indexes explicitly, covering the case where the table is
+# present but one of its indexes was added in a later model change.
+# ---------------------------------------------------------------------------
+
+
+async def _channel_connections_index_names(engine) -> set[str]:
+    async with engine.connect() as conn:
+        return await conn.run_sync(lambda c: {ix["name"] for ix in sa.inspect(c).get_indexes("channel_connections")})
+
+
+@asyncio_test
+async def test_legacy_backfill_creates_missing_index_on_existing_table(tmp_path: Path) -> None:
+    engine = create_async_engine(_url(tmp_path))
+    try:
+        # Simulate a legacy DB where ``channel_connections`` was provisioned
+        # before the ``uq_channel_connection_active_identity`` partial unique
+        # index was added to the model -- create everything, then drop just
+        # that index.
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("DROP INDEX IF EXISTS uq_channel_connection_active_identity"))
+
+        # Confirm the index is gone.
+        indexes_before = await _channel_connections_index_names(engine)
+        assert "uq_channel_connection_active_identity" not in indexes_before, indexes_before
+
+        # Run the backfill helper -- this is what the legacy branch calls.
+        async with engine.begin() as conn:
+            await conn.run_sync(_run_baseline_create_all_sync)
+
+        # The index must now exist.
+        indexes_after = await _channel_connections_index_names(engine)
+        assert "uq_channel_connection_active_identity" in indexes_after, indexes_after
+    finally:
+        await engine.dispose()
+
+
+@asyncio_test
+async def test_legacy_backfill_idempotent_when_index_already_exists(tmp_path: Path) -> None:
+    """The explicit index-creation pass must not raise when the index is already present."""
+    engine = create_async_engine(_url(tmp_path))
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        indexes_before = await _channel_connections_index_names(engine)
+        assert "uq_channel_connection_active_identity" in indexes_before
+
+        # Running the backfill helper over an already-correct DB must succeed.
+        async with engine.begin() as conn:
+            await conn.run_sync(_run_baseline_create_all_sync)
+
+        indexes_after = await _channel_connections_index_names(engine)
+        assert "uq_channel_connection_active_identity" in indexes_after
+    finally:
+        await engine.dispose()
+
+
+@asyncio_test
+async def test_legacy_backfill_rejects_post_baseline_indexes(tmp_path: Path) -> None:
+    """Regression: the index loop must not create post-baseline indexes (e.g.
+    ``uq_runs_thread_active`` from 0004) that have data prerequisites. If the
+    backfill creates a partial unique index before the owning revision runs its
+    dedup step, duplicate rows in the legacy DB raise ``IntegrityError`` and
+    crash bootstrap.
+
+    We seed two active (status='pending') runs on the same thread -- the exact
+    case revision 0004's ``_dedupe_active_runs_per_thread`` was written for --
+    and assert the backfill helper succeeds without error, then confirm
+    0004 still runs correctly (dedup + index creation) during upgrade.
+    """
+    engine = create_async_engine(_url(tmp_path))
+    try:
+        # 1. Simulate a legacy DB: create baseline schema (0001 only), then
+        #    seed violating data that a post-baseline partial unique index
+        #    would reject.
+        cfg = _get_alembic_config(engine)
+        await asyncio.to_thread(_upgrade, cfg, "0001_baseline")
+
+        async with engine.begin() as conn:
+            # Insert two pending runs for the same thread -- violates the
+            # partial UNIQUE constraint uq_runs_thread_active that 0004 adds.
+            for i in range(2):
+                await conn.execute(
+                    sa.text(
+                        "INSERT INTO runs "
+                        "(run_id, thread_id, user_id, assistant_id, status, "
+                        "multitask_strategy, metadata_json, kwargs_json, "
+                        "message_count, total_input_tokens, total_output_tokens, "
+                        "total_tokens, llm_call_count, lead_agent_tokens, "
+                        "subagent_tokens, middleware_tokens, token_usage_by_model, "
+                        "created_at, updated_at) "
+                        "VALUES (:run_id, 'thread-1', 'u1', 'asst-1', 'pending', "
+                        "'reject', '{}', '{}', 0, 0, 0, 0, 0, 0, 0, 0, '{}', "
+                        ":created_at, :updated_at)"
+                    ),
+                    {
+                        "run_id": f"run-{i}",
+                        "created_at": f"2026-01-01T00:00:0{i}",
+                        "updated_at": f"2026-01-01T00:00:0{i}",
+                    },
+                )
+
+        # 2. Run the backfill helper -- must NOT crash on duplicate data.
+        async with engine.begin() as conn:
+            await conn.run_sync(_run_baseline_create_all_sync)
+
+        # 3. Stamp baseline and upgrade to head -- 0004 should dedupe then
+        #    create the index cleanly.
+        await asyncio.to_thread(_upgrade, cfg, "0001_baseline")  # stamp-like: 0001 already ran
+        await asyncio.to_thread(_upgrade, cfg, "head")
+
+        # 4. After upgrade, the index must exist and only one active run
+        #    should remain (0004's dedup cancelled the other).
+        async with engine.connect() as conn:
+            indexes = await conn.run_sync(lambda c: {ix["name"] for ix in sa.inspect(c).get_indexes("runs")})
+            assert "uq_runs_thread_active" in indexes, "0004 should have created uq_runs_thread_active after dedup"
+
+            # 0004's dedup cancels all-but-one active run per thread.
+            remaining = (await conn.execute(sa.text("SELECT COUNT(*) FROM runs WHERE thread_id='thread-1' AND status='pending'"))).scalar()
+            assert remaining == 1, f"Expected 1 pending run after 0004 dedup, got {remaining}"
+    finally:
+        await engine.dispose()
+
+
+@asyncio_test
+async def test_legacy_backfill_duplicate_channel_connections_does_not_crash(
+    tmp_path: Path,
+) -> None:
+    """The target index ``uq_channel_connection_active_identity`` is a baseline
+    partial UNIQUE. Seeding duplicate non-revoked channel connections must
+    NOT crash the backfill with ``IntegrityError``, since no revision dedupes
+    channel connections (unlike runs). A crash would brick bootstrap with no
+    self-heal path.
+
+    The backfill catches the creation error and logs a warning; the operator
+    must fix the duplicate data and re-run.
+    """
+    engine = create_async_engine(_url(tmp_path))
+    try:
+        cfg = _get_alembic_config(engine)
+        await asyncio.to_thread(_upgrade, cfg, "0001_baseline")
+
+        # Drop the index so the backfill has work to do.
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("DROP INDEX IF EXISTS uq_channel_connection_active_identity"))
+
+        # Seed duplicate non-revoked connections with the same identity.
+        async with engine.begin() as conn:
+            for i in range(2):
+                await conn.execute(
+                    sa.text(
+                        "INSERT INTO channel_connections "
+                        "(id, owner_user_id, provider, status, external_account_id, "
+                        "workspace_id, scopes_json, capabilities_json, metadata_json, "
+                        "created_at, updated_at) "
+                        "VALUES (:cid, :owner, 'slack', 'active', 'ext-1', 'ws-1', "
+                        "'[]', '{}', '{}', :created_at, :updated_at)"
+                    ),
+                    {
+                        "cid": f"cc-{i}",
+                        # The baseline owner+identity unique constraint requires
+                        # distinct owners; the partial active-identity index does not.
+                        "owner": f"u{i}",
+                        "created_at": "2026-01-01T00:00:00",
+                        "updated_at": "2026-01-01T00:00:00",
+                    },
+                )
+
+        # Backfill must not crash even with duplicate data.
+        async with engine.begin() as conn:
+            await conn.run_sync(_run_baseline_create_all_sync)
+
+        # The index won't exist (duplicate data prevents creation), but
+        # bootstrap must have survived -- the operator can fix data and retry.
+        async with engine.connect() as conn:
+            indexes = await conn.run_sync(lambda c: {ix["name"] for ix in sa.inspect(c).get_indexes("channel_connections")})
+        # Index missing is expected when data violates the constraint.
+        # The backfill logged a warning instead of crashing.
+        assert "uq_channel_connection_active_identity" not in indexes
+    finally:
+        await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
 # _decide_state unit tests (pure function, no DB needed)
 # ---------------------------------------------------------------------------
 
 
 class TestDecideState:
     def test_empty(self):
-        assert _decide_state({"has_alembic_version": False, "has_application_tables": False}) == "empty"
-
-    def test_empty_with_unrelated_tables(self):
-        # LangGraph checkpointer tables present but VassilFlow has nothing yet.
-        # ``has_application_tables`` is derived from the metadata intersection in
-        # production, so the only thing the decision function needs is the
-        # bool itself.
-        assert _decide_state({"has_alembic_version": False, "has_application_tables": False}) == "empty"
+        # A fresh DB and one with only unrelated tables both have no managed tables.
+        assert _decide_state({"has_alembic_version": False, "has_vassilflow_tables": False}) == "empty"
 
     def test_legacy(self):
-        assert _decide_state({"has_alembic_version": False, "has_application_tables": True}) == "legacy"
+        assert _decide_state({"has_alembic_version": False, "has_vassilflow_tables": True}) == "legacy"
 
     def test_versioned(self):
-        assert _decide_state({"has_alembic_version": True, "has_application_tables": True}) == "versioned"
+        assert _decide_state({"has_alembic_version": True, "has_vassilflow_tables": True}) == "versioned"
 
     def test_versioned_takes_precedence_over_empty(self):
         # Pathological: alembic_version row exists but no managed tables yet
         # (e.g. someone restored only the alembic_version table from backup).
         # We still go versioned -> upgrade head, which is the right thing:
         # alembic will run every revision from base.
-        assert _decide_state({"has_alembic_version": True, "has_application_tables": False}) == "versioned"
+        assert _decide_state({"has_alembic_version": True, "has_vassilflow_tables": False}) == "versioned"
 
 
 # ---------------------------------------------------------------------------
@@ -615,7 +1096,7 @@ class TestDecideState:
 # ---------------------------------------------------------------------------
 
 
-def test_head_revision_is_token_usage_revision() -> None:
+def test_head_revision_is_expected() -> None:
     assert _get_head_revision() == HEAD
 
 

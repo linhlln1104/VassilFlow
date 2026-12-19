@@ -9,6 +9,7 @@ import {
   sortPinnedThreads,
   textOfMessage,
   THREAD_PINNED_METADATA_KEY,
+  titleOfThread,
 } from "@/core/threads/utils";
 
 function makeThread(
@@ -31,6 +32,18 @@ test("uses standard chat route when thread has no agent context", () => {
   ).toBe("/workspace/chats/thread-123");
 });
 
+test("encodes thread ids in standard chat routes", () => {
+  expect(pathOfThread("thread#1?draft")).toBe(
+    "/workspace/chats/thread%231%3Fdraft",
+  );
+});
+
+test("encodes thread ids in agent chat routes", () => {
+  expect(pathOfThread("thread#1?draft", { agent_name: "researcher" })).toBe(
+    "/workspace/agents/researcher/chats/thread%231%3Fdraft",
+  );
+});
+
 test("uses agent chat route when thread context has agent_name", () => {
   expect(
     pathOfThread({
@@ -40,35 +53,23 @@ test("uses agent chat route when thread context has agent_name", () => {
   ).toBe("/workspace/agents/researcher/chats/thread-123");
 });
 
-test("uses canonical assistant_id before legacy identity hints", () => {
-  expect(
-    pathOfThread({
-      thread_id: "thread-canonical",
-      assistant_id: "sample",
-      context: { agent_name: "from-context" },
-      metadata: { agent_name: "from-metadata" },
-    }),
-  ).toBe("/workspace/agents/sample/chats/thread-canonical");
-  expect(
-    pathOfThread({
-      thread_id: "thread-default",
-      assistant_id: "lead_agent",
-      metadata: { agent_name: "stale-agent" },
-    }),
-  ).toBe("/workspace/chats/thread-default");
-});
-
 test("uses provided context when pathOfThread is called with a thread id", () => {
   expect(pathOfThread("thread-123", { agent_name: "ops agent" })).toBe(
     "/workspace/agents/ops%20agent/chats/thread-123",
   );
 });
 
-test("uses agent chat route when thread metadata has agent_name", () => {
+test("routes an IM-selected thread to its custom agent from search metadata", () => {
   expect(
     pathOfThread({
       thread_id: "thread-456",
-      metadata: { agent_name: "coder" },
+      // Thread-search results do not include run context. The channel manager
+      // therefore persists both its restart key and this canonical routing key.
+      metadata: {
+        channel_source: { type: "im_channel", provider: "telegram" },
+        channel_agent_name: "coder",
+        agent_name: "coder",
+      },
     }),
   ).toBe("/workspace/agents/coder/chats/thread-456");
 });
@@ -139,6 +140,31 @@ test("reads IM channel source metadata", () => {
   });
 });
 
+test("formats the Buzz channel source label", () => {
+  expect(
+    channelSourceOfThread({
+      metadata: {
+        channel_source: {
+          type: "im_channel",
+          provider: "buzz",
+        },
+      },
+    }),
+  ).toEqual({
+    type: "im_channel",
+    provider: "buzz",
+    label: "Buzz",
+  });
+});
+
+test("formats the QQ channel source label", () => {
+  expect(
+    channelSourceOfThread({
+      metadata: { channel_source: { type: "im_channel", provider: "qq" } },
+    }),
+  ).toMatchObject({ provider: "qq", label: "QQ" });
+});
+
 test("ignores threads without valid IM channel source metadata", () => {
   expect(channelSourceOfThread({ metadata: {} })).toBeNull();
   expect(
@@ -188,4 +214,36 @@ test("textOfMessage returns null when array content has no text", () => {
   } as unknown as Message;
 
   expect(textOfMessage(message)).toBeNull();
+});
+
+test("titleOfThread falls back to the given label for an untitled thread", () => {
+  const untitled = {
+    thread_id: "t",
+    metadata: {},
+    values: {},
+  } as unknown as AgentThread;
+  expect(titleOfThread(untitled, "未命名")).toBe("未命名");
+  // Export filenames keep the English default.
+  expect(titleOfThread(untitled)).toBe("Untitled");
+  expect(titleOfThread(makeThread("Weekly report"), "未命名")).toBe(
+    "Weekly report",
+  );
+});
+
+test("uses canonical assistant_id before legacy identity hints", () => {
+  expect(
+    pathOfThread({
+      thread_id: "thread-canonical",
+      assistant_id: "sample",
+      context: { agent_name: "from-context" },
+      metadata: { agent_name: "from-metadata" },
+    }),
+  ).toBe("/workspace/agents/sample/chats/thread-canonical");
+  expect(
+    pathOfThread({
+      thread_id: "thread-default",
+      assistant_id: "lead_agent",
+      metadata: { agent_name: "stale-agent" },
+    }),
+  ).toBe("/workspace/chats/thread-default");
 });

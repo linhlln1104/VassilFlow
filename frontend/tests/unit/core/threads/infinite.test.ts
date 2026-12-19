@@ -1,19 +1,19 @@
 import { describe, expect, rs, test } from "@rstest/core";
-import {
-  InfiniteQueryObserver,
-  QueryClient,
-  type InfiniteData,
-} from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 
-import { SIDECAR_METADATA_KEY } from "@/core/sidecar/thread";
+import { PROJECTS_QUERY_KEY } from "@/core/projects/api";
 import {
   fetchInfiniteThreadsPage,
   filterInfiniteThreadsCache,
   getInfiniteThreadsNextPageParam,
   INFINITE_THREADS_PAGE_SIZE,
   INFINITE_THREADS_QUERY_KEY_PREFIX,
+  type InfiniteThreadsData,
   type InfiniteThreadsPage,
+  invalidateStoppedThreadCaches,
   mapInfiniteThreadsCache,
+  STOP_THREAD_FINALIZATION_REFETCH_DELAY_MS,
+  stopThreadAndInvalidateCaches,
   upsertThreadInInfiniteCache,
 } from "@/core/threads/hooks";
 import type { AgentThread } from "@/core/threads/types";
@@ -43,179 +43,93 @@ function makeThread(
 function makePage(
   start: number,
   size: number,
-  pageSize = INFINITE_THREADS_PAGE_SIZE,
+  {
+    hiddenCount = 0,
+    hasMore = size === INFINITE_THREADS_PAGE_SIZE,
+  }: { hiddenCount?: number; hasMore?: boolean } = {},
 ): InfiniteThreadsPage {
   return {
     threads: Array.from({ length: size }, (_, i) =>
       makeThread(`t-${start + i}`),
     ),
-    nextOffset: size === pageSize ? start + size : null,
+    hiddenCount,
+    hasMore,
   };
 }
 
-function makeInfiniteData(
-  pages: AgentThread[][],
-): InfiniteData<InfiniteThreadsPage> {
+function makeInfiniteData(pages: AgentThread[][]): InfiniteThreadsData {
   return {
-    pages: pages.map((threads, i) => ({
-      threads,
-      nextOffset:
-        threads.length === INFINITE_THREADS_PAGE_SIZE
-          ? (i + 1) * INFINITE_THREADS_PAGE_SIZE
-          : null,
-    })),
+    pages: pages.map((threads) => ({ threads, hiddenCount: 0, hasMore: true })),
     pageParams: pages.map((_, i) => i * INFINITE_THREADS_PAGE_SIZE),
   };
 }
 
 describe("getInfiniteThreadsNextPageParam", () => {
-  test("returns next offset when the last page is full", () => {
+  test("returns next offset when the last page has more rows", () => {
     const page1 = makePage(0, INFINITE_THREADS_PAGE_SIZE);
-    expect(getInfiniteThreadsNextPageParam(page1)).toBe(
+    expect(getInfiniteThreadsNextPageParam(page1, [page1])).toBe(
       INFINITE_THREADS_PAGE_SIZE,
     );
   });
 
   test("returns next offset across multiple full pages", () => {
+    const page1 = makePage(0, INFINITE_THREADS_PAGE_SIZE);
     const page2 = makePage(
       INFINITE_THREADS_PAGE_SIZE,
       INFINITE_THREADS_PAGE_SIZE,
     );
-    expect(getInfiniteThreadsNextPageParam(page2)).toBe(
+    expect(getInfiniteThreadsNextPageParam(page2, [page1, page2])).toBe(
       INFINITE_THREADS_PAGE_SIZE * 2,
     );
   });
 
-  test("returns undefined when the last page is short (end of list)", () => {
-    const page2 = makePage(INFINITE_THREADS_PAGE_SIZE, 10);
-    expect(getInfiniteThreadsNextPageParam(page2)).toBeUndefined();
+  test("advances past server rows that pages hid", () => {
+    const page1 = makePage(0, INFINITE_THREADS_PAGE_SIZE, { hiddenCount: 3 });
+    const page2 = makePage(53, INFINITE_THREADS_PAGE_SIZE, { hiddenCount: 1 });
+    expect(getInfiniteThreadsNextPageParam(page2, [page1, page2])).toBe(
+      INFINITE_THREADS_PAGE_SIZE * 2 + 4,
+    );
   });
 
-  test("returns undefined when the last page is empty", () => {
+  test("returns undefined when the last page reached the end of the list", () => {
+    const page1 = makePage(0, INFINITE_THREADS_PAGE_SIZE);
+    const page2 = makePage(INFINITE_THREADS_PAGE_SIZE, 10);
     expect(
-      getInfiniteThreadsNextPageParam({ threads: [], nextOffset: null }),
+      getInfiniteThreadsNextPageParam(page2, [page1, page2]),
     ).toBeUndefined();
   });
 
-  test("respects a custom page size", () => {
-    const page1 = makePage(0, 5, 5);
-    expect(getInfiniteThreadsNextPageParam(page1)).toBe(5);
-    expect(getInfiniteThreadsNextPageParam(makePage(0, 5, 10))).toBeUndefined();
+  test("returns undefined when the last page is empty", () => {
+    const page1 = makePage(0, INFINITE_THREADS_PAGE_SIZE);
+    const page2 = makePage(INFINITE_THREADS_PAGE_SIZE, 0);
+    expect(
+      getInfiniteThreadsNextPageParam(page2, [page1, page2]),
+    ).toBeUndefined();
+  });
+
+  test("reads the end of the list from the page, not its length", () => {
+    const shrunkByDelete = makePage(0, INFINITE_THREADS_PAGE_SIZE - 1, {
+      hasMore: true,
+    });
+    expect(
+      getInfiniteThreadsNextPageParam(shrunkByDelete, [shrunkByDelete]),
+    ).toBe(INFINITE_THREADS_PAGE_SIZE - 1);
+
+    const grownByInsert = makePage(0, INFINITE_THREADS_PAGE_SIZE, {
+      hasMore: false,
+    });
+    expect(
+      getInfiniteThreadsNextPageParam(grownByInsert, [grownByInsert]),
+    ).toBeUndefined();
   });
 });
 
 describe("fetchInfiniteThreadsPage", () => {
-  test("TanStack fetchNextPage uses the raw cursor after filtering every cached visible row", async () => {
-    const client = new QueryClient();
-    const key = [...INFINITE_THREADS_QUERY_KEY_PREFIX, {}];
-    const search = rs
-      .fn()
-      .mockResolvedValueOnce([
-        makeThread("sidecar", "Sidecar", { [SIDECAR_METADATA_KEY]: true }),
-        makeThread("primary-1"),
-      ])
-      .mockResolvedValueOnce([makeThread("primary-2")])
-      .mockResolvedValueOnce([]);
-    const observer = new InfiniteQueryObserver(client, {
-      queryKey: key,
-      initialPageParam: 0,
-      queryFn: ({ pageParam }) =>
-        fetchInfiniteThreadsPage({ threads: { search } }, {}, pageParam, 2),
-      getNextPageParam: getInfiniteThreadsNextPageParam,
-      retry: false,
-    });
-    try {
-      await observer.refetch();
-      client.setQueryData<InfiniteData<InfiniteThreadsPage>>(key, (data) =>
-        filterInfiniteThreadsCache(data, () => false),
-      );
-      const result = await observer.fetchNextPage();
-      expect(search).toHaveBeenLastCalledWith({ offset: 3, limit: 2 });
-      expect(result.data?.pageParams).toEqual([0, 3]);
-      expect(result.hasNextPage).toBe(false);
-      expect(result.data?.pages[1]).toEqual({ threads: [], nextOffset: null });
-    } finally {
-      observer.destroy();
-      client.clear();
-    }
-  });
-
-  test("refetch structural sharing retains a changed cursor even when visible rows are identical", () => {
-    const client = new QueryClient();
-    const key = [...INFINITE_THREADS_QUERY_KEY_PREFIX, {}];
-    client.setQueryData(key, {
-      pages: [{ threads: [makeThread("same")], nextOffset: 2 }],
-      pageParams: [0],
-    });
-    client.setQueryData(key, {
-      pages: [{ threads: [makeThread("same")], nextOffset: 3 }],
-      pageParams: [0],
-    });
-    expect(
-      client.getQueryData<InfiniteData<InfiniteThreadsPage>>(key)?.pages[0]
-        ?.nextOffset,
-    ).toBe(3);
-  });
-
-  test("retains the raw cursor after QueryClient structural sharing and cache mutations", async () => {
-    const client = new QueryClient();
-    const key = [...INFINITE_THREADS_QUERY_KEY_PREFIX, {}];
-    const search = rs
-      .fn()
-      .mockResolvedValueOnce([
-        makeThread("sidecar", "Sidecar", { [SIDECAR_METADATA_KEY]: true }),
-        makeThread("primary-1"),
-      ])
-      .mockResolvedValueOnce([makeThread("primary-2")]);
-    const page = await fetchInfiniteThreadsPage(
-      { threads: { search } },
-      {},
-      0,
-      2,
-    );
-    client.setQueryData(key, { pages: [page], pageParams: [0] });
-    client.setQueryData<InfiniteData<InfiniteThreadsPage>>(key, (data) =>
-      mapInfiniteThreadsCache(data, (thread) => ({
-        ...thread,
-        status: "busy",
-      })),
-    );
-    const updated =
-      client.getQueryData<InfiniteData<InfiniteThreadsPage>>(key)!;
-    expect(getInfiniteThreadsNextPageParam(updated.pages[0]!)).toBe(3);
-    client.setQueryData<InfiniteData<InfiniteThreadsPage>>(key, (data) =>
-      filterInfiniteThreadsCache(
-        data,
-        (thread) => thread.thread_id !== "primary-1",
-      ),
-    );
-    const filtered =
-      client.getQueryData<InfiniteData<InfiniteThreadsPage>>(key)!;
-    expect(getInfiniteThreadsNextPageParam(filtered.pages[0]!)).toBe(3);
-  });
-
-  test("an optimistic insertion into a terminal page does not invent another backend page", async () => {
-    const client = new QueryClient();
-    const key = [...INFINITE_THREADS_QUERY_KEY_PREFIX, {}];
-    const search = rs.fn().mockResolvedValueOnce([makeThread("only")]);
-    const page = await fetchInfiniteThreadsPage(
-      { threads: { search } },
-      {},
-      0,
-      2,
-    );
-    client.setQueryData(key, { pages: [page], pageParams: [0] });
-    upsertThreadInInfiniteCache(client, makeThread("new"));
-    const updated =
-      client.getQueryData<InfiniteData<InfiniteThreadsPage>>(key)!;
-    expect(getInfiniteThreadsNextPageParam(updated.pages[0]!)).toBeUndefined();
-  });
-
   test("fills a visible page while advancing offsets by raw backend rows", async () => {
     const search = rs
       .fn()
       .mockResolvedValueOnce([
-        makeThread("sidecar-1", "Sidecar", { [SIDECAR_METADATA_KEY]: true }),
+        makeThread("sidecar-1", "Sidecar", { vassilflow_sidecar: true }),
         makeThread("primary-1"),
       ])
       .mockResolvedValueOnce([makeThread("primary-2")]);
@@ -243,13 +157,14 @@ describe("fetchInfiniteThreadsPage", () => {
       limit: 1,
       offset: 2,
     });
-    expect(getInfiniteThreadsNextPageParam(page)).toBe(3);
+    expect(page).toMatchObject({ hiddenCount: 1, hasMore: true });
+    expect(getInfiniteThreadsNextPageParam(page, [page])).toBe(3);
   });
 
   test("keeps sidecar rows when the caller explicitly searches for sidecars", async () => {
     const search = rs.fn().mockResolvedValueOnce([
       makeThread("sidecar-1", "Sidecar", {
-        [SIDECAR_METADATA_KEY]: true,
+        vassilflow_sidecar: true,
         parent_thread_id: "parent-1",
       }),
     ]);
@@ -259,10 +174,7 @@ describe("fetchInfiniteThreadsPage", () => {
       {
         sortBy: "updated_at",
         sortOrder: "desc",
-        metadata: {
-          [SIDECAR_METADATA_KEY]: true,
-          parent_thread_id: "parent-1",
-        },
+        metadata: { vassilflow_sidecar: true, parent_thread_id: "parent-1" },
       },
       0,
       2,
@@ -271,7 +183,8 @@ describe("fetchInfiniteThreadsPage", () => {
     expect(page.threads.map((thread) => thread.thread_id)).toEqual([
       "sidecar-1",
     ]);
-    expect(getInfiniteThreadsNextPageParam(page)).toBeUndefined();
+    expect(page).toMatchObject({ hiddenCount: 0, hasMore: false });
+    expect(getInfiniteThreadsNextPageParam(page, [page])).toBeUndefined();
   });
 });
 
@@ -297,10 +210,14 @@ describe("mapInfiniteThreadsCache", () => {
     expect(updated?.pages[1]?.threads[1]?.values?.title).toBe("Title d");
   });
 
-  test("preserves pageParams", () => {
-    const data = makeInfiniteData([[makeThread("a")]]);
+  test("preserves pageParams and the pagination state of each page", () => {
+    const data: InfiniteThreadsData = {
+      pages: [makePage(0, 2, { hiddenCount: 3, hasMore: false })],
+      pageParams: [0],
+    };
     const updated = mapInfiniteThreadsCache(data, (t) => t);
     expect(updated?.pageParams).toEqual(data.pageParams);
+    expect(updated?.pages[0]).toMatchObject({ hiddenCount: 3, hasMore: false });
   });
 });
 
@@ -338,24 +255,28 @@ describe("filterInfiniteThreadsCache", () => {
     expect(filtered?.pages[1]?.threads[0]?.thread_id).toBe("b");
   });
 
-  test("does not regress next offset when an earlier page has been shrunk by a delete", () => {
-    const data = {
-      pages: [makePage(0, 50), makePage(50, 50)],
-      pageParams: [0, 50],
+  test("moves the next offset back with a delete and keeps hidden rows", () => {
+    const data: InfiniteThreadsData = {
+      pages: [
+        makePage(0, INFINITE_THREADS_PAGE_SIZE, { hiddenCount: 3 }),
+        makePage(53, INFINITE_THREADS_PAGE_SIZE),
+      ],
+      pageParams: [0, 53],
     };
+
+    // The deleted thread also leaves the server list, so the next server
+    // offset moves back by one; the hidden sidecar rows still count.
     const filtered = filterInfiniteThreadsCache(
       data,
-      (thread) => thread.thread_id !== "t-0",
-    )!;
-    expect(filtered.pages[0]?.threads).toHaveLength(49);
-    expect(getInfiniteThreadsNextPageParam(filtered.pages[1]!)).toBe(100);
+      (t) => t.thread_id !== "t-0",
+    );
+    const pages = filtered?.pages ?? [];
+    expect(getInfiniteThreadsNextPageParam(pages.at(-1)!, pages)).toBe(102);
   });
 });
 
 describe("upsertThreadInInfiniteCache", () => {
-  function seedClient(
-    initial?: InfiniteData<InfiniteThreadsPage>,
-  ): QueryClient {
+  function seedClient(initial?: InfiniteThreadsData): QueryClient {
     const client = new QueryClient();
     if (initial) {
       client.setQueryData([...INFINITE_THREADS_QUERY_KEY_PREFIX, {}], initial);
@@ -363,9 +284,7 @@ describe("upsertThreadInInfiniteCache", () => {
     return client;
   }
 
-  function readCache(
-    client: QueryClient,
-  ): InfiniteData<InfiniteThreadsPage> | undefined {
+  function readCache(client: QueryClient): InfiniteThreadsData | undefined {
     return client.getQueryData([...INFINITE_THREADS_QUERY_KEY_PREFIX, {}]);
   }
 
@@ -376,12 +295,9 @@ describe("upsertThreadInInfiniteCache", () => {
   });
 
   test("prepends a brand-new thread to the first page", () => {
-    const client = seedClient({
-      pages: [
-        { threads: [makeThread("a"), makeThread("b")], nextOffset: null },
-      ],
-      pageParams: [0],
-    });
+    const client = seedClient(
+      makeInfiniteData([[makeThread("a"), makeThread("b")]]),
+    );
     upsertThreadInInfiniteCache(client, makeThread("new"));
     const cache = readCache(client);
     expect(cache?.pages[0]?.threads.map((t) => t.thread_id)).toEqual([
@@ -393,10 +309,7 @@ describe("upsertThreadInInfiniteCache", () => {
 
   test("merges into the existing entry instead of duplicating it", () => {
     const existing = makeThread("a", "Old title");
-    const client = seedClient({
-      pages: [{ threads: [existing, makeThread("b")], nextOffset: null }],
-      pageParams: [0],
-    });
+    const client = seedClient(makeInfiniteData([[existing, makeThread("b")]]));
     // Simulate an onCreated upsert that races with a thread already in cache:
     // the cache copy should win for title/metadata (it represents later state),
     // but no duplicate row should appear.
@@ -408,6 +321,204 @@ describe("upsertThreadInInfiniteCache", () => {
     const ids = cache?.pages[0]?.threads.map((t) => t.thread_id);
     expect(ids).toEqual(["a", "b"]);
     expect(cache?.pages[0]?.threads[0]?.values.title).toBe("Old title");
+  });
+});
+
+describe("invalidateStoppedThreadCaches", () => {
+  function invalidatedQueryKeys(client: QueryClient) {
+    const invalidate = rs.spyOn(client, "invalidateQueries");
+    return {
+      invalidate,
+      queryKeys: () =>
+        invalidate.mock.calls.map(([filters]) => filters?.queryKey),
+    };
+  }
+
+  test("refreshes current thread and sidebar caches after fire-and-forget stop", () => {
+    const client = new QueryClient();
+    const { queryKeys } = invalidatedQueryKeys(client);
+
+    invalidateStoppedThreadCaches(client, "thread-1", false);
+
+    expect(queryKeys()).toContainEqual(["threads", "search"]);
+    expect(queryKeys()).toContainEqual(INFINITE_THREADS_QUERY_KEY_PREFIX);
+    expect(queryKeys()).toContainEqual(["thread", "thread-1"]);
+    expect(queryKeys()).toContainEqual([
+      "thread",
+      "metadata",
+      "thread-1",
+      false,
+    ]);
+    expect(queryKeys()).toContainEqual([...PROJECTS_QUERY_KEY, "threads"]);
+  });
+
+  test("preserves loaded history pages while invalidating", () => {
+    const client = new QueryClient();
+    const key = ["thread-messages", "thread-1"] as const;
+    const latest = { data: [], has_more: true, next_before_seq: 20 };
+    const older = { data: [], has_more: false, next_before_seq: null };
+    client.setQueryData(key, {
+      pages: [latest, older],
+      pageParams: [null, 20],
+    });
+
+    invalidateStoppedThreadCaches(client, "thread-1", false);
+
+    expect(client.getQueryData(key)).toEqual({
+      pages: [latest, older],
+      pageParams: [null, 20],
+    });
+  });
+
+  test("does not refresh per-thread API caches for mock threads", () => {
+    const client = new QueryClient();
+    const { queryKeys } = invalidatedQueryKeys(client);
+
+    invalidateStoppedThreadCaches(client, "thread-1", true);
+
+    expect(queryKeys()).toContainEqual(["threads", "search"]);
+    expect(queryKeys()).toContainEqual(INFINITE_THREADS_QUERY_KEY_PREFIX);
+    expect(queryKeys()).not.toContainEqual(["thread", "thread-1"]);
+    expect(queryKeys()).not.toContainEqual([
+      "thread",
+      "metadata",
+      "thread-1",
+      true,
+    ]);
+    expect(queryKeys()).toContainEqual([...PROJECTS_QUERY_KEY, "threads"]);
+  });
+
+  test("wraps SDK stop and refreshes caches after it resolves", async () => {
+    const client = new QueryClient();
+    const stop = rs.fn(() => Promise.resolve());
+    const { queryKeys } = invalidatedQueryKeys(client);
+
+    await stopThreadAndInvalidateCaches(client, stop, "thread-1", false);
+
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(queryKeys()).toContainEqual([
+      "thread",
+      "metadata",
+      "thread-1",
+      false,
+    ]);
+  });
+
+  test("still refreshes caches when SDK stop rejects", async () => {
+    const client = new QueryClient();
+    const stop = rs.fn(async () => {
+      throw new Error("cancel failed");
+    });
+    const { queryKeys } = invalidatedQueryKeys(client);
+
+    await expect(
+      stopThreadAndInvalidateCaches(client, stop, "thread-1", false),
+    ).rejects.toThrow("cancel failed");
+
+    expect(queryKeys()).toContainEqual(["threads", "search"]);
+    expect(queryKeys()).toContainEqual([
+      "thread",
+      "metadata",
+      "thread-1",
+      false,
+    ]);
+  });
+
+  test("schedules sidebar refetch even if stopped thread id is not known", async () => {
+    rs.useFakeTimers();
+
+    const client = new QueryClient();
+    const { queryKeys } = invalidatedQueryKeys(client);
+
+    try {
+      await stopThreadAndInvalidateCaches(
+        client,
+        () => Promise.resolve(),
+        null,
+        false,
+      );
+
+      const countSearchInvalidations = () =>
+        queryKeys().filter(
+          (queryKey) =>
+            queryKey?.length === 2 &&
+            queryKey[0] === "threads" &&
+            queryKey[1] === "search",
+        ).length;
+
+      expect(countSearchInvalidations()).toBe(1);
+
+      await rs.advanceTimersByTimeAsync(
+        STOP_THREAD_FINALIZATION_REFETCH_DELAY_MS,
+      );
+
+      expect(countSearchInvalidations()).toBe(2);
+      expect(queryKeys()).not.toContainEqual(["thread", null]);
+    } finally {
+      client.clear();
+      rs.useRealTimers();
+    }
+  });
+
+  test("scheduled refetch lets sidebar receive delayed backend title finalization", async () => {
+    rs.useFakeTimers();
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let finalized = false;
+    let fetchCount = 0;
+    const observer = new QueryObserver<AgentThread[]>(client, {
+      queryKey: ["threads", "search"],
+      queryFn: async () => {
+        fetchCount += 1;
+        return [
+          makeThread(
+            "thread-1",
+            finalized ? "Generated Title" : "New Conversation",
+          ),
+        ];
+      },
+    });
+    const unsubscribe = observer.subscribe((result) => {
+      void result.status;
+    });
+
+    try {
+      await observer.refetch();
+      expect(
+        client.getQueryData<AgentThread[]>(["threads", "search"])?.[0]?.values
+          ?.title,
+      ).toBe("New Conversation");
+
+      await stopThreadAndInvalidateCaches(
+        client,
+        () => Promise.resolve(),
+        "thread-1",
+        false,
+      );
+      await Promise.resolve();
+
+      expect(
+        client.getQueryData<AgentThread[]>(["threads", "search"])?.[0]?.values
+          ?.title,
+      ).toBe("New Conversation");
+
+      finalized = true;
+      await rs.advanceTimersByTimeAsync(
+        STOP_THREAD_FINALIZATION_REFETCH_DELAY_MS,
+      );
+
+      expect(
+        client.getQueryData<AgentThread[]>(["threads", "search"])?.[0]?.values
+          ?.title,
+      ).toBe("Generated Title");
+      expect(fetchCount).toBeGreaterThanOrEqual(3);
+    } finally {
+      unsubscribe();
+      client.clear();
+      rs.useRealTimers();
+    }
   });
 });
 

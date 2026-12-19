@@ -34,7 +34,7 @@ class ScanResult(TypedDict):
 
 @dataclass(frozen=True)
 class RuleSpec:
-    """Static definition of one SkillScan rule."""
+    """Static definition of one SkillScan rule; ``remediation`` is authored here once and copied into findings."""
 
     rule_id: str
     severity: FindingSeverity

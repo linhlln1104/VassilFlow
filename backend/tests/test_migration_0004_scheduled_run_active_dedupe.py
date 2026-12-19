@@ -91,7 +91,9 @@ def _seed_pre_0004_with_duplicates(db_path: Path) -> None:
                         thread_id="thread-c",
                         scheduled_for=base,
                         trigger="scheduled",
-                        status="queued",
+                        # 0015 later retires every queued row, so only a running
+                        # one shows what this revision itself keeps.
+                        status="running",
                         created_at=base + timedelta(seconds=60),
                     ),
                     # A single-active-row task: must be left untouched.
@@ -148,7 +150,7 @@ async def test_migration_supersedes_duplicate_active_runs_before_unique_index(tm
         runs = _fetch_runs(db_path)
 
         # Newest active row on the duplicated task survives unchanged.
-        assert runs["run-newest"][0] == "queued"
+        assert runs["run-newest"][0] == "running"
         assert runs["run-newest"][1] is None
 
         # Older duplicate active rows are superseded with an explanatory error
@@ -169,7 +171,7 @@ async def test_migration_supersedes_duplicate_active_runs_before_unique_index(tm
 
         with sqlite3.connect(db_path) as raw:
             version_row = raw.execute("SELECT version_num FROM alembic_version").fetchone()
-        assert version_row[0] == "0004_scheduled_run_active_index"
+        assert version_row[0] > "0004_scheduled_run_active_index"
 
         # Sanity: the invariant the index enforces now holds — at most one
         # active row per task_id.

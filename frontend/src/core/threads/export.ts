@@ -1,10 +1,11 @@
 import type { Message } from "@langchain/langgraph-sdk";
 
+import { getToolCalls } from "@/core/messages/tool-calls";
+
 import {
   extractContentFromMessage,
   extractReasoningContentFromMessage,
   hasContent,
-  hasToolCalls,
   isHiddenFromUIMessage,
   stripInternalMarkers,
 } from "../messages/utils";
@@ -15,7 +16,7 @@ import { titleOfThread } from "./utils";
 /**
  * Optional debug switches for advanced exports.
  *
- * VassilFlow issue #3107 BUG-006 explicitly prescribes that the
+ * The export contract explicitly prescribes that the
  * default export includes only the user-visible transcript and excludes
  * thinking/reasoning content, tool calls, tool results, hidden messages,
  * memory injection, and `<system-reminder>` payloads. These options let a
@@ -29,6 +30,8 @@ export interface ExportOptions {
   includeToolMessages?: boolean;
   includeHidden?: boolean;
 }
+
+export type ThreadExportFormat = "markdown" | "json";
 
 function visibleMessages(
   messages: Message[],
@@ -55,8 +58,7 @@ function formatMessageContent(message: Message): string {
 }
 
 function formatToolCalls(message: Message): string {
-  if (message.type !== "ai" || !hasToolCalls(message)) return "";
-  const calls = message.tool_calls ?? [];
+  const calls = getToolCalls(message);
   return calls.map((call) => `- **Tool:** \`${call.name}\``).join("\n");
 }
 
@@ -139,19 +141,15 @@ function buildJSONMessage(
 ): JSONExportMessage | null {
   // Run the same sanitiser the Markdown path uses so the JSON `content`
   // field never carries inline `<think>...</think>` wrappers, content-array
-  // thinking blocks, `<uploaded_files>` markers, or other internal payloads.
+  // thinking blocks, `<current_uploads>`/`<uploaded_files>` markers, or other
+  // internal payloads.
   const content = formatMessageContent(msg);
   const reasoning =
     options.includeReasoning && msg.type === "ai"
       ? (extractReasoningContentFromMessage(msg) ?? undefined)
       : undefined;
-  const toolCalls =
-    options.includeToolCalls &&
-    msg.type === "ai" &&
-    "tool_calls" in msg &&
-    msg.tool_calls?.length
-      ? msg.tool_calls
-      : undefined;
+  const calls = options.includeToolCalls ? getToolCalls(msg) : [];
+  const toolCalls = calls.length ? calls : undefined;
 
   // Drop rows with no exportable payload (empty content + no opted-in
   // reasoning / tool_calls). Uses falsy semantics so `reasoning: ""` (the
@@ -221,4 +219,16 @@ export function exportThreadAsJSON(thread: AgentThread, messages: Message[]) {
   const json = formatThreadAsJSON(thread, messages);
   const filename = `${sanitizeFilename(titleOfThread(thread))}.json`;
   downloadAsFile(json, filename, "application/json;charset=utf-8");
+}
+
+export function exportThread(
+  thread: AgentThread,
+  messages: Message[],
+  format: ThreadExportFormat,
+) {
+  if (format === "markdown") {
+    exportThreadAsMarkdown(thread, messages);
+  } else {
+    exportThreadAsJSON(thread, messages);
+  }
 }

@@ -4,7 +4,7 @@ This guide applies to the current embedded Gateway runtime. [Authentication desi
 
 ## Initialize a new deployment
 
-1. Configure a persistent database and runtime directory using [setup](SETUP.md).
+1. Configure a persistent database and runtime directory using [setup](../../docs/SETUP.md).
 2. Start one Gateway worker and open the application through the configured frontend origin.
 3. Complete the first-administrator setup page. The backend creates no default administrator/password at startup.
 4. Confirm `/api/v1/auth/me` returns the intended account and that creating a thread works.

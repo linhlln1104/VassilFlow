@@ -1,9 +1,12 @@
+import os
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from vassilflow.config.env_aliases import env_value
+from vassilflow.config.reload_boundary import format_field_description
 from vassilflow.config.runtime_paths import project_root, resolve_path
+from vassilflow.config.sandbox_config import normalize_container_path
+from vassilflow.constants import DEFAULT_SKILLS_CONTAINER_PATH
 
 
 def _legacy_skills_candidates() -> tuple[Path, ...]:
@@ -22,15 +25,27 @@ class SkillsConfig(BaseModel):
     )
     path: str | None = Field(
         default=None,
-        description=("Path to skills directory. If not specified, defaults to `skills` under the caller project root, falling back to the repo-root location for monorepo compatibility."),
+        description=("Path to skills directory. If not specified, defaults to `skills` under the caller project root, falling back to the legacy repo-root location for monorepo compatibility."),
     )
     container_path: str = Field(
-        default="/mnt/skills",
-        description="Path where skills are mounted in the sandbox container",
+        default=DEFAULT_SKILLS_CONTAINER_PATH,
+        description=format_field_description(
+            "skills.container_path",
+            field_doc="Path where skills are mounted in the sandbox container.",
+        ),
     )
+
+    @field_validator("container_path")
+    @classmethod
+    def _normalize_container_path(cls, value: str) -> str:
+        # _is_skills_path() compares the configured prefix as-is, so a
+        # trailing slash would make every gated skills access fail with a
+        # confusing PermissionError; share the mounts' normalization.
+        return normalize_container_path(value)
+
     deferred_discovery: bool = Field(
         default=False,
-        description=("When enabled, the system prompt lists skill names only and exposes describe_skill for on-demand skill metadata lookup."),
+        description=("When enabled, skill metadata is not injected into the system prompt. Instead, only skill names appear in <skill_index> and the LLM discovers details on demand via the describe_skill tool."),
     )
 
     def get_skills_path(self) -> Path:
@@ -49,7 +64,7 @@ class SkillsConfig(BaseModel):
         if self.path:
             # Use configured path (can be absolute or relative to project root)
             return resolve_path(self.path)
-        if env_path := env_value("VASSILFLOW_SKILLS_PATH"):
+        if env_path := os.getenv("VASSILFLOW_SKILLS_PATH"):
             return resolve_path(env_path)
 
         project_default = project_root() / "skills"

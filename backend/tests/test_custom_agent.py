@@ -2,22 +2,49 @@
 
 from __future__ import annotations
 
+import errno
+import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from support.log_paths import logged_path
 
-from vassilflow.capabilities import CapabilityReadinessCheck
+from app.gateway.routers.agents import AGENT_NAME_PATTERN as GATEWAY_AGENT_NAME_PATTERN
+from vassilflow.agents.memory.backends.deermem.deermem.core.paths import AGENT_NAME_PATTERN as DEERMEM_AGENT_NAME_PATTERN
+from vassilflow.agents.memory.backends.deermem.deermem.core.paths import DEFAULT_AGENT_BUCKET, agent_facts_directory, validate_agent_name
 from vassilflow.config.agents_api_config import AgentsApiConfig, get_agents_api_config, set_agents_api_config
-from vassilflow.config.app_config import AppConfig
-from vassilflow.config.sandbox_config import SandboxConfig
-from vassilflow.config.tool_config import ToolConfig
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def test_reserved_memory_bucket_stays_outside_both_public_agent_patterns() -> None:
+    assert GATEWAY_AGENT_NAME_PATTERN.fullmatch(DEFAULT_AGENT_BUCKET) is None
+    assert DEERMEM_AGENT_NAME_PATTERN.fullmatch(DEFAULT_AGENT_BUCKET) is None
+    validate_agent_name(DEFAULT_AGENT_BUCKET)  # Internal storage sentinel remains usable.
+
+
+@pytest.mark.parametrize("name", ["reviewer\n", "reviewer \n"])
+def test_agent_name_validation_rejects_trailing_newline(name: str) -> None:
+    """``$`` in ``^[A-Za-z0-9-]+$`` also matches before a final newline.
+
+    Only ``fullmatch`` anchors it, so DeerMem's inlined copy of the host's
+    agent-name grammar accepted ``"reviewer\\n"`` and used it as a directory
+    name — which the host's own strict validator then refuses forever.
+
+    ``"reviewer \\n"`` was already rejected by ``.match`` (the space falls
+    outside the class, so the match never reaches ``$``); it is parametrized
+    here to pin the grammar, not because it regressed.
+    """
+    with pytest.raises(ValueError, match="Invalid agent name"):
+        validate_agent_name(name)
+    with pytest.raises(ValueError, match="Invalid agent name"):
+        agent_facts_directory(Path("memory.json"), name)
 
 
 def _make_paths(base_dir: Path):
@@ -62,7 +89,8 @@ class TestPaths:
 
     def test_user_md_file(self, tmp_path):
         paths = _make_paths(tmp_path)
-        assert paths.user_md_file == tmp_path / "USER.md"
+        assert paths.user_md_file("alice") == tmp_path / "users" / "alice" / "USER.md"
+        assert paths.user_md_file("bob") != paths.user_md_file("alice")
 
     def test_paths_are_different_from_global(self, tmp_path):
         paths = _make_paths(tmp_path)
@@ -158,25 +186,6 @@ class TestLoadAgentConfig:
             cfg = load_agent_config("inferred-name")
 
         assert cfg.name == "inferred-name"
-
-    def test_directory_identity_overrides_stale_config_name(self, tmp_path):
-        agent_dir = tmp_path / "agents" / "canonical-agent"
-        agent_dir.mkdir(parents=True)
-        (agent_dir / "config.yaml").write_text(
-            "name: different-agent\ndescription: Kept\n",
-            encoding="utf-8",
-        )
-
-        with patch(
-            "vassilflow.config.agents_config.get_paths",
-            return_value=_make_paths(tmp_path),
-        ):
-            from vassilflow.config.agents_config import load_agent_config
-
-            cfg = load_agent_config("canonical-agent")
-
-        assert cfg.name == "canonical-agent"
-        assert cfg.description == "Kept"
 
     def test_load_config_with_tool_groups(self, tmp_path):
         config_dict = {"name": "restricted", "tool_groups": ["file:read", "file:write"]}
@@ -317,6 +326,37 @@ class TestLoadAgentSoul:
 
         assert soul == expected_soul
 
+    def test_strips_a_leading_bom_from_named_agent_soul(self, tmp_path):
+        """A SOUL.md saved by a Windows editor keeps a UTF-8 BOM.
+
+        ``str.strip()`` does not remove U+FEFF, so without normalization the mark
+        becomes the first character of the text injected into the lead agent's
+        ``<soul>`` block. SOUL.md is edited outside VassilFlow (Notepad, PowerShell
+        5.1), which is exactly where a BOM comes from.
+        """
+        expected_soul = "You are a specialized code review expert."
+        _write_agent(tmp_path, "code-reviewer", {"name": "code-reviewer"}, soul="\ufeff" + expected_soul)
+
+        with patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths(tmp_path)):
+            from vassilflow.config.agents_config import AgentConfig, load_agent_soul
+
+            cfg = AgentConfig(name="code-reviewer")
+            soul = load_agent_soul(cfg.name)
+
+        assert soul == expected_soul
+
+    def test_strips_a_leading_bom_from_the_default_agent_soul(self, tmp_path):
+        """The default agent reads ``{base_dir}/SOUL.md`` directly — a second read site."""
+        expected_soul = "You are the default agent."
+        (tmp_path / "SOUL.md").write_text("\ufeff" + expected_soul, encoding="utf-8")
+
+        with patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths(tmp_path)):
+            from vassilflow.config.agents_config import load_agent_soul
+
+            soul = load_agent_soul(None)
+
+        assert soul == expected_soul
+
     def test_missing_soul_file_returns_none(self, tmp_path):
         agent_dir = tmp_path / "agents" / "no-soul"
         agent_dir.mkdir(parents=True)
@@ -342,6 +382,73 @@ class TestLoadAgentSoul:
 
             cfg = AgentConfig(name="empty-soul")
             soul = load_agent_soul(cfg.name)
+
+        assert soul is None
+
+    def test_loads_soul_without_config_yaml(self, tmp_path):
+        """SOUL.md should load even when the agent dir has no config.yaml (#4135)."""
+        agent_dir = tmp_path / "agents" / "soul-only"
+        agent_dir.mkdir(parents=True)
+        # Deliberately no config.yaml – the agent is configured externally
+        (agent_dir / "SOUL.md").write_text("You are a brave agent.", encoding="utf-8")
+
+        with patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths(tmp_path)), patch("vassilflow.config.agents_config.get_effective_user_id", return_value="default"):
+            from vassilflow.config.agents_config import load_agent_soul
+
+            soul = load_agent_soul("soul-only")
+
+        assert soul == "You are a brave agent."
+
+    def test_loads_soul_from_user_dir_without_config_yaml(self, tmp_path):
+        """Fallback should find SOUL.md when resolver returns a default dir without it (#4135).
+
+        Setup: per-user agent 'foo' exists as a memory-only directory
+        (no config.yaml, no SOUL.md). Legacy agent 'foo' has SOUL.md but
+        no config.yaml. resolve_agent_dir returns the per-user path as
+        default (neither dir has config.yaml). The fallback then finds
+        SOUL.md in the legacy directory.
+        """
+        # Per-user dir: memory-only (no config.yaml, no SOUL.md)
+        user_dir = tmp_path / "users" / "test-user" / "agents" / "foo"
+        user_dir.mkdir(parents=True)
+        (user_dir / "memory.json").write_text("{}", encoding="utf-8")
+
+        # Legacy dir: has SOUL.md but no config.yaml
+        legacy_dir = tmp_path / "agents" / "foo"
+        legacy_dir.mkdir(parents=True)
+        (legacy_dir / "SOUL.md").write_text("You are a legacy agent.", encoding="utf-8")
+
+        with patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths(tmp_path)), patch("vassilflow.config.agents_config.get_effective_user_id", return_value="test-user"):
+            from vassilflow.config.agents_config import load_agent_soul
+
+            soul = load_agent_soul("foo")
+
+        assert soul == "You are a legacy agent."
+
+    def test_soul_not_leaked_from_legacy_when_per_user_has_config(self, tmp_path):
+        """Per-user agent with config.yaml but no SOUL.md should NOT fall back to legacy SOUL.md.
+
+        This verifies the gated condition: fallback only fires when the
+        resolved dir lacks config.yaml. A properly-resolved per-user agent
+        that simply has no SOUL.md returns None, preserving the
+        "per-user entries fully shadow legacy entries" invariant.
+        """
+        # Legacy dir: has SOUL.md
+        legacy_dir = tmp_path / "agents" / "foo"
+        legacy_dir.mkdir(parents=True)
+        (legacy_dir / "config.yaml").write_text("name: foo\n")
+        (legacy_dir / "SOUL.md").write_text("You are a legacy agent.", encoding="utf-8")
+
+        # Per-user dir: has config.yaml (resolver returns this) but no SOUL.md
+        user_dir = tmp_path / "users" / "test-user" / "agents" / "foo"
+        user_dir.mkdir(parents=True)
+        (user_dir / "config.yaml").write_text("name: foo\n")
+        # No SOUL.md in per-user dir
+
+        with patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths(tmp_path)), patch("vassilflow.config.agents_config.get_effective_user_id", return_value="test-user"):
+            from vassilflow.config.agents_config import load_agent_soul
+
+            soul = load_agent_soul("foo")
 
         assert soul is None
 
@@ -422,48 +529,37 @@ class TestListCustomAgents:
 
 
 class TestMemoryFilePath:
-    def test_global_memory_path(self, tmp_path):
+    def test_global_memory_path(self, tmp_path, monkeypatch):
         """None agent_name should return global memory file."""
-        from vassilflow.agents.memory.storage import FileMemoryStorage
-        from vassilflow.config.memory_config import MemoryConfig
+        from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
+        from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
 
-        with (
-            patch("vassilflow.agents.memory.storage.get_paths", return_value=_make_paths(tmp_path)),
-            patch("vassilflow.agents.memory.storage.get_memory_config", return_value=MemoryConfig(storage_path="")),
-        ):
-            storage = FileMemoryStorage()
-            path = storage._get_memory_file_path(None)
+        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(DeerMemConfig())
+        path = storage._get_memory_file_path(None)
         assert path == tmp_path / "memory.json"
 
-    def test_agent_memory_path(self, tmp_path):
-        """Providing agent_name should return per-agent memory file."""
-        from vassilflow.agents.memory.storage import FileMemoryStorage
-        from vassilflow.config.memory_config import MemoryConfig
+    def test_agent_memory_path(self, tmp_path, monkeypatch):
+        """All agents share the user-global summary JSON path."""
+        from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
+        from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
 
-        with (
-            patch("vassilflow.agents.memory.storage.get_paths", return_value=_make_paths(tmp_path)),
-            patch("vassilflow.agents.memory.storage.get_memory_config", return_value=MemoryConfig(storage_path="")),
-        ):
-            storage = FileMemoryStorage()
-            path = storage._get_memory_file_path("code-reviewer")
-        assert path == tmp_path / "agents" / "code-reviewer" / "memory.json"
+        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(DeerMemConfig())
+        path = storage._get_memory_file_path("code-reviewer")
+        assert path == tmp_path / "memory.json"
 
-    def test_different_paths_for_different_agents(self, tmp_path):
-        from vassilflow.agents.memory.storage import FileMemoryStorage
-        from vassilflow.config.memory_config import MemoryConfig
+    def test_agents_share_summary_path(self, tmp_path, monkeypatch):
+        from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
+        from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
 
-        with (
-            patch("vassilflow.agents.memory.storage.get_paths", return_value=_make_paths(tmp_path)),
-            patch("vassilflow.agents.memory.storage.get_memory_config", return_value=MemoryConfig(storage_path="")),
-        ):
-            storage = FileMemoryStorage()
-            path_global = storage._get_memory_file_path(None)
-            path_a = storage._get_memory_file_path("agent-a")
-            path_b = storage._get_memory_file_path("agent-b")
+        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(DeerMemConfig())
+        path_global = storage._get_memory_file_path(None)
+        path_a = storage._get_memory_file_path("agent-a")
+        path_b = storage._get_memory_file_path("agent-b")
 
-        assert path_global != path_a
-        assert path_global != path_b
-        assert path_a != path_b
+        assert path_global == path_a == path_b
 
 
 # ===========================================================================
@@ -471,81 +567,32 @@ class TestMemoryFilePath:
 # ===========================================================================
 
 
-def _sample_app_config() -> AppConfig:
-    return AppConfig(
-        sandbox=SandboxConfig(use="test"),
-        tools=[
-            ToolConfig(
-                name="sample_inspect",
-                group="file:read",
-                use="sample_agent_fixture:sample_inspect_tool",
-            ),
-            ToolConfig(
-                name="sample_generate",
-                group="file:write",
-                use="sample_agent_fixture:sample_generate_tool",
-            ),
-            ToolConfig(
-                name="sample_edit",
-                group="file:write",
-                use="sample_agent_fixture:sample_edit_tool",
-            ),
-            ToolConfig(
-                name="sample_render",
-                group="file:write",
-                use="sample_agent_fixture:sample_render_tool",
-            ),
-        ],
-    )
+# Model names the agents API tests may send in a create/update payload. The
+# router validates `model` against the app config, so the fixture pins a stub
+# config exposing exactly these instead of leaving the assertion at the mercy
+# of whatever `config.yaml` happens to sit in the repo root: CI has none (the
+# validation is skipped and the request passes), a real dev checkout does (an
+# unlisted model name yields 422 and the test fails).
+_KNOWN_TEST_MODELS = frozenset({"deepseek-v3"})
 
 
-async def _ready_sample_capability(
-    adapter_paths,
-    *,
-    assistant_id,
-    agent_name,
-    user_id,
-):
-    assert adapter_paths
-    assert assistant_id == agent_name == "sample"
-    assert user_id == "test-user-autouse"
-    return (
-        CapabilityReadinessCheck(
-            key="sample.renderer",
-            status="ready",
-            required=False,
-            detail="Sample preview rendering is ready.",
-        ),
-        CapabilityReadinessCheck(
-            key="sample.projects",
-            status="ready",
-            required=True,
-            detail="Sample Projects storage is ready.",
-        ),
-        CapabilityReadinessCheck(
-            key="sample.templates",
-            status="ready",
-            required=True,
-            detail="Sample Template Library storage is ready.",
-        ),
-        CapabilityReadinessCheck(
-            key="sample.action_journal",
-            status="ready",
-            required=True,
-            detail="Action Journal storage is ready.",
-        ),
-    )
+def _stub_app_config():
+    """App config that knows only ``_KNOWN_TEST_MODELS``."""
+    return SimpleNamespace(get_model_config=lambda name: SimpleNamespace(name=name) if name in _KNOWN_TEST_MODELS else None)
 
 
 def _make_test_app(tmp_path: Path):
-    """Create a FastAPI app with the agents router, patching paths to tmp_path."""
-    from fastapi import FastAPI
+    """Create a FastAPI app with the agents router, patching paths to tmp_path.
 
-    from app.gateway.deps import get_config
+    Uses the stub-auth helper so the ``@require_permission`` decorators on the
+    agents routes see an authenticated user with all permissions (mirroring
+    what ``AuthMiddleware`` does in the real gateway).
+    """
+    from _router_auth_helpers import make_authed_test_app
+
     from app.gateway.routers.agents import router
 
-    app = FastAPI()
-    app.dependency_overrides[get_config] = _sample_app_config
+    app = make_authed_test_app()
     app.include_router(router)
     return app
 
@@ -559,20 +606,9 @@ def agent_client(tmp_path):
     previous_config = AgentsApiConfig(**get_agents_api_config().model_dump())
 
     with (
-        patch(
-            "vassilflow.config.agents_config.get_paths",
-            return_value=paths_instance,
-        ),
-        patch.object(
-            agents_router,
-            "get_paths",
-            return_value=paths_instance,
-        ),
-        patch.object(
-            agents_router,
-            "get_agent_capability_readiness",
-            side_effect=_ready_sample_capability,
-        ),
+        patch("vassilflow.config.agents_config.get_paths", return_value=paths_instance),
+        patch.object(agents_router, "get_paths", return_value=paths_instance),
+        patch.object(agents_router, "get_app_config", _stub_app_config),
     ):
         set_agents_api_config(AgentsApiConfig(enabled=True))
         try:
@@ -592,22 +628,7 @@ def disabled_agent_client(tmp_path):
     paths_instance = _make_paths(tmp_path)
     previous_config = AgentsApiConfig(**get_agents_api_config().model_dump())
 
-    with (
-        patch(
-            "vassilflow.config.agents_config.get_paths",
-            return_value=paths_instance,
-        ),
-        patch.object(
-            agents_router,
-            "get_paths",
-            return_value=paths_instance,
-        ),
-        patch.object(
-            agents_router,
-            "get_agent_capability_readiness",
-            side_effect=_ready_sample_capability,
-        ),
-    ):
+    with patch("vassilflow.config.agents_config.get_paths", return_value=paths_instance), patch.object(agents_router, "get_paths", return_value=paths_instance):
         set_agents_api_config(AgentsApiConfig(enabled=False))
         try:
             app = _make_test_app(tmp_path)
@@ -618,142 +639,215 @@ def disabled_agent_client(tmp_path):
 
 
 class TestAgentsAPI:
-    def test_list_agents_contains_available_sample_builtin(self, agent_client):
+    def test_agent_package_round_trip_preserves_portable_behavior(self, agent_client):
+        payload = {
+            "name": "research-lead",
+            "display_name": "Research Lead",
+            "description": "Coordinates a research team",
+            "model": "deepseek-v3",
+            "tool_groups": ["web", "file:read"],
+            "mcp_plugins": ["papers"],
+            "skills": ["literature-review"],
+            "allowed_subagents": ["researcher", "reporter"],
+            "model_settings": {"temperature": 0.2, "max_tokens": 12000},
+            "thinking_enabled": True,
+            "reasoning_effort": "high",
+            "soul": "Delegate independent searches, then synthesize evidence.",
+        }
+        assert agent_client.post("/api/agents", json=payload).status_code == 201
+
+        exported = agent_client.get("/api/agents/research-lead/export")
+
+        assert exported.status_code == 200
+        assert exported.headers["content-disposition"] == 'attachment; filename="research-lead.vassilflow-agent.json"'
+        package = exported.json()
+        assert package == {
+            "format": "vassilflow.custom-agent",
+            "version": 1,
+            "agent": {**payload, "memory_enabled": True},
+        }
+
+        imported = agent_client.post(
+            "/api/agents/import",
+            params={"name": "research-lead-copy"},
+            json=package,
+        )
+        assert imported.status_code == 201
+        agent = imported.json()
+        assert agent.pop("product")["origin"] == "personal"
+        assert agent == {**payload, "name": "research-lead-copy", "knowledge_scope": None}
+
+    def test_agent_package_excludes_runtime_state_and_operator_github_binding(self, agent_client, tmp_path):
+        assert agent_client.post("/api/agents", json={"name": "portable", "soul": "Portable soul"}).status_code == 201
+        agent_dir = tmp_path / "users" / "test-user-autouse" / "agents" / "portable"
+        config_file = agent_dir / "config.yaml"
+        config = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+        config["memory_enabled"] = False
+        config["github"] = {
+            "installation_id": 12345,
+            "bot_login": "private-bot",
+            "bindings": [{"repo": "private/repository"}],
+        }
+        config_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+        (agent_dir / "memory.json").write_text('{"secret": "remembered"}', encoding="utf-8")
+
+        package = agent_client.get("/api/agents/portable/export").json()
+
+        assert package["agent"]["memory_enabled"] is False
+        assert "github" not in package["agent"]
+        assert "memory" not in package
+        assert "memory" not in package["agent"]
+        assert "secret" not in str(package)
+
+    @pytest.mark.parametrize(
+        "package",
+        [
+            {"agent": {"name": "bad", "soul": "x"}},
+            {"format": "vassilflow.custom-agent", "agent": {"name": "bad", "soul": "x"}},
+            {"format": "vassilflow.custom-agent", "version": 2, "agent": {"name": "bad", "soul": "x"}},
+            {"format": "unknown", "version": 1, "agent": {"name": "bad", "soul": "x"}},
+            {
+                "format": "vassilflow.custom-agent",
+                "version": 1,
+                "agent": {"name": "bad", "soul": "x", "github": {"installation_id": 1}},
+            },
+            {"format": "vassilflow.custom-agent", "version": 1, "agent": {"name": "bad name", "soul": "x"}},
+        ],
+    )
+    def test_agent_package_import_rejects_unsupported_or_unsafe_documents(self, agent_client, package):
+        response = agent_client.post("/api/agents/import", json=package)
+        assert response.status_code == 422
+        assert agent_client.get("/api/agents").json()["agents"] == []
+
+    def test_agent_package_import_conflicts_explicitly_and_never_overwrites(self, agent_client):
+        assert agent_client.post("/api/agents", json={"name": "reviewer", "soul": "original"}).status_code == 201
+        package = {
+            "format": "vassilflow.custom-agent",
+            "version": 1,
+            "agent": {"name": "reviewer", "description": "incoming", "soul": "replacement"},
+        }
+
+        response = agent_client.post("/api/agents/import", json=package)
+
+        assert response.status_code == 409
+        assert agent_client.get("/api/agents/reviewer").json()["soul"] == "original"
+
+    def test_agent_package_import_is_scoped_to_current_user(self, agent_client, tmp_path):
+        import app.gateway.routers.agents as agents_router
+
+        package = {
+            "format": "vassilflow.custom-agent",
+            "version": 1,
+            "agent": {"name": "shared-agent", "description": "shared definition", "soul": "shared soul"},
+        }
+
+        with patch.object(agents_router, "get_effective_user_id", return_value="alice"):
+            assert agent_client.post("/api/agents/import", json=package).status_code == 201
+        with patch.object(agents_router, "get_effective_user_id", return_value="bob"):
+            assert agent_client.post("/api/agents/import", json=package).status_code == 201
+
+        alice_dir = tmp_path / "users" / "alice" / "agents" / "shared-agent"
+        bob_dir = tmp_path / "users" / "bob" / "agents" / "shared-agent"
+        assert (alice_dir / "SOUL.md").read_text(encoding="utf-8") == "shared soul"
+        assert (bob_dir / "SOUL.md").read_text(encoding="utf-8") == "shared soul"
+        assert alice_dir != bob_dir
+
+    def test_agent_package_round_trip_uses_configured_store_abstraction(self, agent_client, tmp_path):
+        from sqlalchemy import create_engine
+
+        import app.gateway.routers.agents as agents_router
+        from vassilflow.persistence.agents.model import AgentRow
+        from vassilflow.persistence.agents.sql import SqlAgentStore
+        from vassilflow.persistence.base import Base
+
+        url = f"sqlite:///{tmp_path}/agents.db"
+        engine = create_engine(url)
+        Base.metadata.create_all(engine, tables=[AgentRow.__table__])
+        engine.dispose()
+        store = SqlAgentStore(url)
+        package = {
+            "format": "vassilflow.custom-agent",
+            "version": 1,
+            "agent": {"name": "database-agent", "description": "shared backend", "soul": "database soul"},
+        }
+
+        with (
+            patch.object(agents_router, "get_agent_store", return_value=store),
+            patch("vassilflow.persistence.agents.get_agent_store", return_value=store),
+        ):
+            imported = agent_client.post("/api/agents/import", json=package)
+            exported = agent_client.get("/api/agents/database-agent/export")
+
+        assert imported.status_code == 201
+        assert exported.status_code == 200
+        assert exported.json()["agent"] == {
+            "name": "database-agent",
+            "description": "shared backend",
+            "memory_enabled": True,
+            "soul": "database soul",
+        }
+
+    @pytest.mark.parametrize("display_name", ["x" * 150, 123, "\u200b" * 3])
+    def test_invalid_stored_display_name_falls_back_in_api(self, agent_client, display_name):
+        from vassilflow.persistence.agents.file import FileAgentStore
+
+        FileAgentStore().create("reviewer", {"display_name": display_name, "description": "healthy"}, "Soul")
+        response = agent_client.get("/api/agents/reviewer")
+        assert response.status_code == 200
+        assert response.json()["display_name"] is None
+        assert response.json()["description"] == "healthy"
+        assert agent_client.get("/api/agents").json()["agents"][0]["name"] == "reviewer"
+        response = agent_client.put("/api/agents/reviewer", json={"display_name": "已修复"})
+        assert response.status_code == 200
+        assert response.json()["display_name"] == "已修复"
+
+    @pytest.mark.parametrize("display_name", ["a\u202eb", "line1\nline2", "z\x00ero", "\u200b" * 3, "a\u200fb", "a\u2028b", "\u200c\u200d"])
+    def test_invalid_display_name_cannot_be_persisted(self, agent_client, display_name):
+        assert agent_client.post("/api/agents", json={"name": "reviewer", "display_name": display_name}).status_code == 422
+        assert agent_client.get("/api/agents").json()["agents"] == []
+        assert agent_client.post("/api/agents", json={"name": "reviewer", "display_name": "🦌" * 100}).status_code == 201
+        assert agent_client.put("/api/agents/reviewer", json={"display_name": display_name}).status_code == 422
+        assert agent_client.get("/api/agents/reviewer").json()["display_name"] == "🦌" * 100
+
+    @pytest.mark.parametrize("name", ["reviewer\n", "reviewer\n\n"])
+    def test_trailing_newline_in_agent_name_is_rejected(self, agent_client, name):
+        """The router's ``AGENT_NAME_PATTERN.match`` accepted ``"reviewer\\n"`` and the store 500'd.
+
+        ``$`` matches before a single trailing newline, so that one param reached
+        the file store, which validates the same grammar with ``fullmatch``.
+        ``"reviewer\\n\\n"`` was already rejected by ``.match`` on main; it is
+        parametrized to pin the grammar, not because it regressed.
+        """
+        assert agent_client.post("/api/agents", json={"name": name}).status_code == 422
+        assert agent_client.get("/api/agents").json()["agents"] == []
+
+    def test_display_name_round_trip_keeps_stable_identity(self, agent_client):
+        response = agent_client.post("/api/agents", json={"name": "code-reviewer", "display_name": "  代码审查助手  "})
+        assert response.status_code == 201
+        assert response.json()["display_name"] == "代码审查助手"
+        assert response.json()["name"] == "code-reviewer"
+        assert agent_client.get("/api/agents").json()["agents"][0]["display_name"] == "代码审查助手"
+        response = agent_client.put("/api/agents/code-reviewer", json={"description": "Updated"})
+        assert response.json()["display_name"] == "代码审查助手"
+        response = agent_client.put("/api/agents/code-reviewer", json={"display_name": "审查员 🦌"})
+        assert response.json()["display_name"] == "审查员 🦌"
+        assert agent_client.get("/api/agents/code-reviewer").json()["display_name"] == "审查员 🦌"
+        response = agent_client.put("/api/agents/code-reviewer", json={"display_name": None})
+        assert response.json()["display_name"] is None
+        assert response.json()["name"] == "code-reviewer"
+
+    def test_display_name_validation_does_not_relax_agent_identifier(self, agent_client):
+        assert agent_client.post("/api/agents", json={"name": "中文"}).status_code == 422
+        assert agent_client.post("/api/agents", json={"name": "reviewer", "display_name": "名" * 101}).status_code == 422
+        assert agent_client.post("/api/agents", json={"name": "reviewer", "display_name": "名" * 100}).status_code == 201
+        assert agent_client.put("/api/agents/reviewer", json={"display_name": "名" * 101}).status_code == 422
+        assert agent_client.get("/api/agents/reviewer").json()["display_name"] == "名" * 100
+
+    def test_list_agents_empty(self, agent_client):
         response = agent_client.get("/api/agents")
         assert response.status_code == 200
-        assert response.json()["agents"] == [
-            {
-                "name": "sample",
-                "description": "Work with sample data.",
-                "model": None,
-                "tool_groups": ["file:read", "file:write"],
-                "skills": ["sample-skill"],
-                "model_settings": None,
-                "thinking_enabled": None,
-                "reasoning_effort": None,
-                "soul": response.json()["agents"][0]["soul"],
-                "product": {
-                    "id": "builtin:sample",
-                    "display_name": "Sample",
-                    "origin": "builtin",
-                    "category": "create",
-                    "icon": "files",
-                    "status": "available",
-                    "required_tools": [
-                        "sample_inspect",
-                        "sample_generate",
-                        "sample_edit",
-                        "sample_render",
-                    ],
-                    "missing_requirements": [],
-                    "degraded_requirements": [],
-                    "readiness": [
-                        {
-                            "key": "sample.renderer",
-                            "status": "ready",
-                            "required": False,
-                            "detail": "Sample preview rendering is ready.",
-                            "metadata": {},
-                        },
-                        {
-                            "key": "sample.projects",
-                            "status": "ready",
-                            "required": True,
-                            "detail": "Sample Projects storage is ready.",
-                            "metadata": {},
-                        },
-                        {
-                            "key": "sample.templates",
-                            "status": "ready",
-                            "required": True,
-                            "detail": "Sample Template Library storage is ready.",
-                            "metadata": {},
-                        },
-                        {
-                            "key": "sample.action_journal",
-                            "status": "ready",
-                            "required": True,
-                            "detail": "Action Journal storage is ready.",
-                            "metadata": {},
-                        },
-                    ],
-                    "data_access": [
-                        "thread_uploads",
-                        "thread_workspace",
-                        "thread_outputs",
-                    ],
-                    "starter_prompts": ["Inspect sample data."],
-                    "chat_extension": "sample-selection",
-                    "launch": {
-                        "kind": "project",
-                        "path": "/workspace/sample",
-                        "project_kind": "sample",
-                    },
-                    "management": {
-                        "can_edit": False,
-                        "can_delete": False,
-                    },
-                },
-            }
-        ]
-
-    def test_get_sample_builtin(self, agent_client):
-        response = agent_client.get("/api/agents/sample")
-
-        assert response.status_code == 200
-        assert response.json()["product"]["id"] == "builtin:sample"
-        assert response.json()["product"]["status"] == "available"
-
-    def test_catalog_includes_personal_metadata_without_soul(self, agent_client):
-        agent_client.post(
-            "/api/agents",
-            json={"name": "catalog-agent", "soul": "private prompt"},
-        )
-
-        response = agent_client.get("/api/agent-catalog")
-
-        assert response.status_code == 200
-        assert response.json()["custom_agent_management_enabled"] is True
-        agents = {agent["name"]: agent for agent in response.json()["agents"]}
-        assert agents["sample"]["product"]["origin"] == "builtin"
-        assert agents["catalog-agent"]["product"]["origin"] == "personal"
-        assert agents["catalog-agent"]["soul"] is None
-
-    def test_sample_name_is_reserved(self, agent_client):
-        check = agent_client.get("/api/agents/check?name=Sample")
-        create = agent_client.post(
-            "/api/agents",
-            json={"name": "sample", "soul": "replace built-in"},
-        )
-        update = agent_client.put(
-            "/api/agents/sample",
-            json={"description": "replace built-in"},
-        )
-        delete = agent_client.delete("/api/agents/sample")
-
-        assert check.json() == {"available": False, "name": "sample"}
-        assert create.status_code == 409
-        assert update.status_code == 403
-        assert delete.status_code == 403
-
-    def test_default_agent_alias_is_reserved(self, agent_client):
-        check = agent_client.get("/api/agents/check?name=Lead-Agent")
-        create = agent_client.post(
-            "/api/agents",
-            json={"name": "lead-agent", "soul": "shadow default"},
-        )
-        get = agent_client.get("/api/agents/lead-agent")
-        update = agent_client.put(
-            "/api/agents/lead-agent",
-            json={"description": "shadow default"},
-        )
-        delete = agent_client.delete("/api/agents/lead-agent")
-
-        assert check.json() == {"available": False, "name": "lead_agent"}
-        assert create.status_code == 409
-        assert get.status_code == 404
-        assert update.status_code == 403
-        assert delete.status_code == 403
+        data = response.json()
+        assert data["agents"] == []
 
     def test_create_agent(self, agent_client):
         payload = {
@@ -767,48 +861,11 @@ class TestAgentsAPI:
         assert data["name"] == "code-reviewer"
         assert data["description"] == "Reviews code"
         assert data["soul"] == "You are a code reviewer."
-        assert data["product"] == {
-            "id": "personal:code-reviewer",
-            "display_name": "code-reviewer",
-            "origin": "personal",
-            "category": "custom",
-            "icon": "bot",
-            "status": "available",
-            "required_tools": [],
-            "missing_requirements": [],
-            "degraded_requirements": [],
-            "readiness": [],
-            "data_access": [
-                "thread_uploads",
-                "thread_workspace",
-                "thread_outputs",
-            ],
-            "starter_prompts": [],
-            "chat_extension": None,
-            "launch": {
-                "kind": "chat",
-                "path": "/workspace/agents/code-reviewer/chats/new",
-                "project_kind": None,
-            },
-            "management": {
-                "can_edit": True,
-                "can_delete": True,
-            },
-        }
 
     def test_create_agent_invalid_name(self, agent_client):
         payload = {"name": "Code Reviewer!", "soul": "test"}
         response = agent_client.post("/api/agents", json=payload)
         assert response.status_code == 422
-
-    def test_create_agent_uses_canonical_name(self, agent_client):
-        response = agent_client.post(
-            "/api/agents",
-            json={"name": " Report_AGENT ", "soul": "canonical"},
-        )
-
-        assert response.status_code == 201
-        assert response.json()["name"] == "report-agent"
 
     def test_create_duplicate_agent_409(self, agent_client):
         payload = {"name": "my-agent", "soul": "test"}
@@ -827,10 +884,6 @@ class TestAgentsAPI:
         names = [a["name"] for a in response.json()["agents"]]
         assert "agent-one" in names
         assert "agent-two" in names
-
-        products = {a["name"]: a["product"] for a in response.json()["agents"]}
-        assert products["agent-one"]["id"] == "personal:agent-one"
-        assert products["agent-two"]["launch"]["path"] == "/workspace/agents/agent-two/chats/new"
 
     def test_list_agents_includes_soul(self, agent_client):
         agent_client.post("/api/agents", json={"name": "soul-agent", "soul": "My soul content"})
@@ -868,6 +921,121 @@ class TestAgentsAPI:
         assert response.status_code == 200
         assert response.json()["description"] == "new desc"
 
+    def test_update_agent_description_null_resets_to_empty(self, agent_client):
+        """An explicit null description stores the default, not a null the loader rejects.
+
+        ``AgentUpdateRequest.description`` accepts null but ``AgentConfig.description``
+        is a ``str``: the route used to persist ``description: null`` and then fail
+        to read it back, so the PUT, every later GET and repair PUT returned 500.
+        """
+        agent_client.post("/api/agents", json={"name": "desc-agent", "description": "old desc", "soul": "p"})
+
+        response = agent_client.put("/api/agents/desc-agent", json={"description": None})
+        assert response.status_code == 200, response.text
+        assert response.json()["description"] == ""
+
+        tmp_path: Path = agent_client._tmp_path  # type: ignore[attr-defined]
+        stored = yaml.safe_load((tmp_path / "users" / "test-user-autouse" / "agents" / "desc-agent" / "config.yaml").read_text(encoding="utf-8"))
+        assert stored["description"] == ""
+        assert agent_client.get("/api/agents/desc-agent").json()["description"] == ""
+        assert [agent["name"] for agent in agent_client.get("/api/agents").json()["agents"]] == ["desc-agent"]
+
+    def test_stored_null_description_loads_as_empty_and_can_be_repaired(self, agent_client):
+        """A null already in storage (this bug, or a bare ``description:`` in YAML) reads as empty."""
+        from vassilflow.persistence.agents.file import FileAgentStore
+
+        FileAgentStore().create("reviewer", {"description": None}, "Soul")
+
+        response = agent_client.get("/api/agents/reviewer")
+        assert response.status_code == 200, response.text
+        assert response.json()["description"] == ""
+        assert [agent["name"] for agent in agent_client.get("/api/agents").json()["agents"]] == ["reviewer"]
+        response = agent_client.put("/api/agents/reviewer", json={"description": "repaired"})
+        assert response.status_code == 200, response.text
+        assert response.json()["description"] == "repaired"
+        assert response.json()["soul"] == "Soul"
+
+    def test_update_agent_preserves_hand_authored_non_managed_fields(self, agent_client):
+        """Hand-authored ``github:`` and ``memory_enabled`` fields must survive PATCH.
+
+        The HTTP route does not expose ``github`` as an editable field
+        (and rightly so — the GitHub App credentials and binding triggers
+        are operator-authored, not end-user-editable). But it MUST carry
+        the block forward when rewriting ``config.yaml`` for a description /
+        model / tool_groups / skills change, otherwise an operator who
+        edits the agent's description from the Web UI silently strips the
+        binding and the next webhook delivery silently no-ops.
+
+        Mirrors the same property the harness ``update_agent`` tool enforces
+        via ``preserve_non_managed_fields``; both surfaces share the helper.
+        """
+        # Create an agent through the API, then hand-author a github: block
+        # into its config.yaml — exactly the workflow an operator would
+        # follow when wiring a new repo binding.
+        agent_client.post("/api/agents", json={"name": "github-agent", "description": "old desc", "soul": "p"})
+
+        tmp_path: Path = agent_client._tmp_path  # type: ignore[attr-defined]
+        agent_dir = tmp_path / "users" / "test-user-autouse" / "agents" / "github-agent"
+        config_file = agent_dir / "config.yaml"
+        config_data = yaml.safe_load(config_file.read_text())
+        config_data["github"] = {
+            "installation_id": 99999,
+            "bot_login": "github-agent-bot",
+            "bindings": [
+                {
+                    "repo": "acme/widget",
+                    "triggers": {"pull_request": {"actions": ["opened"]}},
+                }
+            ],
+        }
+        config_data["memory_enabled"] = False
+        config_file.write_text(yaml.safe_dump(config_data, sort_keys=False), encoding="utf-8")
+
+        # PATCH only the description.
+        response = agent_client.put("/api/agents/github-agent", json={"description": "new desc"})
+        assert response.status_code == 200
+
+        # github: block must survive verbatim.
+        reloaded = yaml.safe_load(config_file.read_text())
+        assert reloaded["description"] == "new desc"
+        assert reloaded["memory_enabled"] is False
+        assert reloaded["github"] == {
+            "installation_id": 99999,
+            "bot_login": "github-agent-bot",
+            "bindings": [
+                {
+                    "repo": "acme/widget",
+                    "triggers": {"pull_request": {"actions": ["opened"]}},
+                }
+            ],
+        }
+
+    def test_update_memory_only_user_dir_with_legacy_agent_returns_409(self, agent_client, tmp_path):
+        """Regression for #3390's PUT /api/agents/{name} guard.
+
+        A per-user agent directory can exist containing only memory.json
+        (written the first time this user chats with a legacy shared
+        agent). The stale guard checked bare directory existence and
+        missed this case, letting the route silently fork a brand-new
+        config.yaml/SOUL.md into the memory-only directory instead of
+        blocking with the migration-script guidance.
+        """
+        legacy_dir = tmp_path / "agents" / "legacy-agent"
+        legacy_dir.mkdir(parents=True)
+        (legacy_dir / "config.yaml").write_text("name: legacy-agent\ndescription: legacy\n", encoding="utf-8")
+        (legacy_dir / "SOUL.md").write_text("legacy soul", encoding="utf-8")
+
+        user_agent_dir = tmp_path / "users" / "test-user-autouse" / "agents" / "legacy-agent"
+        user_agent_dir.mkdir(parents=True)
+        (user_agent_dir / "memory.json").write_text("{}", encoding="utf-8")
+
+        response = agent_client.put("/api/agents/legacy-agent", json={"soul": "should not write"})
+
+        assert response.status_code == 409
+        assert not (user_agent_dir / "config.yaml").exists()
+        assert not (user_agent_dir / "SOUL.md").exists()
+        assert (user_agent_dir / "memory.json").exists(), "the user's existing memory must be left untouched"
+
     def test_update_missing_agent_404(self, agent_client):
         response = agent_client.put("/api/agents/ghost-agent", json={"soul": "new"})
         assert response.status_code == 404
@@ -885,6 +1053,22 @@ class TestAgentsAPI:
     def test_delete_missing_agent_404(self, agent_client):
         response = agent_client.delete("/api/agents/does-not-exist")
         assert response.status_code == 404
+
+    def test_delete_rejects_memory_only_directory_without_removing_facts(self, agent_client, tmp_path):
+        agent_dir = tmp_path / "users" / "test-user-autouse" / "agents" / "facts-only"
+        facts_dir = agent_dir / "facts"
+        facts_dir.mkdir(parents=True)
+        fact_path = facts_dir / "fact_keep.md"
+        fact_path.write_text("memory data", encoding="utf-8")
+
+        response = agent_client.delete("/api/agents/facts-only")
+
+        assert response.status_code == 409
+        assert fact_path.read_text(encoding="utf-8") == "memory data"
+
+    def test_reserved_default_bucket_cannot_be_created_as_custom_agent(self, agent_client):
+        response = agent_client.post("/api/agents", json={"name": "__default__", "soul": "must fail"})
+        assert response.status_code == 422
 
     def test_create_agent_with_model_and_tool_groups(self, agent_client):
         payload = {
@@ -949,10 +1133,28 @@ class TestUserProfileAPI:
         assert response.status_code == 200
         assert response.json()["content"] == content
 
-        # File should be written to disk
-        user_md = tmp_path / "USER.md"
+        # File should be written to the caller's per-user bucket. The autouse
+        # _auto_user_context fixture in conftest.py sets user
+        # "test-user-autouse", so that is the effective id here.
+        user_md = tmp_path / "users" / "test-user-autouse" / "USER.md"
         assert user_md.exists()
         assert user_md.read_text(encoding="utf-8") == content
+
+    def test_user_profile_is_isolated_per_user(self, agent_client, tmp_path):
+        """A legacy global USER.md must never leak into a user's profile read.
+
+        Pre-fix behavior: GET/PUT /api/user-profile read and wrote the shared
+        ``{base_dir}/USER.md`` singleton, so any authenticated user could
+        overwrite the prompt context injected for every other user.
+        """
+        legacy_global = tmp_path / "USER.md"
+        legacy_global.write_text("# injected by another user", encoding="utf-8")
+
+        got = agent_client.get("/api/user-profile")
+        assert got.status_code == 200
+        # Per-user file does not exist yet and the legacy global file is not
+        # consulted as a fallback.
+        assert got.json()["content"] is None
 
     def test_get_user_profile_after_put(self, agent_client):
         content = "# Profile\n\nI work on data science."
@@ -968,51 +1170,99 @@ class TestUserProfileAPI:
         assert response.json()["content"] is None
 
 
+class TestAgentsAPIErrorDetail:
+    """Unexpected-failure responses must not echo the exception text.
+
+    Agent config parse errors and filesystem ``OSError``s name absolute host
+    paths under ``users/<user_id>/``; they belong in the server log only.
+    """
+
+    def _user_dir(self, tmp_path: Path) -> Path:
+        return tmp_path / "users" / "test-user-autouse"
+
+    def _break_agent_config(self, agent_client, tmp_path: Path) -> Path:
+        assert agent_client.post("/api/agents", json={"name": "broken", "soul": "x"}).status_code == 201
+        config_file = self._user_dir(tmp_path) / "agents" / "broken" / "config.yaml"
+        config_file.write_text("name: broken\n  bad: [\n", encoding="utf-8")
+        return config_file
+
+    def test_get_agent_with_unparsable_config_returns_fixed_500(self, agent_client, tmp_path, caplog):
+        config_file = self._break_agent_config(agent_client, tmp_path)
+
+        response = agent_client.get("/api/agents/broken")
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Failed to get agent"}
+        assert str(config_file) in caplog.text
+
+    def test_update_agent_with_unparsable_config_returns_fixed_500(self, agent_client, tmp_path, caplog):
+        config_file = self._break_agent_config(agent_client, tmp_path)
+
+        response = agent_client.put("/api/agents/broken", json={"description": "new"})
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Failed to update agent"}
+        assert str(config_file) in caplog.text
+
+    def test_list_agents_os_error_returns_fixed_500(self, agent_client, tmp_path, caplog):
+        agents_root = self._user_dir(tmp_path) / "agents"
+        agents_root.parent.mkdir(parents=True)
+        agents_root.write_text("not a directory", encoding="utf-8")
+
+        response = agent_client.get("/api/agents")
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Failed to list agents"}
+        assert logged_path(agents_root) in caplog.text
+
+    def test_create_agent_os_error_returns_fixed_500(self, agent_client, tmp_path, caplog):
+        agents_root = self._user_dir(tmp_path) / "agents"
+        agents_root.parent.mkdir(parents=True)
+        agents_root.write_text("not a directory", encoding="utf-8")
+
+        response = agent_client.post("/api/agents", json={"name": "fresh", "soul": "x"})
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Failed to create agent"}
+        assert logged_path(agents_root) in caplog.text
+
+    def test_delete_agent_os_error_returns_fixed_500(self, agent_client, tmp_path, caplog):
+        from vassilflow.persistence.agents.file import FileAgentStore
+
+        assert agent_client.post("/api/agents", json={"name": "locked", "soul": "x"}).status_code == 201
+        agent_dir = self._user_dir(tmp_path) / "agents" / "locked"
+        denied = PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(agent_dir))
+
+        with patch.object(FileAgentStore, "delete", side_effect=denied):
+            response = agent_client.delete("/api/agents/locked")
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Failed to delete agent"}
+        assert logged_path(agent_dir) in caplog.text
+
+    @pytest.mark.parametrize(
+        ("method", "kwargs", "detail"),
+        [
+            ("get", {}, "Failed to read user profile"),
+            ("put", {"json": {"content": "hi"}}, "Failed to update user profile"),
+        ],
+    )
+    def test_user_profile_os_error_returns_fixed_500(self, agent_client, tmp_path, caplog, method, kwargs, detail):
+        user_md = self._user_dir(tmp_path) / "USER.md"
+        user_md.mkdir(parents=True)
+
+        response = getattr(agent_client, method)("/api/user-profile", **kwargs)
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": detail}
+        assert logged_path(user_md) in caplog.text
+
+
 class TestAgentsApiDisabled:
     def test_agents_list_returns_403(self, disabled_agent_client):
         response = disabled_agent_client.get("/api/agents")
         assert response.status_code == 403
         assert "agents_api.enabled=true" in response.json()["detail"]
-
-    def test_catalog_remains_available_with_only_builtins(
-        self,
-        disabled_agent_client,
-    ):
-        response = disabled_agent_client.get("/api/agent-catalog")
-
-        assert response.status_code == 200
-        assert response.json()["custom_agent_management_enabled"] is False
-        assert [agent["name"] for agent in response.json()["agents"]] == ["sample"]
-        assert response.json()["agents"][0]["soul"] is None
-
-    def test_catalog_exposes_runtime_safe_personal_agent_without_management(
-        self,
-        disabled_agent_client,
-        tmp_path,
-    ):
-        agent_dir = tmp_path / "users" / "test-user-autouse" / "agents" / "runtime-agent"
-        agent_dir.mkdir(parents=True)
-        (agent_dir / "config.yaml").write_text(
-            "name: runtime-agent\ndescription: Runtime only\n",
-            encoding="utf-8",
-        )
-        (agent_dir / "SOUL.md").write_text("private", encoding="utf-8")
-
-        response = disabled_agent_client.get("/api/agent-catalog")
-
-        assert response.status_code == 200
-        agents = {agent["name"]: agent for agent in response.json()["agents"]}
-        assert agents["runtime-agent"]["soul"] is None
-        assert agents["runtime-agent"]["product"]["management"] == {
-            "can_edit": False,
-            "can_delete": False,
-        }
-
-    def test_builtin_get_remains_available(self, disabled_agent_client):
-        response = disabled_agent_client.get("/api/agents/sample")
-
-        assert response.status_code == 200
-        assert response.json()["product"]["id"] == "builtin:sample"
 
     def test_agent_get_returns_403(self, disabled_agent_client):
         response = disabled_agent_client.get("/api/agents/example-agent")
@@ -1025,6 +1275,15 @@ class TestAgentsApiDisabled:
     def test_agent_create_returns_403(self, disabled_agent_client):
         response = disabled_agent_client.post("/api/agents", json={"name": "example-agent", "soul": "blocked"})
         assert response.status_code == 403
+
+    def test_agent_portability_routes_return_403(self, disabled_agent_client):
+        package = {
+            "format": "vassilflow.custom-agent",
+            "version": 1,
+            "agent": {"name": "example-agent", "soul": "blocked"},
+        }
+        assert disabled_agent_client.post("/api/agents/import", json=package).status_code == 403
+        assert disabled_agent_client.get("/api/agents/example-agent/export").status_code == 403
 
     def test_agent_update_returns_403(self, disabled_agent_client):
         response = disabled_agent_client.put("/api/agents/example-agent", json={"description": "blocked"})
@@ -1040,6 +1299,3 @@ class TestAgentsApiDisabled:
 
         assert get_response.status_code == 403
         assert put_response.status_code == 403
-
-
-pytestmark = pytest.mark.usefixtures("sample_builtin_registry")

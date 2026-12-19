@@ -9,7 +9,7 @@ import {
   SaveIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -40,16 +40,11 @@ import {
 import { useI18n } from "@/core/i18n/hooks";
 import {
   buildHumanInputResponseText,
-  hasOpenHumanInputRequest,
   type HumanInputRequest,
   type HumanInputResponse,
 } from "@/core/messages/human-input";
-import { isHiddenFromUIMessage } from "@/core/messages/utils";
-import {
-  hasSeenAgentCreateSaveHint,
-  markAgentCreateSaveHintSeen,
-} from "@/core/settings/local";
-import { useThreadStream } from "@/core/threads/hooks";
+import { safeLocalStorage } from "@/core/settings/local";
+import { getToolResultStatus, useThreadStream } from "@/core/threads/hooks";
 import { uuid } from "@/core/utils/uuid";
 import { isIMEComposing } from "@/lib/ime";
 import { cn } from "@/lib/utils";
@@ -58,6 +53,7 @@ type Step = "name" | "chat";
 type SetupAgentStatus = "idle" | "requested" | "completed";
 
 const NAME_RE = /^[A-Za-z0-9-]+$/;
+const SAVE_HINT_STORAGE_KEY = "vassilflow.agent-create.save-hint-seen";
 const AGENT_READ_RETRY_DELAYS_MS = [200, 500, 1_000, 2_000];
 
 function wait(ms: number) {
@@ -94,6 +90,15 @@ export default function NewAgentPage() {
   const [setupAgentStatus, setSetupAgentStatus] =
     useState<SetupAgentStatus>("idle");
 
+  // Each Save or later setup result supersedes earlier read-back callbacks.
+  const saveAttempt = useRef(0);
+  useEffect(
+    () => () => {
+      saveAttempt.current += 1;
+    },
+    [],
+  );
+
   const threadId = useMemo(() => uuid(), []);
 
   const { thread, sendMessage } = useThreadStream({
@@ -102,34 +107,45 @@ export default function NewAgentPage() {
       mode: "flash",
       is_bootstrap: true,
     },
-    onFinish() {
-      if (!agent && setupAgentStatus === "requested") {
-        setSetupAgentStatus("idle");
+    onFinish(state) {
+      if (agent || setupAgentStatus !== "requested") {
+        return;
       }
-    },
-    onToolEnd({ name }) {
-      if (name !== "setup_agent" || !agentName) return;
-      setSetupAgentStatus("completed");
+      const attempt = ++saveAttempt.current;
+      const resultStatus = getToolResultStatus(state.messages, "setup_agent");
+      if (!agentName || resultStatus === "pending") {
+        setSetupAgentStatus("idle");
+        return;
+      }
+      if (resultStatus === "error") {
+        setSetupAgentStatus("idle");
+        toast.error(t.agents.agentSaveFailed);
+        return;
+      }
       void getAgentWithRetry(agentName).then((fetched) => {
+        if (saveAttempt.current !== attempt) {
+          return;
+        }
         if (fetched) {
+          setSetupAgentStatus("completed");
           setAgent(fetched);
           return;
         }
 
+        setSetupAgentStatus("idle");
         toast.error(t.agents.agentCreatedPendingRefresh);
       });
     },
   });
-
   useEffect(() => {
     if (typeof window === "undefined" || step !== "chat") {
       return;
     }
-    if (hasSeenAgentCreateSaveHint()) {
+    if (safeLocalStorage.getItem(SAVE_HINT_STORAGE_KEY) === "1") {
       return;
     }
     setShowSaveHint(true);
-    markAgentCreateSaveHintSeen();
+    safeLocalStorage.setItem(SAVE_HINT_STORAGE_KEY, "1");
   }, [step]);
 
   const handleConfirmName = useCallback(async () => {
@@ -193,7 +209,7 @@ export default function NewAgentPage() {
         text: t.agents.nameStepBootstrapMessage.replace("{name}", trimmed),
         files: [],
       },
-      { bootstrap_agent_name: trimmed },
+      { agent_name: trimmed },
     );
   }, [
     nameInput,
@@ -222,7 +238,7 @@ export default function NewAgentPage() {
       await sendMessage(
         threadId,
         { text: trimmed, files: [] },
-        { bootstrap_agent_name: agentName },
+        { agent_name: agentName },
       );
     },
     [agentName, sendMessage, thread.isLoading, threadId],
@@ -233,20 +249,26 @@ export default function NewAgentPage() {
       if (!agentName) {
         return false;
       }
+
+      let sent = false;
       await sendMessage(
         threadId,
         {
           text: buildHumanInputResponseText(request, response),
           files: [],
         },
-        { bootstrap_agent_name: agentName },
+        { agent_name: agentName },
         {
           additionalKwargs: {
             hide_from_ui: true,
             human_input_response: response,
           },
+          onSent: () => {
+            sent = true;
+          },
         },
       );
+      return sent;
     },
     [agentName, sendMessage, threadId],
   );
@@ -261,17 +283,24 @@ export default function NewAgentPage() {
       return;
     }
 
+    const attempt = ++saveAttempt.current;
     setSetupAgentStatus("requested");
     setShowSaveHint(false);
     try {
       await sendMessage(
         threadId,
         { text: t.agents.saveCommandMessage, files: [] },
-        { bootstrap_agent_name: agentName },
+        { agent_name: agentName },
         { additionalKwargs: { hide_from_ui: true } },
       );
-      toast.success(t.agents.saveRequested);
+      if (saveAttempt.current === attempt) {
+        toast.success(t.agents.saveRequested);
+      }
     } catch (error) {
+      if (saveAttempt.current !== attempt) {
+        return;
+      }
+      saveAttempt.current += 1;
       setSetupAgentStatus("idle");
       toast.error(error instanceof Error ? error.message : String(error));
     }
@@ -375,11 +404,6 @@ export default function NewAgentPage() {
     );
   }
 
-  const hasOpenHumanInput = hasOpenHumanInputRequest(
-    thread.messages,
-    (message) => !isHiddenFromUIMessage(message),
-  );
-
   return (
     <ThreadContext.Provider value={{ thread }}>
       <ArtifactsProvider>
@@ -403,7 +427,9 @@ export default function NewAgentPage() {
                 className={cn("size-full", showSaveHint ? "pt-4" : "pt-10")}
                 threadId={threadId}
                 thread={thread}
-                onSubmitHumanInput={handleSubmitHumanInput}
+                onSubmitHumanInput={
+                  agentName ? handleSubmitHumanInput : undefined
+                }
               />
             </div>
 
@@ -433,17 +459,16 @@ export default function NewAgentPage() {
                   </div>
                 ) : (
                   <PromptInput
+                    disabled={thread.isLoading}
                     onSubmit={({ text }) => void handleChatSubmit(text)}
                   >
                     <PromptInputTextarea
                       autoFocus
                       placeholder={t.agents.createPageSubtitle}
-                      disabled={thread.isLoading || hasOpenHumanInput}
+                      disabled={thread.isLoading}
                     />
                     <PromptInputFooter className="justify-end">
-                      <PromptInputSubmit
-                        disabled={thread.isLoading || hasOpenHumanInput}
-                      />
+                      <PromptInputSubmit disabled={thread.isLoading} />
                     </PromptInputFooter>
                   </PromptInput>
                 )}

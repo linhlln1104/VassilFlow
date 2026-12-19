@@ -16,13 +16,7 @@ This guide walks you through starting VassilFlow App on your local machine using
 
 ## Prerequisites
 
-Check that all required tools are installed:
-
-```bash
-make check
-```
-
-Required:
+Install Git, Make, and the following tools:
 
 | Tool    | Minimum version    |
 | ------- | ------------------ |
@@ -41,8 +35,16 @@ On macOS, install with `brew install python uv node pnpm nginx`. On Linux, use y
 ### Clone the repository
 
 ```bash
-git clone https://github.com/<your-org>/vassilflow.git VassilFlow
+git clone https://github.com/linhlln1104/VassilFlow.git
 cd VassilFlow
+```
+
+### Check your tools
+
+From the repository root, run:
+
+```bash
+make check
 ```
 
 ### Install dependencies
@@ -56,8 +58,11 @@ This installs both backend Python dependencies (via `uv`) and frontend Node.js d
 ### Create your config file
 
 ```bash
-cp config.example.yaml config.yaml
+make config
 ```
+
+This creates `config.yaml` from its template and creates the root and frontend
+`.env` files if they are missing.
 
 Then edit `config.yaml` to add at least one model. The minimum change is adding a model under the `models:` section:
 

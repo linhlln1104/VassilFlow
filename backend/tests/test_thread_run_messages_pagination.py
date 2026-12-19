@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
+import pytest
 from _router_auth_helpers import make_authed_test_app
 from _run_message_pagination_helpers import assert_run_message_page
 from fastapi.testclient import TestClient
 
 from app.gateway.routers import thread_runs
-from vassilflow.runtime import RunManager
+from vassilflow.runtime import END_SENTINEL, MemoryStreamBridge, RunManager, RunStatus
 from vassilflow.runtime.runs.store.memory import MemoryRunStore
 
 # ---------------------------------------------------------------------------
@@ -18,11 +21,12 @@ from vassilflow.runtime.runs.store.memory import MemoryRunStore
 # ---------------------------------------------------------------------------
 
 
-def _make_app(event_store=None, run_manager=None):
+def _make_app(event_store=None, run_manager=None, stream_bridge=None):
     """Build a test FastAPI app with stub auth and mocked state."""
     app = make_authed_test_app()
     app.include_router(thread_runs.router)
 
+    app.state.stream_bridge = stream_bridge or MemoryStreamBridge()
     if event_store is not None:
         app.state.run_event_store = event_store
     if run_manager is None:
@@ -31,6 +35,25 @@ def _make_app(event_store=None, run_manager=None):
     app.state.run_manager = run_manager
 
     return app
+
+
+class _EndingCrossProcessBridge:
+    supports_cross_process = True
+
+    async def publish(self, run_id, event, data):
+        return None
+
+    async def publish_end(self, run_id):
+        return None
+
+    def subscribe(self, run_id, *, last_event_id=None, heartbeat_interval=15.0):
+        async def _events():
+            yield END_SENTINEL
+
+        return _events()
+
+    async def cleanup(self, run_id, *, delay=0):
+        return None
 
 
 def _make_event_store(rows: list[dict]):
@@ -144,6 +167,7 @@ def test_after_seq_forwarded_to_event_store():
         limit=51,  # default limit(50) + 1
         before_seq=None,
         after_seq=5,
+        user_id=None,
     )
 
 
@@ -161,6 +185,7 @@ def test_before_seq_forwarded_to_event_store():
         limit=51,
         before_seq=10,
         after_seq=None,
+        user_id=None,
     )
 
 
@@ -178,6 +203,7 @@ def test_custom_limit_forwarded_to_event_store():
         limit=11,  # 10 + 1
         before_seq=None,
         after_seq=None,
+        user_id=None,
     )
 
 
@@ -235,8 +261,69 @@ def test_stream_store_only_run_returns_409():
     assert "not active on this worker" in response.json()["detail"]
 
 
-def test_list_run_messages_injects_turn_duration():
-    """Verify that list_run_messages injects turn_duration into ALL AI messages for the run."""
+def test_join_store_only_run_allowed_with_cross_process_bridge():
+    """Redis-like bridges can stream store-only runs hydrated on another worker."""
+    app = _make_app(run_manager=_make_store_only_run_manager(), stream_bridge=_EndingCrossProcessBridge())
+    with TestClient(app) as client:
+        response = client.get("/api/threads/thread-store/runs/store-only-run/join")
+
+    assert response.status_code == 200
+    assert "event: end" in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["join", "stream"])
+async def test_memory_run_reconnect_after_cleanup_reports_gap(endpoint):
+    manager = RunManager()
+    bridge = MemoryStreamBridge()
+    record = await manager.create("reconnect-thread")
+    run_id = record.run_id
+    path = f"/api/threads/{record.thread_id}/runs/{run_id}/{endpoint}"
+    try:
+        await bridge.publish(run_id, "messages", "first")
+        subscription = bridge.subscribe(run_id)
+        try:
+            cursor = (await anext(subscription)).id
+        finally:
+            await subscription.aclose()
+        await bridge.publish(run_id, "messages", "second")
+        await manager.set_status(run_id, RunStatus.success)
+        await bridge.publish_end(run_id)
+
+        app = _make_app(run_manager=manager, stream_bridge=bridge)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            headers = {"Last-Event-ID": cursor}
+            retained = await client.get(path, headers=headers)
+            assert retained.status_code == 200
+            assert 'event: messages\ndata: "second"' in retained.text
+            assert "event: end" in retained.text
+
+            await bridge.cleanup(run_id)
+            expired = await client.get(path, headers=headers)
+            assert expired.status_code == 200
+            assert [line for line in expired.text.splitlines() if line.startswith("event: ")] == ["event: gap"]
+            data = next(line.removeprefix("data: ") for line in expired.text.splitlines() if line.startswith("data: "))
+            assert json.loads(data) == {
+                "code": "stream_replay_gap",
+                "run_id": run_id,
+                "requested_event_id": cursor,
+                "earliest_available_event_id": None,
+                "latest_available_event_id": None,
+                "recovery": "reload_durable_state",
+            }
+            for no_cursor in ({}, {"Last-Event-ID": "malformed"}):
+                fresh = await client.get(path, headers=no_cursor)
+                assert fresh.status_code == 200
+                assert [line for line in fresh.text.splitlines() if line.startswith("event: ")] == ["event: end"]
+            assert not await bridge.stream_exists(run_id)
+    finally:
+        await bridge.close()
+        await manager.shutdown()
+
+
+def test_list_run_messages_injects_turn_duration_only_on_last_ai():
+    """#4152: turn_duration is the run's wall-clock elapsed and belongs to the run,
+    so only the run's final AI message carries it — not every AI message."""
     from unittest.mock import AsyncMock
 
     from vassilflow.runtime import RunRecord
@@ -270,13 +357,48 @@ def test_list_run_messages_injects_turn_duration():
     data = response.json()["data"]
 
     assert "turn_duration" not in data[0]["content"].get("additional_kwargs", {})
-
-    assert data[1]["content"]["additional_kwargs"]["turn_duration"] == 5
+    assert "turn_duration" not in data[1]["content"].get("additional_kwargs", {})
     assert data[2]["content"]["additional_kwargs"]["turn_duration"] == 5
 
 
-def test_list_thread_messages_injects_turn_duration():
-    """Verify that list_thread_messages injects turn_duration into the inner content."""
+def test_list_run_messages_tolerates_malformed_metadata_and_logs(caplog):
+    """Event-store metadata is untrusted and must not break the messages endpoint."""
+    from vassilflow.runtime import RunRecord
+
+    mock_run = RunRecord(
+        run_id="run-1",
+        thread_id="thread-1",
+        assistant_id=None,
+        status="success",
+        on_disconnect="cancel",
+        created_at="2026-06-20T10:00:00Z",
+        updated_at="2026-06-20T10:00:05Z",
+    )
+    rows = [
+        {
+            "seq": 7,
+            "run_id": "run-1",
+            "content": {"type": "ai", "text": "Response"},
+            "metadata": ["legacy metadata"],
+        }
+    ]
+    event_store = _make_event_store(rows)
+    run_manager = AsyncMock()
+    run_manager.get.return_value = mock_run
+    app = _make_app(event_store=event_store, run_manager=run_manager)
+
+    with caplog.at_level("WARNING", logger="app.gateway.routers.thread_runs"):
+        with TestClient(app) as client:
+            response = client.get("/api/threads/thread-1/runs/run-1/messages")
+
+    assert response.status_code == 200
+    assert response.json()["data"][0]["content"]["additional_kwargs"]["turn_duration"] == 5
+    assert any("thread thread-1" in record.message and "row seq 7" in record.message and "list" in record.message for record in caplog.records)
+
+
+def test_list_run_messages_turn_duration_skips_middleware_tail():
+    """The duration badge lands on the assistant's final answer, not on a
+    trailing middleware-caller message (e.g. title generation)."""
     from unittest.mock import AsyncMock
 
     from vassilflow.runtime import RunRecord
@@ -290,9 +412,101 @@ def test_list_thread_messages_injects_turn_duration():
         created_at="2026-06-20T10:00:00Z",
         updated_at="2026-06-20T10:00:05Z",
     )
+
+    rows = [
+        {"seq": 1, "run_id": "run-1", "content": {"type": "ai", "text": "Response"}},
+        {"seq": 2, "run_id": "run-1", "content": {"type": "ai", "text": "Title"}, "metadata": {"caller": "middleware:title"}},
+    ]
+
+    event_store = _make_event_store(rows)
+    run_manager = AsyncMock()
+    run_manager.get.return_value = mock_run
+    app = _make_app(event_store=event_store, run_manager=run_manager)
+
+    with TestClient(app) as client:
+        response = client.get("/api/threads/thread-1/runs/run-1/messages")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+
+    assert data[0]["content"]["additional_kwargs"]["turn_duration"] == 5
+    assert "turn_duration" not in data[1]["content"].get("additional_kwargs", {})
+
+
+def test_list_thread_messages_injects_turn_duration_once_per_run():
+    """#4152: in the thread feed each run contributes exactly one duration badge —
+    on its last AI message — even when the run produced several AI messages and
+    other runs interleave in the same thread."""
+    from unittest.mock import AsyncMock
+
+    from vassilflow.runtime import RunRecord
+
+    def _run(run_id: str, seconds: int) -> RunRecord:
+        return RunRecord(
+            run_id=run_id,
+            thread_id="thread-1",
+            assistant_id=None,
+            status="success",
+            on_disconnect="cancel",
+            created_at="2026-06-20T10:00:00Z",
+            updated_at=f"2026-06-20T10:00:{seconds:02d}Z",
+        )
+
     rows = [
         {"seq": 1, "run_id": "run-1", "content": {"type": "human", "text": "Hello"}},
-        {"seq": 2, "run_id": "run-1", "content": {"type": "ai", "text": "Response"}},
+        {"seq": 2, "run_id": "run-1", "content": {"type": "ai", "text": "Before tools"}},
+        {"seq": 3, "run_id": "run-1", "content": {"type": "ai", "text": "Final answer"}},
+        {"seq": 4, "run_id": "run-2", "content": {"type": "human", "text": "Again"}},
+        {"seq": 5, "run_id": "run-2", "content": {"type": "ai", "text": "Second answer"}},
+    ]
+
+    event_store = MagicMock()
+    event_store.list_messages = AsyncMock(return_value=rows)
+
+    run_manager = AsyncMock()
+    run_manager.list_by_thread = AsyncMock(return_value=[_run("run-1", 5), _run("run-2", 9)])
+
+    feedback_repo = MagicMock()
+    feedback_repo.list_by_thread_grouped = AsyncMock(return_value={})
+
+    app = _make_app(event_store=event_store, run_manager=run_manager)
+    app.state.feedback_repo = feedback_repo
+
+    with TestClient(app) as client:
+        response = client.get("/api/threads/thread-1/messages")
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert "turn_duration" not in data[0].get("content", {}).get("additional_kwargs", {})
+    assert "turn_duration" not in data[1]["content"].get("additional_kwargs", {})
+    assert data[2]["content"]["additional_kwargs"]["turn_duration"] == 5
+    assert "turn_duration" not in data[3].get("content", {}).get("additional_kwargs", {})
+    assert data[4]["content"]["additional_kwargs"]["turn_duration"] == 9
+
+
+def test_list_thread_messages_turn_duration_skips_middleware_tail():
+    """The thread feed gained the middleware skip through the same
+    ``stamp_turn_duration_on_last_ai`` helper as the per-run endpoint — before
+    that it stamped every AI message, middleware included. Lock the contract
+    on this path too, not just ``list_run_messages``."""
+    from unittest.mock import AsyncMock
+
+    from vassilflow.runtime import RunRecord
+
+    mock_run = RunRecord(
+        run_id="run-1",
+        thread_id="thread-1",
+        assistant_id=None,
+        status="success",
+        on_disconnect="cancel",
+        created_at="2026-06-20T10:00:00Z",
+        updated_at="2026-06-20T10:00:05Z",
+    )
+
+    rows = [
+        {"seq": 1, "run_id": "run-1", "content": {"type": "ai", "text": "Response"}},
+        {"seq": 2, "run_id": "run-1", "content": {"type": "ai", "text": "Title"}, "metadata": {"caller": "middleware:title"}},
     ]
 
     event_store = MagicMock()
@@ -313,5 +527,5 @@ def test_list_thread_messages_injects_turn_duration():
     assert response.status_code == 200
     data = response.json()
 
-    assert "turn_duration" not in data[0].get("content", {}).get("additional_kwargs", {})
-    assert data[1]["content"]["additional_kwargs"]["turn_duration"] == 5
+    assert data[0]["content"]["additional_kwargs"]["turn_duration"] == 5
+    assert "turn_duration" not in data[1]["content"].get("additional_kwargs", {})

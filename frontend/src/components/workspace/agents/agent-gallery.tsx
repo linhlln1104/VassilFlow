@@ -1,11 +1,26 @@
 "use client";
 
-import { BotIcon, PinIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import {
+  BotIcon,
+  PinIcon,
+  PlusIcon,
+  SearchIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Empty,
   EmptyContent,
@@ -30,13 +45,14 @@ import {
   toggleAgentPin,
   useAgentPins,
   useAgents,
+  useImportAgentPackage,
 } from "@/core/agents";
 import type {
-  Agent,
   AgentCategory,
   AgentCategoryFilter,
   AgentOrigin,
   AgentOriginFilter,
+  CatalogAgent,
 } from "@/core/agents";
 import { useAuth } from "@/core/auth/AuthProvider";
 import { useI18n } from "@/core/i18n/hooks";
@@ -52,10 +68,10 @@ function AgentGrid({
   onTogglePin,
   onViewDetails,
 }: {
-  agents: Agent[];
+  agents: CatalogAgent[];
   pinnedIds: Set<string>;
-  onTogglePin: (agent: Agent) => void;
-  onViewDetails: (agent: Agent) => void;
+  onTogglePin: (agent: CatalogAgent) => void;
+  onViewDetails: (agent: CatalogAgent) => void;
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -77,10 +93,14 @@ export function AgentGallery() {
   const { user } = useAuth();
   const { agents, customAgentManagementEnabled, isLoading } = useAgents();
   const router = useRouter();
+  const importAgent = useImportAgentPackage();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [packageDocument, setPackageDocument] = useState<unknown>(null);
+  const [importName, setImportName] = useState("");
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<AgentOriginFilter>("all");
   const [category, setCategory] = useState<AgentCategoryFilter>("all");
-  const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
+  const [selectedAgent, setSelectedAgent] = useState<CatalogAgent | null>(null);
   const pinOwnerId = user?.id ?? "anonymous";
   const { pinnedIds, updatePinnedIds } = useAgentPins(pinOwnerId);
 
@@ -135,11 +155,53 @@ export function AgentGallery() {
     custom: t.agents.categoryCustom,
   };
 
+  const closeImportDialog = () => {
+    setPackageDocument(null);
+    setImportName("");
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const sourceName =
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "agent" in parsed &&
+        typeof parsed.agent === "object" &&
+        parsed.agent !== null &&
+        "name" in parsed.agent &&
+        typeof parsed.agent.name === "string"
+          ? parsed.agent.name
+          : "";
+      setPackageDocument(parsed);
+      setImportName(sourceName);
+    } catch {
+      toast.error(t.agents.importInvalidFile);
+    }
+  };
+
+  const handleImport = async () => {
+    if (packageDocument === null) return;
+    try {
+      await importAgent.mutateAsync({
+        agentPackage: packageDocument,
+        name: importName.trim() || undefined,
+      });
+      toast.success(t.agents.importSuccess);
+      closeImportDialog();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleNewAgent = () => {
     router.push("/workspace/agents/new");
   };
 
-  const handleTogglePin = (agent: Agent) => {
+  const handleTogglePin = (agent: CatalogAgent) => {
     const result = toggleAgentPin(activePinnedIds, agent.product.id);
     if (!result.changed && result.reason === "limit") {
       toast.error(t.agents.pinLimitReached);
@@ -159,10 +221,26 @@ export function AgentGallery() {
             </p>
           </div>
           {customAgentManagementEnabled && (
-            <Button onClick={handleNewAgent}>
-              <PlusIcon className="mr-1.5 h-4 w-4" />
-              {t.agents.newAgent}
-            </Button>
+            <div className="flex max-w-full flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                className="hidden"
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportFile}
+              />
+              <Button
+                variant="outline"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <UploadIcon className="mr-1.5 h-4 w-4" />
+                {t.agents.importAgent}
+              </Button>
+              <Button onClick={handleNewAgent}>
+                <PlusIcon className="mr-1.5 h-4 w-4" />
+                {t.agents.newAgent}
+              </Button>
+            </div>
           )}
         </div>
 
@@ -343,6 +421,44 @@ export function AgentGallery() {
         }}
         onTogglePin={handleTogglePin}
       />
+
+      <Dialog
+        open={packageDocument !== null}
+        onOpenChange={(open) => !open && closeImportDialog()}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t.agents.importTitle}</DialogTitle>
+            <DialogDescription>{t.agents.importDescription}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <label htmlFor="agent-import-name" className="text-sm font-medium">
+              {t.agents.importName}
+            </label>
+            <Input
+              id="agent-import-name"
+              value={importName}
+              onChange={(event) => setImportName(event.target.value)}
+              placeholder={t.agents.nameStepPlaceholder}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={closeImportDialog}
+              disabled={importAgent.isPending}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              onClick={handleImport}
+              disabled={importAgent.isPending || importName.trim().length === 0}
+            >
+              {importAgent.isPending ? t.common.loading : t.agents.importAgent}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

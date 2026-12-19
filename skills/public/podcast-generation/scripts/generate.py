@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import random
+import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -20,6 +21,8 @@ MINIMAX_RETRYABLE_CODES = {1000, 1001, 1002, 1039}
 DEFAULT_TTS_MAX_RETRIES = 4
 DEFAULT_MAX_WORKERS = 4
 DEFAULT_MINIMAX_MAX_WORKERS = 1
+DEFAULT_VOLCENGINE_TTS_VOICE_TYPE_MALE = "zh_male_yangguangqingnian_moon_bigtts"
+DEFAULT_VOLCENGINE_TTS_VOICE_TYPE_FEMALE = "zh_female_sajiaonvyou_moon_bigtts"
 
 
 class ScriptLine:
@@ -175,7 +178,7 @@ def text_to_speech_minimax(
     codes (rate/TPM limits, timeouts). Permanent errors (auth, balance, bad input)
     are not retried.
     """
-    api_key = os.getenv("MINIMAX_API_KEY")
+    minimax_api_key = os.getenv("MINIMAX_API_KEY")
     host = os.getenv("MINIMAX_API_HOST", MINIMAX_DEFAULT_HOST).rstrip("/")
     if max_retries is None:
         max_retries = _default_max_retries()
@@ -190,7 +193,10 @@ def text_to_speech_minimax(
         try:
             response = requests.post(
                 f"{host}/v1/t2a_v2",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                headers={
+                    "Authorization": f"Bearer {minimax_api_key}",
+                    "Content-Type": "application/json",
+                },
                 json=payload,
                 timeout=60,
             )
@@ -246,9 +252,15 @@ def _process_line(args: tuple[int, ScriptLine, int, str]) -> tuple[int, bytes | 
         audio = text_to_speech_minimax(line.paragraph, voice)
     else:
         if line.speaker == "male":
-            voice = "zh_male_yangguangqingnian_moon_bigtts"
+            voice = (
+                os.getenv("VOLCENGINE_TTS_VOICE_TYPE_MALE", "").strip()
+                or DEFAULT_VOLCENGINE_TTS_VOICE_TYPE_MALE
+            )
         else:
-            voice = "zh_female_sajiaonvyou_moon_bigtts"
+            voice = (
+                os.getenv("VOLCENGINE_TTS_VOICE_TYPE_FEMALE", "").strip()
+                or DEFAULT_VOLCENGINE_TTS_VOICE_TYPE_FEMALE
+            )
         audio = text_to_speech_volcengine(line.paragraph, voice)
     if not audio:
         logger.warning(f"Failed to generate audio for line {i + 1}")
@@ -327,7 +339,7 @@ def generate_markdown(script: Script, title: str = "Podcast Script") -> str:
 
 def generate_podcast(script_file: str, output_file: str,
                      transcript_file: str | None = None) -> str:
-    with open(script_file, encoding="utf-8-sig") as f:
+    with open(script_file, encoding="utf-8") as f:
         script_json = json.load(f)
     if "lines" not in script_json:
         raise ValueError(
@@ -376,4 +388,7 @@ if __name__ == "__main__":
                                   args.transcript_file)
         print(result)
     except Exception as e:
-        print(f"Error generating podcast: {e}")
+        import traceback
+        print(f"Error generating podcast: {e}", file=sys.stderr)
+        traceback.print_exc()
+        sys.exit(1)

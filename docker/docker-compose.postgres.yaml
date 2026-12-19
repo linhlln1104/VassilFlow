@@ -1,0 +1,44 @@
+# Optional PostgreSQL for the production stack (VASSILFLOW_COMPOSE_POSTGRES=1).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: vassilflow
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_bootstrap_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      VASSILFLOW_POSTGRES_PASSWORD: ${VASSILFLOW_POSTGRES_PASSWORD:?Set VASSILFLOW_POSTGRES_PASSWORD in the deploy env file}
+    secrets:
+      - postgres_bootstrap_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/10-vassilflow.sql:ro
+    healthcheck:
+      # Wait for the final TCP listener and a database-scoped application login.
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$VASSILFLOW_POSTGRES_PASSWORD" psql -X -h 127.0.0.1 -U vassilflow -d vassilflow -Atqc
+          'SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole) FROM pg_roles WHERE rolname = current_user'
+          | grep -qx t
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - vassilflow
+    restart: unless-stopped
+
+  gateway:
+    build:
+      args:
+        UV_EXTRAS: "${UV_EXTRAS:-} postgres"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+
+secrets:
+  postgres_bootstrap_password:
+    file: ${VASSILFLOW_POSTGRES_BOOTSTRAP_PASSWORD_FILE:-${HOME}/.config/vassilflow/postgres-bootstrap-password}

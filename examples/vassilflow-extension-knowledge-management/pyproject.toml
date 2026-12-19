@@ -1,0 +1,25 @@
+[project]
+name = "vassilflow-extension-knowledge-management"
+version = "0.1.0"
+description = "Optional provider-owned knowledge ingestion and processing for VassilFlow"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["vassilflow-extension-api>=0.2.7,<0.3", "fastapi>=0.115,<1", "httpx>=0.27,<1", "pydantic>=2,<3"]
+
+[project.entry-points."vassilflow.extensions"]
+knowledge-management = "vassilflow_extension_knowledge_management:install"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["vassilflow_extension_knowledge_management"]
+
+[tool.ruff]
+line-length = 240
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

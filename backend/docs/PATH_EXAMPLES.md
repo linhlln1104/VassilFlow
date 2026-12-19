@@ -1,46 +1,29 @@
-# Paths and runtime storage
+# 文件路径使用示例
 
-Repository paths in this documentation start at the checkout root. Python imports use `vassilflow.*`; the package source is [backend/packages/harness/vassilflow](../packages/harness/vassilflow/). Gateway source is [backend/app/gateway](../app/gateway/). There is no `backend/src` package.
+## 三种路径类型
 
-## Resolve the roots first
+VassilFlow 的文件上传系统返回三种不同的路径，每种路径用于不同的场景：
 
-The implementation is in [runtime_paths.py](../packages/harness/vassilflow/config/runtime_paths.py) and [paths.py](../packages/harness/vassilflow/config/paths.py).
+### 1. 实际文件系统路径 (path)
 
-| Setting                        | Resolution                                                                  |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| Project root                   | `VASSILFLOW_PROJECT_ROOT`, otherwise the caller's current working directory |
-| Runtime home                   | `VASSILFLOW_HOME`, otherwise `{project_root}/.vassilflow`                   |
-| Explicit `Paths(base_dir=...)` | Overrides runtime home for that `Paths` instance                            |
-| Docker host runtime home       | `VASSILFLOW_HOST_BASE_DIR`, otherwise the runtime base directory            |
-| SQLite directory               | `database.sqlite_dir`, resolved against the process working directory       |
-
-Relative environment paths resolve against the process working directory. Prefer absolute paths in service configuration. A configured project root must already exist and be a directory.
-
-The root `make dev` launcher pins the project root to the checkout and defaults runtime home to `backend/.vassilflow`. Starting Python directly from the checkout instead defaults runtime home to `.vassilflow` there. Starting directly from `backend/` defaults it to `backend/.vassilflow`. These are different directories.
-
-## Authenticated user layout
-
-```text
-{runtime_home}/
-  .jwt_secret
-  users/{user_id}/
-    memory.json
-    agents/{agent_name}/
-      config.yaml
-      SOUL.md
-      memory.json
-    actions/
-    lifecycle/
-    threads/{thread_id}/
-      user-data/
-        workspace/
-        uploads/
-        outputs/
+```
+{VASSILFLOW_HOME}/users/{user_id}/threads/{thread_id}/user-data/uploads/document.pdf
 ```
 
-Use the effective authenticated owner when resolving paths. Identifiers are validated before filesystem access. `make_safe_user_id()` normalizes external identities and adds a digest when normalization is lossy. Do not replace it with a hand-written character substitution.
+API 返回的是**绝对路径**，且上传文件按用户分桶。`{VASSILFLOW_HOME}` 表示实际的运行时数据根目录：优先使用 `VASSILFLOW_HOME`；未设置时使用 `VASSILFLOW_PROJECT_ROOT/.vassilflow/`；两个环境变量都未设置时，才使用当前启动目录下的 `.vassilflow/`。
 
-Legacy or direct calls without a user identity can use `{runtime_home}/memory.json`, `{runtime_home}/agents/{agent_name}/`, and `{runtime_home}/threads/{thread_id}/`. Those paths do not represent a signed-in user's storage.
+**用途：**
+- 文件在服务器文件系统中的实际位置
+- 用于直接文件系统访问、备份、调试等
+
+**示例：**
+```python
+# Python 代码中直接访问：解析当前用户上传桶，不要手写路径
+from vassilflow.uploads.manager import get_uploads_dir
+
+file_path = get_uploads_dir("abc123") / "document.pdf"
+content = file_path.read_bytes()
+```
 
 An absolute `memory.storage_path` overrides the default user memory file and therefore opts out of its normal per-user path separation. Personal-agent memory still uses the user/agent directory.
 
@@ -60,10 +43,167 @@ Use host paths only in trusted backend code. Give virtual paths to agent tools a
 
 ## Backend example
 
-This example assumes authorization has already established the owner and thread. It resolves a fixed filename, not an untrusted path:
+// 下载文件
+const downloadUrl = `/api/threads/${threadId}/artifacts/mnt/user-data/uploads/${filename}?download=true`;
+window.open(downloadUrl);
+
+// 在新窗口预览
+const viewUrl = `/api/threads/${threadId}/artifacts/mnt/user-data/uploads/${filename}`;
+window.open(viewUrl, '_blank');
+
+// 使用 fetch API 获取
+const response = await fetch(viewUrl);
+const blob = await response.blob();
+```
+
+## 完整使用流程示例
+
+### 场景：前端上传文件并让 Agent 处理
+
+```typescript
+// 1. 前端上传文件
+async function uploadAndProcess(threadId: string, file: File) {
+  // 上传文件
+  const formData = new FormData();
+  formData.append('files', file);
+
+  const uploadResponse = await fetch(
+    `/api/threads/${threadId}/uploads`,
+    {
+      method: 'POST',
+      body: formData
+    }
+  );
+
+  const uploadData = await uploadResponse.json();
+  const fileInfo = uploadData.files[0];
+
+  console.log('文件信息：', fileInfo);
+  // {
+  //   filename: "report.pdf",
+  //   // path / markdown_path 是绝对路径；下面按默认数据目录 backend/.vassilflow 示例
+  //   path: "/srv/vassilflow/backend/.vassilflow/users/default/threads/abc123/user-data/uploads/report.pdf",
+  //   virtual_path: "/mnt/user-data/uploads/report.pdf",
+  //   artifact_url: "/api/threads/abc123/artifacts/mnt/user-data/uploads/report.pdf",
+  //   markdown_file: "report.md",
+  //   markdown_path: "/srv/vassilflow/backend/.vassilflow/users/default/threads/abc123/user-data/uploads/report.md",
+  //   markdown_virtual_path: "/mnt/user-data/uploads/report.md",
+  //   markdown_artifact_url: "/api/threads/abc123/artifacts/mnt/user-data/uploads/report.md"
+  // }
+
+  // 2. 发送消息给 Agent
+  await sendMessage(threadId, "请分析刚上传的 PDF 文件");
+
+  // Agent 会自动看到文件列表，包含：
+  // - report.pdf (虚拟路径: /mnt/user-data/uploads/report.pdf)
+  // - report.md (虚拟路径: /mnt/user-data/uploads/report.md)
+
+  // 3. 前端可以直接访问转换后的 Markdown
+  const mdResponse = await fetch(fileInfo.markdown_artifact_url);
+  const markdownContent = await mdResponse.text();
+  console.log('Markdown 内容：', markdownContent);
+
+  // 4. 或者下载原始 PDF
+  const downloadLink = document.createElement('a');
+  downloadLink.href = fileInfo.artifact_url + '?download=true';
+  downloadLink.download = fileInfo.filename;
+  downloadLink.click();
+}
+```
+
+## 路径转换表
+
+| 场景 | 使用的路径类型 | 示例 |
+|------|---------------|------|
+| 服务器后端代码直接访问 | `path` | `{VASSILFLOW_HOME}/users/default/threads/abc123/user-data/uploads/file.pdf` |
+| Agent 工具调用 | `virtual_path` | `/mnt/user-data/uploads/file.pdf` |
+| 前端下载/预览 | `artifact_url` | `/api/threads/abc123/artifacts/mnt/user-data/uploads/file.pdf` |
+| 备份脚本 | `path` | `{VASSILFLOW_HOME}/users/default/threads/abc123/user-data/uploads/file.pdf` |
+| 日志记录 | `path` | `{VASSILFLOW_HOME}/users/default/threads/abc123/user-data/uploads/file.pdf` |
+
+`path` 是绝对路径。上表中的 `{VASSILFLOW_HOME}` 优先取 `VASSILFLOW_HOME`；未设置时取 `VASSILFLOW_PROJECT_ROOT/.vassilflow/`；两个环境变量都未设置时，才取当前启动目录下的 `.vassilflow/`。其中的 `users/default/` 是上传所属用户，换用户时该段会变，所以后端代码请用 `get_uploads_dir(thread_id)` 解析，不要按上表拼字符串。
+
+## 代码示例集合
+
+### Python - 后端处理
 
 ```python
-from vassilflow.config.paths import get_paths
+from vassilflow.uploads.manager import get_uploads_dir
+
+def process_uploaded_file(thread_id: str, filename: str):
+    # 使用实际路径：Gateway 的上传落在解析后用户的桶里，
+    # 即 .vassilflow/users/{user_id}/threads/{thread_id}/user-data/uploads/
+    base_dir = get_uploads_dir(thread_id)
+    file_path = base_dir / filename
+
+    # 直接读取
+    with open(file_path, 'rb') as f:
+        content = f.read()
+
+    return content
+```
+
+### JavaScript - 前端访问
+
+```javascript
+// 列出已上传的文件
+async function listUploadedFiles(threadId) {
+  const response = await fetch(`/api/threads/${threadId}/uploads/list`);
+  const data = await response.json();
+
+  // 为每个文件创建下载链接
+  data.files.forEach(file => {
+    console.log(`文件: ${file.filename}`);
+    console.log(`下载: ${file.artifact_url}?download=true`);
+    console.log(`预览: ${file.artifact_url}`);
+
+    // 如果是文档，还有 Markdown 版本
+    if (file.markdown_artifact_url) {
+      console.log(`Markdown: ${file.markdown_artifact_url}`);
+    }
+  });
+
+  return data.files;
+}
+
+// 删除文件
+async function deleteFile(threadId, filename) {
+  const response = await fetch(
+    `/api/threads/${threadId}/uploads/${filename}`,
+    { method: 'DELETE' }
+  );
+  return response.json();
+}
+```
+
+### React 组件示例
+
+```tsx
+import React, { useState, useEffect } from 'react';
+
+interface UploadedFile {
+  filename: string;
+  size: number;
+  path: string;
+  virtual_path: string;
+  artifact_url: string;
+  extension: string;
+  modified: number;
+  markdown_artifact_url?: string;
+}
+
+function FileUploadList({ threadId }: { threadId: string }) {
+  const [files, setFiles] = useState<UploadedFile[]>([]);
+
+  useEffect(() => {
+    fetchFiles();
+  }, [threadId]);
+
+  async function fetchFiles() {
+    const response = await fetch(`/api/threads/${threadId}/uploads/list`);
+    const data = await response.json();
+    setFiles(data.files);
+  }
 
 uploads_dir = get_paths().sandbox_uploads_dir(
     "thread-456", user_id="user-123"

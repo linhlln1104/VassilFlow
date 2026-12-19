@@ -1,0 +1,4 @@
+node_modules/
+!vassilflow_extension_office_preview/static/dist/
+!vassilflow_extension_office_preview/static/dist/**
+*.egg-info/

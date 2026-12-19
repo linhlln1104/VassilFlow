@@ -17,6 +17,7 @@ const runtimeTags = [
 export function SandboxSection({ className }: { className?: string }) {
   return (
     <Section
+      id="sandbox"
       className={className}
       title="Isolated Execution Layer"
       subtitle={

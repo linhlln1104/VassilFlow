@@ -11,7 +11,9 @@ export function Footer({ className }: FooterProps) {
   const year = new Date().getFullYear();
 
   return (
+    // The copy is English only, whatever language the page around it uses.
     <footer
+      lang="en-US"
       className={cn(
         "mx-auto flex w-full flex-col border-t border-white/10 bg-[#06080a]",
         className,
@@ -30,7 +32,7 @@ export function Footer({ className }: FooterProps) {
             Workspace
           </Link>
           <Link
-            href="/workspace/chats/vf-demo-orchestrator-run"
+            href="/showcase/vf-demo-orchestrator-run"
             className="hover:text-white"
           >
             Demo

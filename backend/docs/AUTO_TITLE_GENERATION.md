@@ -26,7 +26,7 @@ The local fallback takes up to `min(max_chars, 50)` characters and appends `...`
 
 The title is returned as a graph-state update. Gateway synchronizes thread display metadata from runtime state; the frontend reads that metadata and can also consume state updates. Title generation is separate from the assistant answer and is not a second conversation message.
 
-Configured title-model calls inherit runtime callbacks, use `middleware:title` attribution, and suppress token streaming into the normal answer. They can add model latency and usage. See [implementation notes](TITLE_GENERATION_IMPLEMENTATION.md) and [streaming](STREAMING.md).
+Configured title-model calls inherit runtime callbacks, use `middleware:title` attribution, and suppress token streaming into the normal answer. They can add model latency and usage. See [streaming](STREAMING.md).
 
 ## Troubleshooting
 

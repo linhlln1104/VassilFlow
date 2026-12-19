@@ -12,7 +12,11 @@ import {
   savePinnedAgentIds,
   toggleAgentPin,
 } from "@/core/agents/catalog";
-import type { Agent, AgentCategory, AgentOrigin } from "@/core/agents/types";
+import type {
+  AgentCategory,
+  AgentOrigin,
+  CatalogAgent,
+} from "@/core/agents/types";
 
 function makeAgent(
   name: string,
@@ -22,7 +26,7 @@ function makeAgent(
     description?: string;
     skills?: string[];
   } = {},
-): Agent {
+): CatalogAgent {
   return {
     name,
     description: options.description ?? "",

@@ -4,11 +4,11 @@ import pytest
 from fastapi import HTTPException
 
 from app.gateway import agent_runtime_readiness
-from vassilflow.capabilities import CapabilityReadinessCheck
 from vassilflow.config.agent_contract import resolve_agent_identity
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.sandbox_config import SandboxConfig
 from vassilflow.config.tool_config import ToolConfig
+from vassilflow.domain_capabilities import CapabilityReadinessCheck
 
 
 def _sample_config() -> AppConfig:

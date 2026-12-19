@@ -1,71 +1,110 @@
-import fs from "node:fs";
-import path from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 
-import { describe, expect, test } from "@rstest/core";
+import { describe, expect, it } from "@rstest/core";
 
-import { DEMO_THREAD_IDS } from "@/core/threads/static-demo";
+import {
+  DEMO_THREAD_IDS,
+  isDemoThreadId,
+  pathOfPublicDemoThread,
+  resolveStaticDemoArtifact,
+  STATIC_DEMO_ARTIFACTS,
+} from "@/core/threads/static-demo";
 
-const DEMO_THREADS_DIR = path.resolve(process.cwd(), "public/demo/threads");
-
-type DemoThread = {
-  values?: {
-    title?: string;
-    artifacts?: string[];
-    messages?: unknown[];
-  };
-  context?: {
-    thread_id?: string;
-  };
-};
-
-function readDemoThread(threadId: string): DemoThread {
-  return JSON.parse(
-    fs.readFileSync(
-      path.join(DEMO_THREADS_DIR, threadId, "thread.json"),
-      "utf8",
-    ),
-  ) as DemoThread;
-}
-
-function artifactPath(threadId: string, artifact: string): string {
-  return path.join(
-    DEMO_THREADS_DIR,
-    threadId,
-    artifact.replace(/^\/mnt\//, ""),
-  );
-}
-
-describe("static demo threads", () => {
-  test("DEMO_THREAD_IDS matches fixture directories", () => {
-    const fixtureIds = fs
-      .readdirSync(DEMO_THREADS_DIR, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-      .map((entry) => entry.name)
-      .sort();
-
-    expect([...DEMO_THREAD_IDS].sort()).toEqual(fixtureIds);
+function listFiles(root: string, directory = root): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory()
+      ? listFiles(root, path)
+      : [relative(root, path).replaceAll("\\", "/")];
   });
+}
 
-  test("orchestrator demo is the first public fixture", () => {
-    const threadId = DEMO_THREAD_IDS[0];
-    const thread = readDemoThread(threadId);
+describe("resolveStaticDemoArtifact", () => {
+  const threadId = "vf-demo-orchestrator-run";
 
-    expect(threadId).toBe("vf-demo-orchestrator-run");
-    expect(thread.context?.thread_id).toBe(threadId);
-    expect(thread.values?.title).toBe("Superagent Orchestrator Run");
-    expect(thread.values?.messages?.length).toBeGreaterThan(0);
-    expect(thread.values?.artifacts).toContain(
-      "/mnt/user-data/outputs/orchestrator-runbook.md",
+  it("resolves a manifest-owned artifact", () => {
+    expect(
+      resolveStaticDemoArtifact(threadId, [
+        "mnt",
+        "user-data",
+        "outputs",
+        "orchestrator-runbook.md",
+      ]),
+    ).toBe(
+      `/demo/threads/${threadId}/user-data/outputs/orchestrator-runbook.md`,
     );
   });
 
-  test("all declared artifacts exist on disk", () => {
-    for (const threadId of DEMO_THREAD_IDS) {
-      const thread = readDemoThread(threadId);
+  it.each([
+    ["unknown", ["mnt", "user-data", "outputs", "orchestrator-runbook.md"]],
+    [threadId, ["mnt", "user-data", "outputs", "missing.txt"]],
+    [threadId, ["mnt", "user-data", "outputs", "..", "thread.json"]],
+    [threadId, ["mnt", "user-data", "outputs", "%2e%2e", "thread.json"]],
+    [threadId, ["mnt", "user-data", "outputs%2F..%2Fthread.json"]],
+  ])("rejects an unknown or unsafe path", (candidateThreadId, segments) => {
+    expect(resolveStaticDemoArtifact(candidateThreadId, segments)).toBeNull();
+  });
 
-      for (const artifact of thread.values?.artifacts ?? []) {
-        expect(fs.existsSync(artifactPath(threadId, artifact))).toBe(true);
-      }
+  it("keeps the deterministic manifest in sync with the checked-in fixtures", () => {
+    const threadsRoot = join(
+      import.meta.dirname,
+      "../../../../public/demo/threads",
+    );
+    const fixtureThreadIds = readdirSync(threadsRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+
+    expect([...DEMO_THREAD_IDS].sort()).toEqual(fixtureThreadIds);
+    expect(Object.keys(STATIC_DEMO_ARTIFACTS).sort()).toEqual(fixtureThreadIds);
+
+    for (const fixtureThreadId of fixtureThreadIds) {
+      const fixtureFiles = listFiles(join(threadsRoot, fixtureThreadId))
+        .filter((path) => path !== "thread.json")
+        .sort();
+      expect(
+        [...(STATIC_DEMO_ARTIFACTS[fixtureThreadId] ?? [])].sort(),
+      ).toEqual(fixtureFiles);
     }
+  });
+});
+
+describe("public demo threads", () => {
+  it("opens with the orchestrator run and declares only artifacts that exist", () => {
+    expect(DEMO_THREAD_IDS[0]).toBe("vf-demo-orchestrator-run");
+    for (const threadId of DEMO_THREAD_IDS) {
+      const thread = JSON.parse(
+        readFileSync(
+          join(
+            import.meta.dirname,
+            "../../../../public/demo/threads",
+            threadId,
+            "thread.json",
+          ),
+          "utf8",
+        ),
+      ) as {
+        values: { title: string; artifacts: string[]; messages: unknown[] };
+      };
+      expect(thread.values.title).not.toBe("");
+      expect(thread.values.messages.length).toBeGreaterThan(0);
+      expect(
+        thread.values.artifacts
+          .map((path) => path.replace(/^\/mnt\//, ""))
+          .sort(),
+      ).toEqual([...(STATIC_DEMO_ARTIFACTS[threadId] ?? [])].sort());
+    }
+  });
+
+  it("recognizes only bundled demo thread IDs", () => {
+    expect(isDemoThreadId(DEMO_THREAD_IDS[0])).toBe(true);
+    expect(isDemoThreadId("not-a-demo-thread")).toBe(false);
+  });
+
+  it("builds an encoded public route in mock mode", () => {
+    expect(pathOfPublicDemoThread("thread/id?")).toBe(
+      "/showcase/thread%2Fid%3F",
+    );
   });
 });

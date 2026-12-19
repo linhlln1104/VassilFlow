@@ -1,0 +1,20 @@
+{{- if .Values.persistence.home.enabled -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "vassilflow.homePVC" . }}
+  namespace: {{ include "vassilflow.namespace" . }}
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "vassilflow.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.persistence.home.accessMode | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.home.size | quote }}
+  {{- with .Values.persistence.home.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end -}}

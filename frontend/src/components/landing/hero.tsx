@@ -105,7 +105,7 @@ export function Hero({ className }: { className?: string }) {
               asChild
               className="h-12 rounded-md border-white/15 bg-white/5 px-5 text-white hover:bg-white/10"
             >
-              <Link href="/workspace/chats/vf-demo-orchestrator-run">
+              <Link href="/showcase/vf-demo-orchestrator-run">
                 Open Demo
                 <PlayIcon className="size-4" />
               </Link>

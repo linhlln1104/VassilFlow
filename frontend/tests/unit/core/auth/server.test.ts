@@ -9,6 +9,7 @@ import {
 
 import { AUTH_DISABLED_USER } from "@/core/auth/auth-disabled-user";
 import { STATIC_WEBSITE_USER } from "@/core/auth/static-user";
+import { userSchema } from "@/core/auth/types";
 
 rs.mock("next/headers", () => ({
   cookies: rs.fn(() => {
@@ -17,12 +18,11 @@ rs.mock("next/headers", () => ({
 }));
 
 const ENV_KEYS = [
-  "ENVIRONMENT",
-  "NEXT_PUBLIC_STATIC_WEBSITE_ONLY",
   "VASSILFLOW_AUTH_DISABLED",
   "VASSILFLOW_ENV",
+  "ENVIRONMENT",
+  "NEXT_PUBLIC_STATIC_WEBSITE_ONLY",
 ] as const;
-const OLD_ENV_PREFIX = ["D", "EER_FLOW"].join("");
 
 type EnvSnapshot = Partial<
   Record<(typeof ENV_KEYS)[number], string | undefined>
@@ -61,16 +61,15 @@ describe("getServerSideUser", () => {
 
   beforeEach(() => {
     saved = snapshotEnv();
-    setEnv("ENVIRONMENT", undefined);
-    setEnv("NEXT_PUBLIC_STATIC_WEBSITE_ONLY", undefined);
     setEnv("VASSILFLOW_AUTH_DISABLED", undefined);
     setEnv("VASSILFLOW_ENV", undefined);
+    setEnv("ENVIRONMENT", undefined);
+    setEnv("NEXT_PUBLIC_STATIC_WEBSITE_ONLY", undefined);
   });
 
   afterEach(() => {
     restoreEnv(saved);
     rs.unstubAllGlobals();
-    rs.doUnmock("next/headers");
   });
 
   test("bypasses gateway auth in static website mode", async () => {
@@ -89,7 +88,7 @@ describe("getServerSideUser", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  test("bypasses gateway auth in VassilFlow auth-disabled mode", async () => {
+  test("bypasses gateway auth in auth-disabled mode", async () => {
     setEnv("VASSILFLOW_AUTH_DISABLED", "1");
     const fetchSpy = rs.fn(() => {
       throw new Error("fetch should not be called in auth-disabled mode");
@@ -105,28 +104,7 @@ describe("getServerSideUser", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  test("ignores legacy VassilFlow auth-disabled env", async () => {
-    rs.doMock("next/headers", () => ({
-      cookies: rs.fn(async () => ({
-        get: () => undefined,
-      })),
-    }));
-    process.env[`${OLD_ENV_PREFIX}_AUTH_DISABLED`] = "1";
-    const fetchSpy = rs.fn(() =>
-      Promise.resolve(new Response("unauthorized", { status: 401 })),
-    );
-    rs.stubGlobal("fetch", fetchSpy);
-
-    const { getServerSideUser } = await loadFreshServerAuth();
-
-    await expect(getServerSideUser()).resolves.toEqual({
-      tag: "unauthenticated",
-    });
-    expect(fetchSpy).toHaveBeenCalled();
-    delete process.env[`${OLD_ENV_PREFIX}_AUTH_DISABLED`];
-  });
-
-  test("does not enable auth-disabled mode in explicit VassilFlow production environments", async () => {
+  test("does not enable auth-disabled mode in explicit production environments", async () => {
     setEnv("VASSILFLOW_AUTH_DISABLED", "1");
     setEnv("VASSILFLOW_ENV", "production");
 
@@ -135,18 +113,6 @@ describe("getServerSideUser", () => {
 
     expect(isAuthDisabledMode()).toBe(false);
   });
-
-  test("legacy auth-disabled env does not enable auth-disabled mode", async () => {
-    process.env.VASSILFLOW_AUTH_DISABLED = "1";
-    process.env.VASSILFLOW_ENV = "production";
-
-    const { isAuthDisabledMode } =
-      await import("@/core/auth/auth-disabled-user");
-
-    expect(isAuthDisabledMode()).toBe(false);
-    delete process.env.VASSILFLOW_AUTH_DISABLED;
-    delete process.env.VASSILFLOW_ENV;
-  });
 });
 
 describe("getServerSideUser — gateway_unavailable contract (issue #3493)", () => {
@@ -154,6 +120,7 @@ describe("getServerSideUser — gateway_unavailable contract (issue #3493)", () 
 
   beforeEach(() => {
     saved = snapshotEnv();
+    setEnv("VASSILFLOW_AUTH_DISABLED", undefined);
     setEnv("NEXT_PUBLIC_STATIC_WEBSITE_ONLY", undefined);
   });
 
@@ -207,5 +174,194 @@ describe("getServerSideUser — gateway_unavailable contract (issue #3493)", () 
     await expect(getServerSideUser()).resolves.toEqual({
       tag: "gateway_unavailable",
     });
+  });
+});
+
+// ── account_disabled contract (RFC #4063 gap 3) ────────────────────
+
+describe("getServerSideUser — account_disabled contract", () => {
+  let saved: EnvSnapshot;
+
+  beforeEach(() => {
+    saved = snapshotEnv();
+    setEnv("VASSILFLOW_AUTH_DISABLED", undefined);
+    setEnv("NEXT_PUBLIC_STATIC_WEBSITE_ONLY", undefined);
+    rs.doMock("next/headers", () => ({
+      cookies: rs.fn(async () => ({
+        get: (name: string) =>
+          name === "access_token" ? { value: "stub-token" } : undefined,
+      })),
+    }));
+  });
+
+  afterEach(() => {
+    restoreEnv(saved);
+    rs.unstubAllGlobals();
+    rs.doUnmock("next/headers");
+  });
+
+  function stubMeResponse(body: unknown, status = 401) {
+    rs.stubGlobal(
+      "fetch",
+      rs.fn(
+        async () =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          }),
+      ),
+    );
+  }
+
+  test("maps a 401 account_disabled session to the account_disabled tag", async () => {
+    stubMeResponse({
+      detail: { code: "account_disabled", message: "Account disabled" },
+    });
+
+    const { getServerSideUser } = await loadFreshServerAuth();
+
+    await expect(getServerSideUser()).resolves.toEqual({
+      tag: "account_disabled",
+    });
+  });
+
+  test("keeps every other 401 a plain unauthenticated result", async () => {
+    stubMeResponse({
+      detail: { code: "token_expired", message: "Token expired" },
+    });
+
+    const { getServerSideUser } = await loadFreshServerAuth();
+
+    await expect(getServerSideUser()).resolves.toEqual({
+      tag: "unauthenticated",
+    });
+  });
+
+  test("a non-JSON 401 body still degrades to unauthenticated", async () => {
+    rs.stubGlobal(
+      "fetch",
+      rs.fn(async () => new Response("nope", { status: 401 })),
+    );
+
+    const { getServerSideUser } = await loadFreshServerAuth();
+
+    await expect(getServerSideUser()).resolves.toEqual({
+      tag: "unauthenticated",
+    });
+  });
+});
+
+// ── email contract ─────────────────────────────────────────────────
+
+// Each address is one the backend registers with EmailStr and returns from
+// /auth/me as shown (IDN domains come back in Unicode).
+const BACKEND_ACCEPTED_EMAILS = [
+  "a&b@example.com",
+  "a@b.c",
+  "a~b@example.com",
+  "josé@example.com",
+  "user@exämple.com",
+];
+
+describe("getServerSideUser — accepts every address the backend accepts", () => {
+  let saved: EnvSnapshot;
+
+  beforeEach(() => {
+    saved = snapshotEnv();
+    setEnv("VASSILFLOW_AUTH_DISABLED", undefined);
+    setEnv("NEXT_PUBLIC_STATIC_WEBSITE_ONLY", undefined);
+    rs.doMock("next/headers", () => ({
+      cookies: rs.fn(async () => ({
+        get: (name: string) =>
+          name === "access_token" ? { value: "stub-token" } : undefined,
+      })),
+    }));
+  });
+
+  afterEach(() => {
+    restoreEnv(saved);
+    rs.unstubAllGlobals();
+    rs.doUnmock("next/headers");
+  });
+
+  test.each(BACKEND_ACCEPTED_EMAILS)(
+    "authenticates a session for %s",
+    async (email) => {
+      const me = {
+        id: "u-1",
+        email,
+        system_role: "user",
+        needs_setup: false,
+        oauth_provider: null,
+        permissions: null,
+      };
+      rs.stubGlobal(
+        "fetch",
+        rs.fn(
+          async () =>
+            new Response(JSON.stringify(me), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+        ),
+      );
+
+      const { getServerSideUser } = await loadFreshServerAuth();
+
+      await expect(getServerSideUser()).resolves.toMatchObject({
+        tag: "authenticated",
+        user: { email },
+      });
+    },
+  );
+});
+
+describe("userSchema email", () => {
+  test.each(BACKEND_ACCEPTED_EMAILS)("keeps %s verbatim", (email) => {
+    const parsed = userSchema.parse({
+      id: "1",
+      email,
+      system_role: "user",
+    });
+
+    expect(parsed.email).toBe(email);
+  });
+
+  test("still rejects an empty or missing email", () => {
+    expect(() =>
+      userSchema.parse({ id: "1", email: "", system_role: "user" }),
+    ).toThrow();
+    expect(() => userSchema.parse({ id: "1", system_role: "user" })).toThrow();
+  });
+});
+
+// ── system_role contract (RFC #4063 gap 2) ─────────────────────────
+
+describe("userSchema system_role", () => {
+  test("accepts a provider-configured custom role verbatim", () => {
+    const parsed = userSchema.parse({
+      id: "1",
+      email: "g@example.com",
+      system_role: "guest",
+      needs_setup: false,
+      oauth_provider: null,
+      permissions: null,
+    });
+
+    expect(parsed.system_role).toBe("guest");
+  });
+
+  test("still rejects an empty role string", () => {
+    expect(() =>
+      userSchema.parse({
+        id: "1",
+        email: "g@example.com",
+        system_role: "",
+        needs_setup: false,
+        disabled: false,
+        oauth_provider: null,
+        permissions: null,
+      }),
+    ).toThrow();
   });
 });

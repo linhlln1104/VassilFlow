@@ -1,17 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
-const replayGatewayPort = Number(
-  process.env.PLAYWRIGHT_REPLAY_GATEWAY_PORT ?? "8011",
-);
-if (
-  !Number.isInteger(replayGatewayPort) ||
-  replayGatewayPort < 1 ||
-  replayGatewayPort > 65535
-) {
-  throw new Error("PLAYWRIGHT_REPLAY_GATEWAY_PORT must be a valid TCP port");
-}
-const replayGatewayURL = `http://127.0.0.1:${replayGatewayPort}`;
+const frontendPort = process.env.E2E_FRONTEND_PORT ?? "3000";
+const gatewayPort = process.env.E2E_GATEWAY_PORT ?? "8011";
+const frontendUrl = `http://localhost:${frontendPort}`;
+const gatewayUrl = `http://localhost:${gatewayPort}`;
+const gatewayInternalUrl = `http://127.0.0.1:${gatewayPort}`;
+const channelCatalog = process.env.E2E_CHANNEL_CATALOG === "1";
+const authDisabled = channelCatalog ? "0" : "1";
 
 /**
  * Layer 2 of the record/replay e2e: the REAL Next.js frontend rendering data
@@ -19,15 +14,14 @@ const replayGatewayURL = `http://127.0.0.1:${replayGatewayPort}`;
  * key). This is separate from `playwright.config.ts` (which mocks the backend)
  * so the mock-based suite is untouched.
  *
- * By default, two webServers start: the replay gateway (:8011) and the frontend
- * (:3000, pointed at the gateway). The gateway loads generic chat replay
- * fixtures. Specs register throwaway accounts when they need a stable
- * user-scoped workspace.
- * PLAYWRIGHT_BASE_URL and PLAYWRIGHT_REPLAY_GATEWAY_PORT select isolated
- * endpoints; command overrides let callers use matching ports and local runtimes.
+ * Two webServers are started: the replay gateway and the frontend pointed at
+ * it. The default suite covers loginless access. E2E_CHANNEL_CATALOG=1
+ * starts an isolated, authenticated installation for personal IM bindings.
  */
 export default defineConfig({
-  testDir: "./tests/e2e-real-backend",
+  testDir: channelCatalog
+    ? "./tests/e2e-channel-catalog"
+    : "./tests/e2e-real-backend",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -36,7 +30,7 @@ export default defineConfig({
   timeout: 90_000,
 
   use: {
-    baseURL,
+    baseURL: frontendUrl,
     trace: "on-first-retry",
   },
 
@@ -44,12 +38,10 @@ export default defineConfig({
 
   webServer: [
     {
-      command:
-        process.env.PLAYWRIGHT_REPLAY_GATEWAY_COMMAND ??
-        `uv run python scripts/run_replay_gateway.py --port ${replayGatewayPort} --cors ${new URL(baseURL).origin}`,
+      command: `uv run python scripts/run_replay_gateway.py --port ${gatewayPort} --cors ${frontendUrl} ${channelCatalog ? "--channel-catalog" : "--workspace-search"}`,
       cwd: "../backend",
-      url: `${replayGatewayURL}/health`,
-      reuseExistingServer: !process.env.CI,
+      url: `${gatewayUrl}/health`,
+      reuseExistingServer: !channelCatalog && !process.env.CI,
       timeout: 180_000,
       stdout: "pipe",
       stderr: "pipe",
@@ -57,25 +49,29 @@ export default defineConfig({
       // (#3352). The endpoint exists only on this replay gateway, never in the
       // production app.
       env: {
-        VASSILFLOW_ENABLE_TEST_SEED: "1",
-        VASSILFLOW_AUTH_DISABLED: "1",
+        VASSILFLOW_ENABLE_TEST_SEED: channelCatalog ? "0" : "1",
+        VASSILFLOW_AUTH_DISABLED: authDisabled,
       },
     },
     {
       command:
-        process.env.PLAYWRIGHT_WEB_SERVER_COMMAND ?? "pnpm build && pnpm start",
-      url: baseURL,
-      reuseExistingServer: !process.env.CI,
+        process.env.E2E_FRONTEND_PREBUILT === "1"
+          ? "pnpm start"
+          : "pnpm build && pnpm start",
+      url: frontendUrl,
+      reuseExistingServer: !channelCatalog && !process.env.CI,
       timeout: 240_000,
       env: {
+        PORT: frontendPort,
         SKIP_ENV_VALIDATION: "1",
-        VASSILFLOW_AUTH_DISABLED: "1",
+        VASSILFLOW_AUTH_DISABLED: authDisabled,
+        VASSILFLOW_TRUSTED_ORIGINS: frontendUrl,
         BETTER_AUTH_SECRET: "local-dev-secret",
         // Leave NEXT_PUBLIC_* unset so the frontend uses its built-in
         // next.config rewrites (same-origin proxy) instead of talking to the
         // gateway cross-origin — cross-origin fetches drop the auth cookies.
         // Just point that proxy at the replay gateway.
-        VASSILFLOW_INTERNAL_GATEWAY_BASE_URL: replayGatewayURL,
+        VASSILFLOW_INTERNAL_GATEWAY_BASE_URL: gatewayInternalUrl,
       },
     },
   ],

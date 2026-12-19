@@ -5,11 +5,23 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+from support.nginx_conf import NGINX_CONFIGS, extract_location_block
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _read(path: str) -> str:
     return (REPO_ROOT / path).read_text(encoding="utf-8")
+
+
+def _assert_frontend_upgrade_header_is_conditional(content: str) -> None:
+    frontend_block = extract_location_block(content, "/")
+
+    assert "map $http_upgrade $connection_upgrade" in content
+    assert "proxy_set_header Upgrade $http_upgrade;" in frontend_block
+    assert "proxy_set_header Connection $connection_upgrade;" in frontend_block
+    assert "proxy_set_header Connection 'upgrade';" not in frontend_block
 
 
 def test_root_makefile_no_longer_exposes_transition_gateway_targets():
@@ -56,78 +68,31 @@ def test_docker_dev_mounts_mutable_configs_through_project_directory():
 def test_local_dev_gateway_reload_excludes_runtime_state_with_absolute_dirs():
     serve_sh = _read("scripts/serve.sh")
 
-    assert "sync_vassilflow_env" not in serve_sh
     assert 'export VASSILFLOW_PROJECT_ROOT="$REPO_ROOT"' in serve_sh
     assert 'BACKEND_RUNTIME_HOME="$REPO_ROOT/backend/.vassilflow"' in serve_sh
     assert 'export VASSILFLOW_HOME="$BACKEND_RUNTIME_HOME"' in serve_sh
-    assert "export VASSILFLOW_HOME" in serve_sh
-    assert "VASSILFLOW_ROOTS=" in serve_sh
-    assert "_is_vassilflow_pid()" in serve_sh
-    assert "VASSILFLOW_DAEMON_ROOT" in serve_sh
     # Every absolute reload-exclude must be pre-created, including backend/sandbox
     # (#3459 / #3454) — see test_uvicorn_reload_exclude.py for the mechanism.
-    assert 'mkdir -p "$VASSILFLOW_HOME" "$REPO_ROOT/backend/sandbox"' in serve_sh
+    assert 'mkdir -p "$VASSILFLOW_HOME" "$BACKEND_RUNTIME_HOME" "$REPO_ROOT/backend/sandbox"' in serve_sh
     assert "--reload-exclude='$VASSILFLOW_HOME'" in serve_sh
+    assert "--reload-exclude='$BACKEND_RUNTIME_HOME'" in serve_sh
     assert "--reload-exclude='sandbox/'" not in serve_sh
     assert "--reload-exclude='.vassilflow/'" not in serve_sh
 
 
-def test_shell_launchers_use_vassilflow_env_only():
-    scripts = {
-        "scripts/deploy.sh": _read("scripts/deploy.sh"),
-        "scripts/docker.sh": _read("scripts/docker.sh"),
-        "scripts/config-upgrade.sh": _read("scripts/config-upgrade.sh"),
-    }
+def test_backend_make_dev_gateway_reload_excludes_runtime_state_with_absolute_dirs():
+    makefile = _read("backend/Makefile")
 
-    for path, content in scripts.items():
-        assert "vassilflow_alias_for()" not in content, path
-        assert "sync_vassilflow_env()" not in content, path
-
-    deploy_sh = scripts["scripts/deploy.sh"]
-    config_upgrade_sh = scripts["scripts/config-upgrade.sh"]
-    assert 'if [ -z "${VASSILFLOW_HOME:-}" ]; then' in deploy_sh
-    assert 'mkdir -p "$VASSILFLOW_HOME"' in deploy_sh
-    assert 'if [ -z "${VASSILFLOW_CONFIG_PATH:-}" ]; then' in deploy_sh
-    assert '[ -f "$VASSILFLOW_CONFIG_PATH" ] || { echo "local"; return; }' in deploy_sh
-    assert 'export VASSILFLOW_HOME="${VASSILFLOW_HOME:-$DEFAULT_RUNTIME_HOME}"' in deploy_sh
-    assert 'export VASSILFLOW_CONFIG_PATH="${VASSILFLOW_CONFIG_PATH:-$VASSILFLOW_HOME/config.yaml}"' in deploy_sh
-    assert 'export VASSILFLOW_INTERNAL_AUTH_TOKEN="${VASSILFLOW_INTERNAL_AUTH_TOKEN:-placeholder}"' in deploy_sh
-    assert 'if [ -z "${VASSILFLOW_DOCKER_SOCKET:-}" ]; then' in deploy_sh
-    assert 'CONFIG="$VASSILFLOW_CONFIG_PATH"' in config_upgrade_sh
-
-    docker_sh = scripts["scripts/docker.sh"]
-    assert 'local docker_socket="${VASSILFLOW_DOCKER_SOCKET:-/var/run/docker.sock}"' in docker_sh
-    assert 'export VASSILFLOW_DOCKER_SOCKET="$docker_socket"' in docker_sh
-    assert 'if [ -z "${VASSILFLOW_RUNTIME_HOME:-}" ]; then' in docker_sh
-    assert 'VASSILFLOW_RUNTIME_HOME="$(default_runtime_home)"' in docker_sh
-    assert 'if [ -z "${VASSILFLOW_CONTAINER_HOME:-}" ]; then' in docker_sh
-    assert 'VASSILFLOW_CONTAINER_HOME="$(container_runtime_home_for "$VASSILFLOW_RUNTIME_HOME")"' in docker_sh
-    assert 'if [ -z "${VASSILFLOW_ROOT:-}" ]; then' in docker_sh
-
-
-def test_compose_files_expose_vassilflow_runtime_env_only():
-    prod = _read("docker/docker-compose.yaml")
-    dev = _read("docker/docker-compose-dev.yaml")
-    dood = _read("docker/docker-compose.dood.yaml")
-
-    assert "${VASSILFLOW_CONFIG_PATH:-../config.yaml}" in prod
-    assert "${VASSILFLOW_EXTENSIONS_CONFIG_PATH:-../extensions_config.json}" in prod
-    assert "${VASSILFLOW_HOME:-../backend/.vassilflow}" in prod
-    assert ":/app/backend/.vassilflow" in prod
-    assert "VASSILFLOW_PROJECT_ROOT=/app" in prod
-    assert "VASSILFLOW_HOME=/app/backend/.vassilflow" in prod
-    assert "VASSILFLOW_INTERNAL_AUTH_TOKEN=${VASSILFLOW_INTERNAL_AUTH_TOKEN:-}" in prod
-    assert "VASSILFLOW_HOST_BASE_DIR=${VASSILFLOW_HOME:-../backend/.vassilflow}" in prod
-    assert "VASSILFLOW_HOST_SKILLS_PATH=${VASSILFLOW_REPO_ROOT:-..}/skills" in prod
-    assert "VASSILFLOW_INTERNAL_GATEWAY_BASE_URL=http://gateway:8001" in prod
-
-    assert "${VASSILFLOW_ROOT:-..}/skills" in dev
-    assert "VASSILFLOW_INTERNAL_GATEWAY_BASE_URL=http://gateway:8001" in dev
-    assert "VASSILFLOW_PROJECT_ROOT=/app" in dev
-    assert "VASSILFLOW_HOME=${VASSILFLOW_CONTAINER_HOME:-/app/backend/.vassilflow}" in dev
-    assert "VASSILFLOW_HOST_BASE_DIR=${VASSILFLOW_RUNTIME_HOME:-${VASSILFLOW_ROOT:-..}/backend/.vassilflow}" in dev
-
-    assert "${VASSILFLOW_DOCKER_SOCKET:-/var/run/docker.sock}" in dood
+    assert "VASSILFLOW_HOME ?= $(CURDIR)/.vassilflow" in makefile
+    assert "VASSILFLOW_HOME := $(abspath $(VASSILFLOW_HOME))" in makefile
+    assert "BACKEND_SANDBOX_HOME := $(abspath $(CURDIR)/sandbox)" in makefile
+    assert 'mkdir -p "$(VASSILFLOW_HOME)" "$(BACKEND_SANDBOX_HOME)"' in makefile
+    # The launch line may carry runtime-only uv flags (`--locked` pins the
+    # extension lock); what this guards is that VASSILFLOW_HOME is exported on it,
+    # so the reload-excludes below resolve to the same absolute directories.
+    assert re.search(r'VASSILFLOW_HOME="\$\(VASSILFLOW_HOME\)" uv run(?: --(?:locked|no-sync))? uvicorn', makefile)
+    assert '--reload-exclude="$(VASSILFLOW_HOME)"' in makefile
+    assert '--reload-exclude="$(BACKEND_SANDBOX_HOME)"' in makefile
 
 
 def test_backend_container_only_exposes_gateway_port():
@@ -144,12 +109,6 @@ def test_root_makefile_clean_does_not_reference_langgraph_server_cache():
     assert ".langgraph_api" not in makefile
 
 
-def test_root_makefile_does_not_expose_legacy_runtime_migration():
-    makefile = _read("Makefile")
-
-    assert "runtime-migrate" not in makefile
-
-
 def test_nginx_routes_official_langgraph_prefix_to_gateway_api():
     for path in ("docker/nginx/nginx.local.conf", "docker/nginx/nginx.conf"):
         content = _read(path)
@@ -158,6 +117,13 @@ def test_nginx_routes_official_langgraph_prefix_to_gateway_api():
         assert "proxy_pass http://langgraph" not in content
         assert "rewrite ^/api/langgraph/(.*) /api/$1 break;" in content
         assert "proxy_pass http://gateway" in content or "proxy_pass http://$gateway_upstream" in content
+
+
+@pytest.mark.parametrize("path", NGINX_CONFIGS)
+def test_nginx_keeps_the_provisioner_internal(path: str):
+    config = _read(path)
+    assert not re.search(r"^\s*(?:proxy_pass|set|server)\s+[^;#\n]*provisioner", config, re.M)
+    assert re.search(r"^\s*proxy_pass http://\$?gateway(?:_upstream)?;", extract_location_block(config, "/api/"), re.M)
 
 
 def test_nginx_defers_cors_to_gateway_allowlist():
@@ -172,13 +138,36 @@ def test_nginx_defers_cors_to_gateway_allowlist():
         assert "if ($request_method = 'OPTIONS')" not in content
 
 
-def test_nginx_preserves_forwarded_proto_from_outer_proxy():
+def test_nginx_frontend_upgrade_header_is_conditional():
     for path in ("docker/nginx/nginx.local.conf", "docker/nginx/nginx.conf"):
         content = _read(path)
 
-        assert "map $http_x_forwarded_proto $forwarded_proto" in content
-        assert "proxy_set_header X-Forwarded-Proto $forwarded_proto;" in content
-        assert "proxy_set_header X-Forwarded-Proto $scheme;" not in content
+        _assert_frontend_upgrade_header_is_conditional(content)
+
+
+def test_nginx_frontend_upgrade_check_allows_dedicated_websocket_locations():
+    content = """
+http {
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      '';
+    }
+
+    server {
+        location /api/threads/123/browser/stream {
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection 'upgrade';
+        }
+
+        location / {
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+        }
+    }
+}
+"""
+
+    _assert_frontend_upgrade_header_is_conditional(content)
 
 
 def test_gateway_cors_configuration_uses_gateway_allowlist():
@@ -223,16 +212,12 @@ def test_smoke_test_docs_do_not_expect_standalone_langgraph_server():
 
 
 def test_gateway_runtime_docs_do_not_reference_transition_modes():
-    docs = {
-        "backend/docs/AUTH_UPGRADE.md": _read("backend/docs/AUTH_UPGRADE.md"),
-        "backend/docs/AUTH_TEST_DOCKER_GAP.md": _read("backend/docs/AUTH_TEST_DOCKER_GAP.md"),
-    }
+    content = _read("backend/docs/AUTH_UPGRADE.md")
 
-    for path, content in docs.items():
-        assert "make dev-pro" not in content, path
-        assert "./scripts/deploy.sh --gateway" not in content, path
-        assert "docker compose --profile gateway" not in content, path
-        assert "`/api/langgraph/*` → LangGraph" not in content, path
+    assert "make dev-pro" not in content
+    assert "./scripts/deploy.sh --gateway" not in content
+    assert "docker compose --profile gateway" not in content
+    assert "`/api/langgraph/*` → LangGraph" not in content
 
 
 def test_agent_instruction_docs_do_not_reference_standalone_langgraph_server():

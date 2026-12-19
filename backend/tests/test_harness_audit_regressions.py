@@ -13,25 +13,17 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.runtime import Runtime
 
 from vassilflow.agents.factory import create_vassilflow_agent
-from vassilflow.agents.memory.queue import MemoryUpdateQueue
 from vassilflow.agents.middlewares.memory_middleware import MemoryMiddleware
 from vassilflow.agents.middlewares.token_budget_middleware import TokenBudgetMiddleware
 from vassilflow.config.memory_config import MemoryConfig
 from vassilflow.config.token_budget_config import TokenBudgetConfig
-from vassilflow.runtime.runs.manager import ConflictError, RunManager
-from vassilflow.runtime.runs.schemas import RunStatus
+from vassilflow.runtime.runs.manager import RunManager
 from vassilflow.runtime.runs.store.memory import MemoryRunStore
 from vassilflow.runtime.runs.worker import RunContext, run_agent
 
 
 def _bridge():
     return SimpleNamespace(publish=AsyncMock(), publish_end=AsyncMock(), cleanup=AsyncMock())
-
-
-@pytest.mark.parametrize("timeout", [True, False, float("nan"), float("inf"), -float("inf"), 0, -1, "5"])
-def test_replacement_timeout_requires_finite_positive_number(timeout):
-    with pytest.raises(ValueError, match="finite positive"):
-        RunManager(replacement_timeout=timeout)
 
 
 @pytest.mark.anyio
@@ -48,153 +40,6 @@ async def test_history_fetches_enough_distinct_persisted_runs():
     assert {record.run_id for record in records} == {first.run_id, second.run_id, "old-process"}
     assert records[-1].run_id == "old-process"
     assert next(record for record in records if record.run_id == first.run_id) is first
-
-
-@pytest.mark.anyio
-async def test_replacement_waits_for_actual_worker_rollback_before_successor_checkpoint():
-    started, rolling_back, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
-
-    class DelayedSaver(InMemorySaver):
-        async def adelete_thread(self, thread_id):
-            rolling_back.set()
-            await release.wait()
-            await super().adelete_thread(thread_id)
-
-    class WaitingGraph:
-        async def astream(self, *args, **kwargs):
-            started.set()
-            await asyncio.Event().wait()
-            yield {}
-
-    saver, manager = DelayedSaver(), RunManager()
-    config = {"configurable": {"thread_id": "thread", "checkpoint_ns": ""}}
-    previous = await manager.create_or_reject("thread")
-    previous.task = asyncio.create_task(run_agent(_bridge(), manager, previous, ctx=RunContext(checkpointer=saver), agent_factory=lambda config: WaitingGraph(), graph_input={}, config=config))
-    await started.wait()
-    admission = asyncio.create_task(manager.create_or_reject("thread", multitask_strategy="rollback"))
-    try:
-        await asyncio.wait_for(rolling_back.wait(), 1)
-        assert not admission.done(), "A replacement must wait for the predecessor's rollback"
-        # Finalization must not hold the global registry lock.
-        unrelated = await asyncio.wait_for(manager.create_or_reject("unrelated"), 1)
-        assert unrelated.status == RunStatus.pending
-        release.set()
-        successor = await asyncio.wait_for(admission, 1)
-        assert previous.task.done()
-
-        class WritingGraph:
-            async def astream(self, *args, **kwargs):
-                checkpoint = empty_checkpoint()
-                checkpoint["channel_values"] = {"messages": ["successor"]}
-                checkpoint["channel_versions"] = {"messages": 1}
-                await saver.aput(config, checkpoint, {"step": 1}, {"messages": 1})
-                yield {"messages": [AIMessage(content="successor")]}
-
-        await run_agent(_bridge(), manager, successor, ctx=RunContext(checkpointer=saver), agent_factory=lambda config: WritingGraph(), graph_input={}, config=config)
-        checkpoint = await saver.aget_tuple(config)
-        assert checkpoint is not None
-        assert checkpoint.checkpoint["channel_values"]["messages"] == ["successor"]
-    finally:
-        release.set()
-        await asyncio.gather(previous.task, admission, return_exceptions=True)
-
-
-async def _start_slow_finalizer(manager):
-    started, finalizing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    record = await manager.create_or_reject("thread")
-
-    async def worker():
-        started.set()
-        try:
-            await asyncio.Event().wait()
-        except asyncio.CancelledError:
-            finalizing.set()
-            await manager.set_status(record.run_id, RunStatus.error)
-            await release.wait()
-
-    record.task = asyncio.create_task(worker())
-    await started.wait()
-    return record, finalizing, release
-
-
-@pytest.mark.anyio
-async def test_replacement_timeout_keeps_finalizing_worker_as_barrier():
-    manager = RunManager(replacement_timeout=0.01)
-    previous, finalizing, release = await _start_slow_finalizer(manager)
-    try:
-        with pytest.raises(ConflictError, match="finaliz"):
-            await manager.create_or_reject("thread", multitask_strategy="rollback")
-        assert finalizing.is_set()
-        assert not previous.task.done()
-        assert await manager.has_inflight("thread")
-        assert not any(record.status == RunStatus.pending for record in await manager.list_by_thread("thread"))
-        with pytest.raises(ConflictError):
-            await manager.create_or_reject("thread")
-        # A retry must not cancel the cleanup a second time.
-        with pytest.raises(ConflictError):
-            await manager.create_or_reject("thread", multitask_strategy="rollback")
-        assert not previous.task.done()
-    finally:
-        release.set()
-        await previous.task
-    assert not await manager.has_inflight("thread")
-
-
-@pytest.mark.anyio
-async def test_shutdown_drains_terminal_worker_without_interrupting_rollback_again():
-    manager = RunManager()
-    previous, finalizing, release = await _start_slow_finalizer(manager)
-    await manager.cancel(previous.run_id, action="rollback")
-    await asyncio.wait_for(finalizing.wait(), 1)
-    shutdown = asyncio.create_task(manager.shutdown(timeout=1))
-    try:
-        await asyncio.sleep(0)
-        assert not shutdown.done()
-        assert not previous.task.done()
-        assert previous.abort_action == "rollback"
-        release.set()
-        await shutdown
-        assert previous.task.done()
-        assert previous.status == RunStatus.error
-    finally:
-        release.set()
-        await asyncio.gather(previous.task, shutdown, return_exceptions=True)
-
-
-@pytest.mark.anyio
-async def test_cancelled_replacement_admission_does_not_cancel_predecessor_cleanup():
-    manager = RunManager()
-    previous, finalizing, release = await _start_slow_finalizer(manager)
-    admission = asyncio.create_task(manager.create_or_reject("thread", multitask_strategy="rollback"))
-    try:
-        await asyncio.wait_for(finalizing.wait(), 1)
-        admission.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await admission
-        assert not previous.task.done()
-        assert not any(record.status == RunStatus.pending for record in await manager.list_by_thread("thread"))
-        with pytest.raises(ConflictError):
-            await manager.create_or_reject("thread")
-    finally:
-        release.set()
-        await asyncio.gather(previous.task, admission, return_exceptions=True)
-    assert (await manager.create_or_reject("thread")).status == RunStatus.pending
-
-
-@pytest.mark.anyio
-async def test_cancel_before_worker_attachment_does_not_run_graph_or_rollback():
-    manager = RunManager()
-    record = await manager.create_or_reject("thread")
-    await manager.cancel(record.run_id, action="rollback")
-    saver = SimpleNamespace(aget_tuple=AsyncMock(return_value=None), adelete_thread=AsyncMock())
-    factory = MagicMock()
-
-    await run_agent(_bridge(), manager, record, ctx=RunContext(checkpointer=saver), agent_factory=factory, graph_input={}, config={})
-
-    factory.assert_not_called()
-    saver.aget_tuple.assert_not_awaited()
-    saver.adelete_thread.assert_not_awaited()
-    assert record.status == RunStatus.interrupted
 
 
 @pytest.mark.anyio
@@ -274,12 +119,11 @@ async def test_budget_warning_survives_runtime_wrapper_changes():
 
 @pytest.mark.no_auto_user
 def test_memory_middleware_queues_authoritative_runtime_owner():
-    queue = MemoryUpdateQueue()
-    config = MemoryConfig(enabled=True)
-    middleware = MemoryMiddleware(memory_config=config)
+    manager = MagicMock()
+    middleware = MemoryMiddleware(memory_config=MemoryConfig(enabled=True))
     state = {"messages": [HumanMessage(content="Remember this preference."), AIMessage(content="Remembered.")]}
-    with patch("vassilflow.agents.middlewares.memory_middleware.get_memory_queue", return_value=queue), patch("vassilflow.agents.memory.queue.get_memory_config", return_value=config), patch.object(queue, "_reset_timer"):
+    with patch("vassilflow.agents.middlewares.memory_middleware.get_memory_manager", return_value=manager):
         for owner in ("alice", "bob"):
             middleware.after_agent(state, Runtime(context={"thread_id": "same-thread", "user_id": owner}))
 
-    assert [context.user_id for context in queue._queue] == ["alice", "bob"]
+    assert [call.kwargs["user_id"] for call in manager.add.call_args_list] == ["alice", "bob"]

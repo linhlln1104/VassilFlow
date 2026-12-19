@@ -6,8 +6,8 @@ from langchain_core.messages import ToolMessage
 from langgraph.config import get_config
 from langgraph.types import Command
 
-from vassilflow.config.paths import VIRTUAL_PATH_PREFIX, get_paths
-from vassilflow.runtime.user_context import get_effective_user_id
+from vassilflow.config.paths import VIRTUAL_PATH_PREFIX, current_thread_file_path, get_paths
+from vassilflow.runtime.user_context import resolve_runtime_user_id
 from vassilflow.tools.types import Runtime
 
 OUTPUTS_VIRTUAL_PREFIX = f"{VIRTUAL_PATH_PREFIX}/outputs"
@@ -30,10 +30,10 @@ def _get_thread_id(runtime: Runtime) -> str | None:
         return None
 
 
-def _resolve_presented_filepath(
+def _normalize_presented_filepath(
     runtime: Runtime,
     filepath: str,
-) -> tuple[str, Path]:
+) -> str:
     """Normalize a presented file path to the `/mnt/user-data/outputs/*` contract.
 
     Accepts either:
@@ -66,26 +66,24 @@ def _resolve_presented_filepath(
 
     if stripped == virtual_prefix or stripped.startswith(virtual_prefix + "/"):
         try:
-            actual_path = get_paths().resolve_virtual_path(thread_id, filepath, user_id=get_effective_user_id())
+            actual_path = get_paths().resolve_virtual_path(thread_id, filepath, user_id=resolve_runtime_user_id(runtime))
         except TypeError:
             actual_path = get_paths().resolve_virtual_path(thread_id, filepath)
     else:
-        actual_path = Path(filepath).expanduser().resolve()
+        candidate = Path(filepath).expanduser()
+        # A resumed tool call can carry a host path rooted at the old outputs directory.
+        root_length = len(Path(outputs_path).parts)
+        stored_root = Path(*candidate.parts[:root_length])
+        if stored_root.parent.parent.name == thread_id and current_thread_file_path(str(stored_root), "outputs") == str(Path(outputs_path)):
+            candidate = Path(outputs_path, *candidate.parts[root_length:])
+        actual_path = candidate.resolve()
 
     try:
         relative_path = actual_path.relative_to(outputs_dir)
     except ValueError as exc:
         raise ValueError(f"Only files in {OUTPUTS_VIRTUAL_PREFIX} can be presented: {filepath}") from exc
 
-    return f"{OUTPUTS_VIRTUAL_PREFIX}/{relative_path.as_posix()}", actual_path
-
-
-def _normalize_presented_filepath(
-    runtime: Runtime,
-    filepath: str,
-) -> str:
-    """Return the normalized virtual output path for a presented file."""
-    return _resolve_presented_filepath(runtime, filepath)[0]
+    return f"{OUTPUTS_VIRTUAL_PREFIX}/{relative_path.as_posix()}"
 
 
 @tool("present_files", parse_docstring=True)
@@ -114,18 +112,16 @@ def present_file_tool(
         filepaths: List of absolute file paths to present to the user. **Only** files in `/mnt/user-data/outputs` can be presented.
     """
     try:
-        resolved_paths = [_resolve_presented_filepath(runtime, filepath) for filepath in filepaths]
+        normalized_paths = [_normalize_presented_filepath(runtime, filepath) for filepath in filepaths]
     except ValueError as exc:
         return Command(
             update={"messages": [ToolMessage(f"Error: {exc}", tool_call_id=tool_call_id)]},
         )
 
-    normalized_paths = [virtual_path for virtual_path, _ in resolved_paths]
     # The merge_artifacts reducer will handle merging and deduplication
-    message = "Successfully presented files"
     return Command(
         update={
             "artifacts": normalized_paths,
-            "messages": [ToolMessage(message, tool_call_id=tool_call_id)],
+            "messages": [ToolMessage("Successfully presented files", tool_call_id=tool_call_id)],
         },
     )

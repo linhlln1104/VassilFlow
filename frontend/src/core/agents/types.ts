@@ -1,3 +1,5 @@
+import type { KnowledgeScopeSnapshot } from "@/core/knowledge";
+
 export type AgentOrigin = "builtin" | "personal" | "team";
 export type AgentLaunchKind = "chat" | "project";
 export type AgentAvailability = "available" | "degraded" | "unavailable";
@@ -61,39 +63,66 @@ export type ReasoningEffort = "low" | "medium" | "high";
 
 export interface Agent {
   name: string;
+  display_name?: string | null;
   description: string;
   model: string | null;
   tool_groups: string[] | null;
   skills: string[] | null;
+  mcp_plugins?: string[] | null;
+  knowledge_scope?: KnowledgeScopeSnapshot | null;
+  allowed_subagents?: string[] | null;
   model_settings?: AgentModelSettings | null;
   thinking_enabled?: boolean | null;
   reasoning_effort?: ReasoningEffort | null;
   soul?: string | null;
-  product: AgentProductMetadata;
+  /** Absent in responses of an older gateway; read it through `productOf`. */
+  product?: AgentProductMetadata;
 }
 
+/** An agent whose product metadata is filled in. */
+export type CatalogAgent = Agent & { product: AgentProductMetadata };
+
 export interface AgentCatalog {
-  agents: Agent[];
+  agents: CatalogAgent[];
   custom_agent_management_enabled: boolean;
 }
 
 export interface CreateAgentRequest {
   name: string;
+  display_name?: string | null;
   description?: string;
   model?: string | null;
   tool_groups?: string[] | null;
   skills?: string[] | null;
+  mcp_plugins?: string[] | null;
+  knowledge_scope?: KnowledgeScopeSnapshot | null;
+  allowed_subagents?: string[] | null;
   model_settings?: AgentModelSettings | null;
   thinking_enabled?: boolean | null;
   reasoning_effort?: ReasoningEffort | null;
   soul?: string;
 }
 
+export interface PortableAgentDefinition extends CreateAgentRequest {
+  name: string;
+  memory_enabled?: boolean;
+}
+
+export interface AgentPackage {
+  format: "vassilflow.custom-agent";
+  version: 1;
+  agent: PortableAgentDefinition;
+}
+
 export interface UpdateAgentRequest {
+  display_name?: string | null;
   description?: string | null;
   model?: string | null;
   tool_groups?: string[] | null;
   skills?: string[] | null;
+  mcp_plugins?: string[] | null;
+  knowledge_scope?: KnowledgeScopeSnapshot | null;
+  allowed_subagents?: string[] | null;
   model_settings?: AgentModelSettings | null;
   thinking_enabled?: boolean | null;
   reasoning_effort?: ReasoningEffort | null;

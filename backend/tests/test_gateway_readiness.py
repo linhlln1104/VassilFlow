@@ -8,12 +8,12 @@ import pytest
 from starlette.requests import Request
 
 from app.gateway import readiness
-from vassilflow.capabilities import CapabilityReadinessCheck
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.builtin_agents import list_builtin_agents
 from vassilflow.config.database_config import DatabaseConfig
 from vassilflow.config.sandbox_config import SandboxConfig
 from vassilflow.config.tool_config import ToolConfig
+from vassilflow.domain_capabilities import CapabilityReadinessCheck
 from vassilflow.persistence.project_repository import (
     ProjectRepositoryReadiness,
 )

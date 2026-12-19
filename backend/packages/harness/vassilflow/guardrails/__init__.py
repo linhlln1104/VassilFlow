@@ -3,6 +3,7 @@
 from vassilflow.guardrails.builtin import AllowlistProvider
 from vassilflow.guardrails.middleware import GuardrailMiddleware
 from vassilflow.guardrails.provider import GuardrailDecision, GuardrailProvider, GuardrailReason, GuardrailRequest
+from vassilflow.guardrails.typesafe import TypeSafeGuardrailError, TypeSafeGuardrailProvider
 
 __all__ = [
     "AllowlistProvider",
@@ -11,4 +12,6 @@ __all__ = [
     "GuardrailProvider",
     "GuardrailReason",
     "GuardrailRequest",
+    "TypeSafeGuardrailError",
+    "TypeSafeGuardrailProvider",
 ]

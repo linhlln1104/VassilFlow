@@ -3,17 +3,52 @@ import { expect, test } from "@playwright/test";
 import { mockLangGraphAPI } from "./utils/mock-api";
 
 test.describe("Landing page", () => {
-  test("renders the header and hero section", async ({ page }) => {
+  test("renders the header, hero, and every section anchor the menu links to", async ({
+    page,
+  }) => {
     await page.goto("/");
 
-    // Header brand name
     await expect(
-      page.locator("header h1", { hasText: "VassilFlow" }),
+      page.locator("header").first().getByText("VassilFlow", { exact: true }),
     ).toBeVisible();
-
-    // "Get Started" call-to-action button in hero
+    await expect(page.locator("h1")).toHaveCount(1);
     await expect(
-      page.getByRole("link", { name: /get started/i }),
+      page.locator("main").getByRole("link", { name: /get started/i }),
+    ).toBeVisible();
+    for (const id of [
+      "case-studies",
+      "skills",
+      "sandbox",
+      "whats-new",
+      "community",
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(1);
+    }
+  });
+
+  test("opens a bundled demo without a session", async ({ page }) => {
+    await page.goto("/");
+    await page
+      .locator("footer")
+      .getByRole("link", { name: "Demo", exact: true })
+      .click();
+
+    await expect(page).toHaveURL(/\/showcase\/vf-demo-orchestrator-run$/);
+    await expect(
+      page.getByText("I will run this as a four-lane harness workflow"),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("mobile navigation exposes landing links", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Open menu" }).click();
+
+    const menu = page.getByRole("dialog");
+    await expect(menu.getByRole("link", { name: "Live Demo" })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "Get Started" })).toBeVisible();
+    await expect(
+      menu.getByRole("link", { name: "GitHub", exact: true }).first(),
     ).toBeVisible();
   });
 
@@ -29,27 +64,18 @@ test.describe("Landing page", () => {
     });
   }
 
-  test("mobile navigation exposes landing links", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/");
-
-    await page.getByRole("button", { name: /open navigation menu/i }).click();
-
-    await expect(page.getByRole("link", { name: "Workspace" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Demo" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Source" })).toBeVisible();
-  });
-
   test("Get Started link navigates to workspace", async ({ page }) => {
     mockLangGraphAPI(page);
 
     await page.goto("/");
 
-    const getStarted = page.getByRole("link", { name: /get started/i });
+    const getStarted = page
+      .locator("main")
+      .getByRole("link", { name: /get started/i });
     await getStarted.click();
 
-    await page.waitForURL("**/workspace");
-    await expect(page).toHaveURL(/\/workspace/);
-    await expect(page.getByRole("link", { name: /new chat/i })).toBeVisible();
+    // Should redirect to /workspace/chats/new
+    await page.waitForURL("**/workspace/chats/new");
+    await expect(page).toHaveURL(/\/workspace\/chats\/new/);
   });
 });

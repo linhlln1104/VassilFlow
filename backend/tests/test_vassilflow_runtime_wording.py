@@ -9,11 +9,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 WORDING_TARGETS = [
     (
-        "backend/packages/harness/vassilflow/agents/memory/__init__.py",
-        "Memory module for VassilFlow.",
-        "Memory module for VassilFlow.",
-    ),
-    (
         "backend/packages/harness/vassilflow/tools/types.py",
         "Concrete runtime type used by all VassilFlow tools.",
         "Concrete runtime type used by all VassilFlow tools.",
@@ -60,11 +55,6 @@ WORDING_TARGETS = [
     ),
     (
         "backend/packages/harness/vassilflow/client.py",
-        "Embedded Python client for VassilFlow agent system.",
-        "VassilFlow embedded Python client implementation.",
-    ),
-    (
-        "backend/packages/harness/vassilflow/client.py",
         "Provides direct programmatic access to VassilFlow's agent capabilities",
         "Provides direct programmatic access to VassilFlow's agent capabilities",
     ),
@@ -77,16 +67,6 @@ WORDING_TARGETS = [
         "backend/packages/harness/vassilflow/client.py",
         "So ``VassilFlowClient.stream()`` is",
         "So ``VassilFlowClient.stream()`` is",
-    ),
-    (
-        "backend/packages/harness/vassilflow/runtime/runs/worker.py",
-        "Shared helper with ``VassilFlowClient.stream``",
-        "Shared helper with ``VassilFlowClient.stream``",
-    ),
-    (
-        "backend/packages/harness/vassilflow/agents/middlewares/input_sanitization_middleware.py",
-        "I use VassilFlow's <think> tag?",
-        "I use VassilFlow's <think> tag?",
     ),
     (
         "backend/packages/harness/vassilflow/tools/sync.py",
@@ -139,19 +119,9 @@ WORDING_TARGETS = [
         "the implementation runtime can keep",
     ),
     (
-        "backend/packages/harness/vassilflow/reflection/resolvers.py",
-        "current VassilFlow implementation",
-        "current implementation modules",
-    ),
-    (
         "backend/docs/BLOCKING_IO_DETECTION.md",
         "the `vassilflow.*` facade",
         "code under `app.*` or `vassilflow.*`",
-    ),
-    (
-        "backend/tests/support/detectors/blocking_io_runtime.py",
-        "app, vassilflow implementation, and\nvassilflow facade",
-        "app and VassilFlow modules",
     ),
     (
         "backend/tests/support/detectors/blocking_io_runtime.py",

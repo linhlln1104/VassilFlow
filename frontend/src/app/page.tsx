@@ -10,7 +10,7 @@ import { WhatsNewSection } from "@/components/landing/sections/whats-new-section
 export default function LandingPage() {
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-[#0a0a0a]">
-      <Header />
+      <Header showPreferences={false} />
       <main className="flex w-full flex-col">
         <Hero />
         <CaseStudySection />

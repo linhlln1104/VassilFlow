@@ -3,9 +3,9 @@
 from langchain.agents.middleware import AgentMiddleware
 from langchain.tools import tool
 
-from vassilflow.capabilities import CapabilityReadinessCheck
 from vassilflow.config.builtin_agents import BuiltinAgentDefinition
 from vassilflow.config.paths import get_paths
+from vassilflow.domain_capabilities import CapabilityReadinessCheck
 from vassilflow.persistence.file_repository import UserScopedFileRecordRepository
 from vassilflow.persistence.project_repository import ProjectRepositoryDescriptor, ProjectRepositorySchema
 

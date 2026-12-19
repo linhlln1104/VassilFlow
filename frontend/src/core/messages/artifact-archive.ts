@@ -1,3 +1,4 @@
+import { getMessageRunId } from "./run-duration";
 import { hasPresentFiles, type MessageGroup } from "./utils";
 
 export interface ArtifactArchiveCandidate {
@@ -17,7 +18,7 @@ export function getArtifactArchiveCandidatesByGroupIndex(
 
     for (const message of group.messages) {
       if (!hasPresentFiles(message)) continue;
-      const runId = (message as { run_id?: string }).run_id;
+      const runId = getMessageRunId(message);
       if (!runId) continue;
       lastGroupIndexByRunId.set(runId, groupIndex);
     }

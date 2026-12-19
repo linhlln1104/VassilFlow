@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 
+import type { ArtifactSelectionEdit } from "@/core/artifacts/selection";
 import {
   appendSidecarReference,
   buildMessageSidecarContext,
@@ -25,6 +26,9 @@ import type { ThreadStreamOptions } from "@/core/threads/hooks";
 export type SidecarReference = SidecarReferenceStateItem;
 
 type SidecarContextValue = {
+  artifactEdit: ArtifactSelectionEdit | null;
+  beginArtifactEdit: (edit: ArtifactSelectionEdit) => void;
+  clearArtifactEdit: (id?: string) => void;
   open: boolean;
   activeReferences: SidecarReference[];
   conversationQuotes: SidecarReference[];
@@ -64,6 +68,20 @@ export function SidecarProvider({
   isMock?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [artifactEdit, setArtifactEdit] =
+    useState<ArtifactSelectionEdit | null>(null);
+  const clearArtifactEdit = useCallback(
+    (id?: string) => {
+      if (id && artifactEdit?.id !== id) return;
+      setArtifactEdit(null);
+      setActiveReferences((references) =>
+        references.filter(
+          (reference) => reference.context !== artifactEdit?.context,
+        ),
+      );
+    },
+    [artifactEdit],
+  );
   const [activeReferences, setActiveReferences] = useState<SidecarReference[]>(
     [],
   );
@@ -104,10 +122,14 @@ export function SidecarProvider({
     setSidecarContext(context);
     updateSidecarThreadId(null);
     setConversationQuotes([]);
+    setArtifactEdit(null);
   }, [context, parentThreadId, updateSidecarThreadId]);
 
   const restoreSidecarThread = useCallback(
     async (options?: { force?: boolean }) => {
+      // A non-forced restore trusts the cached id; a forced restore always
+      // re-queries the backend so a sidecar deleted elsewhere reconciles to
+      // null instead of pointing the trigger at a dead thread (#3555).
       if (!options?.force && sidecarThreadIdRef.current) {
         return sidecarThreadIdRef.current;
       }
@@ -126,6 +148,9 @@ export function SidecarProvider({
           if (parentThreadIdRef.current !== parentThreadId) {
             return null;
           }
+          // Reconcile the cache with the backend: adopt a freshly found
+          // thread, and on a forced refresh clear a stale id when the backend
+          // no longer has a matching sidecar thread.
           if (threadId) {
             if (!sidecarThreadIdRef.current) {
               updateSidecarThreadId(threadId);
@@ -184,6 +209,14 @@ export function SidecarProvider({
     [createReference],
   );
 
+  const beginArtifactEdit = useCallback(
+    (edit: ArtifactSelectionEdit) => {
+      setArtifactEdit(edit);
+      openContext(edit.context);
+    },
+    [openContext],
+  );
+
   const clearConversationQuotes = useCallback((ids?: number[]) => {
     if (!ids) {
       setConversationQuotes([]);
@@ -222,6 +255,9 @@ export function SidecarProvider({
 
   const value = useMemo<SidecarContextValue>(
     () => ({
+      artifactEdit,
+      beginArtifactEdit,
+      clearArtifactEdit,
       open,
       activeReferences,
       conversationQuotes,
@@ -241,6 +277,9 @@ export function SidecarProvider({
       close,
     }),
     [
+      artifactEdit,
+      beginArtifactEdit,
+      clearArtifactEdit,
       activeReferences,
       addContextToConversation,
       clearActiveReferences,

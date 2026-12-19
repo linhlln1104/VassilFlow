@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import stat
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -20,7 +23,7 @@ class _DummyRuntime(SimpleNamespace):
 
 def _make_runtime(agent_name: str | None = "test-agent") -> MagicMock:
     runtime = MagicMock()
-    runtime.context = {"bootstrap_agent_name": agent_name}
+    runtime.context = {"agent_name": agent_name}
     runtime.tool_call_id = "call_1"
     return runtime
 
@@ -35,7 +38,7 @@ def _make_paths_mock(tmp_path: Path):
 
 def _call_setup_agent(tmp_path: Path, soul: str, description: str, agent_name: str = "test-agent"):
     """Call the underlying setup_agent function directly, bypassing langchain tool wrapper."""
-    with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)):
+    with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)), patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths_mock(tmp_path)):
         return setup_agent.func(
             soul=soul,
             description=description,
@@ -46,18 +49,11 @@ def _call_setup_agent(tmp_path: Path, soul: str, description: str, agent_name: s
 # --- Agent name validation tests ---
 
 
-def test_setup_agent_tool_description_uses_vassilflow_name():
-    assert "custom VassilFlow agent" in setup_agent.description
-
-
 def test_setup_agent_rejects_invalid_agent_name_before_writing(tmp_path, monkeypatch):
     monkeypatch.setenv("VASSILFLOW_HOME", str(tmp_path))
     outside_dir = tmp_path.parent / "outside-target"
     traversal_agent = f"../../../{outside_dir.name}/evil"
-    runtime = _DummyRuntime(
-        context={"bootstrap_agent_name": traversal_agent},
-        tool_call_id="tool-1",
-    )
+    runtime = _DummyRuntime(context={"agent_name": traversal_agent}, tool_call_id="tool-1")
 
     result = setup_agent.func(soul="test soul", description="desc", runtime=runtime)
 
@@ -71,10 +67,7 @@ def test_setup_agent_rejects_invalid_agent_name_before_writing(tmp_path, monkeyp
 def test_setup_agent_rejects_absolute_agent_name_before_writing(tmp_path, monkeypatch):
     monkeypatch.setenv("VASSILFLOW_HOME", str(tmp_path))
     absolute_agent = str(tmp_path / "outside-agent")
-    runtime = _DummyRuntime(
-        context={"bootstrap_agent_name": absolute_agent},
-        tool_call_id="tool-2",
-    )
+    runtime = _DummyRuntime(context={"agent_name": absolute_agent}, tool_call_id="tool-2")
 
     result = setup_agent.func(soul="test soul", description="desc", runtime=runtime)
 
@@ -99,9 +92,9 @@ class TestSetupAgentNoDataLoss:
         old_soul = agent_dir / "SOUL.md"
         old_soul.write_text("original soul content", encoding="utf-8")
 
-        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)):
+        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)), patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths_mock(tmp_path)):
             # Force soul_file.write_text to raise after directory already exists
-            with patch.object(Path, "write_text", side_effect=OSError("disk full")):
+            with patch("yaml.dump", side_effect=OSError("disk full")):
                 setup_agent.func(
                     soul="new soul",
                     description="desc",
@@ -119,7 +112,7 @@ class TestSetupAgentNoDataLoss:
         agent_dir = tmp_path / "users" / "test-user-autouse" / "agents" / "test-agent"
         assert not agent_dir.exists()
 
-        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)):
+        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)), patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths_mock(tmp_path)):
             with patch("yaml.dump", side_effect=OSError("write error")):
                 setup_agent.func(
                     soul="new soul",
@@ -143,14 +136,11 @@ class TestSetupAgentNoDataLoss:
     def test_runtime_user_id_used_when_contextvar_missing(self, tmp_path: Path):
         """setup_agent should not fall back to default when runtime carries user_id."""
         runtime = _DummyRuntime(
-            context={
-                "bootstrap_agent_name": "test-agent",
-                "user_id": "auth-user-42",
-            },
+            context={"agent_name": "test-agent", "user_id": "auth-user-42"},
             tool_call_id="tool-3",
         )
 
-        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)):
+        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)), patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths_mock(tmp_path)):
             setup_agent.func(
                 soul="# My Agent",
                 description="A test agent",
@@ -198,14 +188,11 @@ class TestSetupAgentEmptySoulGuard:
         global_soul = tmp_path / "SOUL.md"
         global_soul.write_text("original global soul", encoding="utf-8")
 
-        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)):
+        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)), patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths_mock(tmp_path)):
             setup_agent.func(
                 soul="",
                 description="desc",
-                runtime=_DummyRuntime(
-                    context={"bootstrap_agent_name": None},
-                    tool_call_id="tool-empty",
-                ),
+                runtime=_DummyRuntime(context={"agent_name": None}, tool_call_id="tool-empty"),
             )
 
         assert global_soul.read_text(encoding="utf-8") == "original global soul"
@@ -219,3 +206,135 @@ class TestSetupAgentEmptySoulGuard:
         _call_setup_agent(tmp_path, soul="   ", description="desc")
 
         assert existing_soul.read_text(encoding="utf-8") == "original per-agent soul"
+
+
+class TestSetupAgentGlobalSoulAtomicPublish:
+    """The default agent's SOUL.md must never be observable half written."""
+
+    def _write_global_soul(self, tmp_path: Path, soul: str):
+        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)), patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths_mock(tmp_path)):
+            return setup_agent.func(
+                soul=soul,
+                description="desc",
+                runtime=_DummyRuntime(context={"agent_name": None}, tool_call_id="tool-global"),
+            )
+
+    def test_publishes_full_soul_without_leaving_temps(self, tmp_path: Path):
+        result = self._write_global_soul(tmp_path, "# Persona\n\nBe kind.")
+
+        soul_path = tmp_path / "SOUL.md"
+        assert soul_path.read_text(encoding="utf-8") == "# Persona\n\nBe kind."
+        assert list(tmp_path.glob("*.tmp")) == []
+        assert "created successfully" in result.update["messages"][0].content
+
+    def test_failed_publish_keeps_the_previous_soul(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        soul_path = tmp_path / "SOUL.md"
+        soul_path.write_text("original global soul", encoding="utf-8")
+
+        def _boom(*args, **kwargs):
+            raise OSError("read-only filesystem")
+
+        monkeypatch.setattr(os, "replace", _boom)
+        result = self._write_global_soul(tmp_path, "replacement soul")
+
+        # A truncating write would have emptied SOUL.md before failing, leaving
+        # every later run with a persona file missing its instructions;
+        # publishing through a temporary file cannot.
+        assert soul_path.read_text(encoding="utf-8") == "original global soul"
+        assert list(tmp_path.glob("*.tmp")) == []
+        assert "Error" in result.update["messages"][0].content
+
+    def test_truncating_write_would_have_destroyed_it(self, tmp_path: Path):
+        """Control: the previous implementation loses the content in the same failure."""
+        soul_path = tmp_path / "SOUL.md"
+        soul_path.write_text("original global soul", encoding="utf-8")
+
+        try:
+            with open(soul_path, "w", encoding="utf-8") as handle:
+                handle.write("replacement soul")
+                raise OSError("read-only filesystem")
+        except OSError:
+            pass
+
+        assert soul_path.read_text(encoding="utf-8") != "original global soul"
+
+    def test_publish_sets_the_temp_mode_before_the_replace(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        soul_path = tmp_path / "SOUL.md"
+        soul_path.write_text("original global soul", encoding="utf-8")
+        chmod_calls: list[tuple[Path, int]] = []
+        real_chmod = os.chmod
+
+        def spy_chmod(path, mode):
+            chmod_calls.append((Path(path), mode))
+            real_chmod(path, mode)
+
+        monkeypatch.setattr(os, "chmod", spy_chmod)
+        self._write_global_soul(tmp_path, "replacement soul")
+
+        # The staged temporary — not the published file — carries the target's
+        # mode into the replace, so the published file never takes mkstemp's
+        # 0600 and a re-publish keeps a mode an operator set.
+        assert chmod_calls, "the temporary must be chmod'ed before the replace"
+        temporary, mode = chmod_calls[0]
+        assert temporary.name.endswith(".tmp")
+        assert mode == stat.S_IMODE(os.stat(soul_path).st_mode)
+
+    def test_staging_failure_leaves_no_temporary(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        soul_path = tmp_path / "SOUL.md"
+        soul_path.write_text("original global soul", encoding="utf-8")
+        real_named_temporary_file = tempfile.NamedTemporaryFile
+
+        class _FailingStagingHandle:
+            """Stands in for the staging handle: the write fails mid-flight (ENOSPC)."""
+
+            def __init__(self, *args, **kwargs):
+                self._handle = real_named_temporary_file(*args, **kwargs)
+                self.name = self._handle.name
+
+            def write(self, data):
+                raise OSError("No space left on device")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc_info):
+                self._handle.close()
+                return False
+
+        monkeypatch.setattr(tempfile, "NamedTemporaryFile", _FailingStagingHandle)
+        result = self._write_global_soul(tmp_path, "replacement soul")
+
+        # The staging failure happens before the replace, so the previous file
+        # survives and the delete=False temporary is cleaned up rather than
+        # orphaned in base_dir.
+        assert soul_path.read_text(encoding="utf-8") == "original global soul"
+        assert list(tmp_path.glob("*.tmp")) == []
+        assert "Error" in result.update["messages"][0].content
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits; Windows chmod only carries the read-only flag")
+class TestSetupAgentGlobalSoulPublishMode:
+    """The published SOUL.md keeps a real mode, never mkstemp's 0600."""
+
+    def _write_global_soul(self, tmp_path: Path, soul: str):
+        with patch("vassilflow.tools.builtins.setup_agent_tool.get_paths", return_value=_make_paths_mock(tmp_path)), patch("vassilflow.config.agents_config.get_paths", return_value=_make_paths_mock(tmp_path)):
+            return setup_agent.func(
+                soul=soul,
+                description="desc",
+                runtime=_DummyRuntime(context={"agent_name": None}, tool_call_id="tool-global"),
+            )
+
+    def test_first_publish_is_world_readable(self, tmp_path: Path):
+        self._write_global_soul(tmp_path, "# Persona")
+
+        assert stat.S_IMODE(os.stat(tmp_path / "SOUL.md").st_mode) == 0o644
+
+    def test_republish_preserves_the_operators_mode(self, tmp_path: Path):
+        soul_path = tmp_path / "SOUL.md"
+        soul_path.write_text("original global soul", encoding="utf-8")
+        os.chmod(soul_path, 0o640)
+
+        self._write_global_soul(tmp_path, "replacement soul")
+
+        assert soul_path.read_text(encoding="utf-8") == "replacement soul"
+        assert stat.S_IMODE(os.stat(soul_path).st_mode) == 0o640

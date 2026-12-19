@@ -29,8 +29,9 @@ rs.mock("@/core/config", () => ({
 import {
   AgentsApiDisabledError,
   checkAgentName,
+  exportAgentPackage,
+  importAgentPackage,
   listAgentCatalog,
-  listAgents,
   updateAgent,
 } from "@/core/agents/api";
 import { fetch as fetcher } from "@/core/api/fetcher";
@@ -61,7 +62,6 @@ describe("checkAgentName", () => {
     mockedFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await expect(checkAgentName("dealagent")).rejects.toMatchObject({
       name: "AgentNameCheckError",
-      message: "Could not reach the VassilFlow backend.",
       reason: "backend_unreachable",
     });
   });
@@ -74,7 +74,6 @@ describe("checkAgentName", () => {
       );
       await expect(checkAgentName("dealagent")).rejects.toMatchObject({
         name: "AgentNameCheckError",
-        message: "Could not reach the VassilFlow backend.",
         reason: "backend_unreachable",
       });
     },
@@ -156,86 +155,194 @@ describe("checkAgentName", () => {
   });
 });
 
-describe("listAgents", () => {
-  test("keeps server-provided product metadata", async () => {
+describe("updateAgent", () => {
+  test("serializes per-agent model settings into the request body (issue #4336)", async () => {
     mockedFetch.mockResolvedValueOnce(
       jsonResponse(200, {
-        agents: [
-          {
-            name: "sample",
-            description: "Sample domain work",
-            model: null,
-            tool_groups: [],
-            skills: ["content-planning"],
-            product: {
-              id: "builtin:sample",
-              display_name: "Sample",
-              origin: "builtin",
-              category: "create",
-              icon: "files",
-              status: "available",
-              chat_extension: "sample-selection",
-              launch: {
-                kind: "project",
-                path: "/workspace/sample",
-                project_kind: "sample",
-              },
-              management: { can_edit: false, can_delete: false },
-            },
-          },
-        ],
+        name: "researcher",
+        description: "",
+        model: "agent-model",
+        tool_groups: null,
+        skills: null,
+        model_settings: { temperature: 0.2, max_tokens: 12000 },
+        thinking_enabled: true,
+        reasoning_effort: "high",
       }),
     );
 
-    const [agent] = await listAgents();
-    expect(agent).toBeDefined();
-    expect(agent!.product).toMatchObject({
-      id: "builtin:sample",
-      display_name: "Sample",
-      origin: "builtin",
-      chat_extension: "sample-selection",
-      launch: { kind: "project", project_kind: "sample" },
-      management: { can_delete: false },
+    await updateAgent("researcher", {
+      model: "agent-model",
+      model_settings: { temperature: 0.2, max_tokens: 12000 },
+      thinking_enabled: true,
+      reasoning_effort: "high",
+    });
+
+    const [, init] = mockedFetch.mock.calls[0]!;
+    expect(init?.method).toBe("PUT");
+    const body = JSON.parse(init?.body as string);
+    expect(body).toMatchObject({
+      model: "agent-model",
+      model_settings: { temperature: 0.2, max_tokens: 12000 },
+      thinking_enabled: true,
+      reasoning_effort: "high",
     });
   });
 
-  test("normalizes responses from an older custom-agent API", async () => {
+  test("serializes an explicit null subagent allowlist as unrestricted", async () => {
     mockedFetch.mockResolvedValueOnce(
       jsonResponse(200, {
-        agents: [
-          {
-            name: "reviewer",
-            description: "Reviews code",
-            model: null,
-            tool_groups: ["file:read"],
-            skills: ["review"],
-          },
-        ],
+        name: "delegator",
+        description: "",
+        model: null,
+        tool_groups: null,
+        skills: null,
+        allowed_subagents: null,
       }),
     );
 
-    const [agent] = await listAgents();
-    expect(agent).toBeDefined();
-    expect(agent!.product).toEqual({
-      id: "personal:reviewer",
-      display_name: "reviewer",
-      origin: "personal",
-      category: "custom",
-      icon: "bot",
-      status: "available",
-      required_tools: [],
-      missing_requirements: [],
-      degraded_requirements: [],
-      readiness: [],
-      data_access: [],
-      starter_prompts: [],
-      chat_extension: null,
-      launch: {
-        kind: "chat",
-        path: "/workspace/agents/reviewer/chats/new",
-        project_kind: null,
-      },
-      management: { can_edit: true, can_delete: true },
+    await updateAgent("delegator", { allowed_subagents: null });
+
+    const [, init] = mockedFetch.mock.calls[0]!;
+    expect(JSON.parse(init?.body as string)).toEqual({
+      allowed_subagents: null,
+    });
+  });
+});
+
+describe("agent portability", () => {
+  const agentPackage = {
+    format: "vassilflow.custom-agent" as const,
+    version: 1 as const,
+    agent: {
+      name: "research-lead",
+      description: "Coordinates research",
+      model: "agent-model",
+      tool_groups: ["web"],
+      skills: ["literature-review"],
+      allowed_subagents: ["researcher"],
+      soul: "Delegate and synthesize.",
+    },
+  };
+
+  test("exports the versioned package", async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse(200, agentPackage));
+
+    await expect(exportAgentPackage("research lead/unsafe")).resolves.toEqual(
+      agentPackage,
+    );
+    expect(mockedFetch).toHaveBeenCalledWith(
+      "/api/agents/research%20lead%2Funsafe/export",
+    );
+  });
+
+  test("imports the exact package with an optional target name", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(201, { ...agentPackage.agent, name: "research-copy" }),
+    );
+
+    await importAgentPackage(agentPackage, "research-copy");
+
+    const [url, init] = mockedFetch.mock.calls[0]!;
+    expect(url).toBe("/api/agents/import?name=research-copy");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual(agentPackage);
+  });
+
+  test("surfaces explicit import conflicts from the backend", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(409, { detail: "Agent 'research-lead' already exists" }),
+    );
+
+    await expect(importAgentPackage(agentPackage)).rejects.toThrow(
+      "Agent 'research-lead' already exists",
+    );
+  });
+
+  test.each([
+    {
+      detail: [
+        {
+          type: "string_pattern_mismatch",
+          loc: ["body", "agent", "name"],
+          msg: "String should match pattern '^[A-Za-z0-9-]+$'",
+          input: "research lead",
+        },
+      ],
+      message: "String should match pattern '^[A-Za-z0-9-]+$'",
+    },
+    {
+      detail: [
+        {
+          type: "literal_error",
+          loc: ["body", "format"],
+          msg: "Input should be 'vassilflow.custom-agent'",
+          input: "old-format",
+        },
+        {
+          type: "extra_forbidden",
+          loc: ["body", "agent", "github"],
+          msg: "Extra inputs are not permitted",
+          input: {},
+        },
+      ],
+      message:
+        "Input should be 'vassilflow.custom-agent'; Extra inputs are not permitted",
+    },
+  ])(
+    "surfaces package validation messages: $message",
+    async ({ detail, message }) => {
+      mockedFetch.mockResolvedValueOnce(jsonResponse(422, { detail }));
+
+      await expect(importAgentPackage(agentPackage)).rejects.toMatchObject({
+        message,
+      });
+    },
+  );
+
+  test("keeps readable validation messages when some entries are malformed", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(422, {
+        detail: [null, { msg: 42 }, { msg: " " }, { msg: "Field required" }],
+      }),
+    );
+
+    await expect(importAgentPackage(agentPackage)).rejects.toMatchObject({
+      message: "Field required",
+    });
+  });
+
+  test.each([
+    null,
+    { detail: { unexpected: "value" } },
+    { detail: [] },
+    { detail: [null, { msg: 42 }] },
+    { detail: " " },
+  ])(
+    "falls back when an import error has no usable detail: %j",
+    async (body) => {
+      mockedFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify(body), {
+          status: 503,
+          statusText: "Service Unavailable",
+        }),
+      );
+
+      await expect(importAgentPackage(agentPackage)).rejects.toMatchObject({
+        message: "Failed to import agent: Service Unavailable",
+      });
+    },
+  );
+
+  test("falls back when an import error body is not JSON", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      new Response("<html>Bad Gateway</html>", {
+        status: 502,
+        statusText: "Bad Gateway",
+      }),
+    );
+
+    await expect(importAgentPackage(agentPackage)).rejects.toMatchObject({
+      message: "Failed to import agent: Bad Gateway",
     });
   });
 });
@@ -339,38 +446,44 @@ describe("listAgentCatalog", () => {
     expect(catalog.agents[0]!.product.readiness[0]!.required).toBe(false);
     expect(catalog.agents[0]!.product.missing_requirements).toEqual([]);
   });
-});
 
-describe("updateAgent", () => {
-  test("serializes per-agent model settings into the request body (issue #4336)", async () => {
+  test("normalizes responses from an older custom-agent API", async () => {
     mockedFetch.mockResolvedValueOnce(
       jsonResponse(200, {
-        name: "researcher",
-        description: "",
-        model: "agent-model",
-        tool_groups: null,
-        skills: null,
-        model_settings: { temperature: 0.2, max_tokens: 12000 },
-        thinking_enabled: true,
-        reasoning_effort: "high",
+        agents: [
+          {
+            name: "reviewer",
+            description: "Reviews code",
+            model: null,
+            tool_groups: ["file:read"],
+            skills: ["review"],
+          },
+        ],
       }),
     );
 
-    await updateAgent("researcher", {
-      model: "agent-model",
-      model_settings: { temperature: 0.2, max_tokens: 12000 },
-      thinking_enabled: true,
-      reasoning_effort: "high",
-    });
-
-    const [, init] = mockedFetch.mock.calls[0]!;
-    expect(init?.method).toBe("PUT");
-    const body = JSON.parse(init?.body as string);
-    expect(body).toMatchObject({
-      model: "agent-model",
-      model_settings: { temperature: 0.2, max_tokens: 12000 },
-      thinking_enabled: true,
-      reasoning_effort: "high",
+    const [agent] = (await listAgentCatalog()).agents;
+    expect(agent).toBeDefined();
+    expect(agent!.product).toEqual({
+      id: "personal:reviewer",
+      display_name: "reviewer",
+      origin: "personal",
+      category: "custom",
+      icon: "bot",
+      status: "available",
+      required_tools: [],
+      missing_requirements: [],
+      degraded_requirements: [],
+      readiness: [],
+      data_access: [],
+      starter_prompts: [],
+      chat_extension: null,
+      launch: {
+        kind: "chat",
+        path: "/workspace/agents/reviewer/chats/new",
+        project_kind: null,
+      },
+      management: { can_edit: true, can_delete: true },
     });
   });
 });

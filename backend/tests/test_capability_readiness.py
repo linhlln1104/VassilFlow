@@ -6,11 +6,11 @@ import time
 import pytest
 
 from app.gateway import capability_readiness as readiness_cache
-from vassilflow.capabilities import (
+from vassilflow.domain_capabilities import (
     CapabilityReadinessCheck,
     CapabilityReadinessContext,
 )
-from vassilflow.capabilities import adapter as capability_adapter
+from vassilflow.domain_capabilities import adapter as capability_adapter
 
 
 @pytest.mark.anyio

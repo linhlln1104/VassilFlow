@@ -1,8 +1,7 @@
 "use client";
 
 import { ListIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useStickToBottomContext } from "use-stick-to-bottom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -17,30 +16,11 @@ import { cn } from "@/lib/utils";
 
 const MAX_OUTLINE_TICKS = 24;
 
-/** Marks the element of a turn so the outline can find and scroll to it. */
-export const CHAPTER_ID_ATTRIBUTE = "data-chapter-id";
-
-// The chat header floats over the top of the scroll area.
-const CHAPTER_TOP_OFFSET = 64;
-
-function chapterElements(scroller: HTMLElement | null) {
-  return Array.from(
-    scroller?.querySelectorAll<HTMLElement>(`[${CHAPTER_ID_ATTRIBUTE}]`) ?? [],
-  );
-}
-
-/** Returns the turn at the top of the view, or the last one at the bottom. */
-function findActiveChapterId(scroller: HTMLElement): string | null {
-  const elements = chapterElements(scroller);
-  const atBottom =
-    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8;
-  const limit = scroller.getBoundingClientRect().top + CHAPTER_TOP_OFFSET + 8;
-  const passed = elements.filter(
-    (element) => element.getBoundingClientRect().top <= limit,
-  );
-  const active = atBottom ? elements.at(-1) : (passed.at(-1) ?? elements[0]);
-  return active?.getAttribute(CHAPTER_ID_ATTRIBUTE) ?? null;
-}
+type ConversationOutlineProps = {
+  chapters: readonly ConversationChapter[];
+  activeChapterId: string | null;
+  onChapterSelect: (chapterId: string) => void;
+};
 
 type OutlineTick = {
   id: string;
@@ -66,60 +46,18 @@ function buildOutlineTicks(
   });
 }
 
-/** Lists the questions of a long chat. Render it inside `Conversation`. */
 export function ConversationOutline({
   chapters,
-}: {
-  chapters: readonly ConversationChapter[];
-}) {
+  activeChapterId,
+  onChapterSelect,
+}: ConversationOutlineProps): ReactNode {
   const { t } = useI18n();
-  const { scrollRef, stopScroll } = useStickToBottomContext();
-  const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const activeItemRef = useRef<HTMLDivElement | null>(null);
   const activeChapterIndex = chapters.findIndex(
     (chapter) => chapter.id === activeChapterId,
   );
   const outlineTicks = buildOutlineTicks(chapters, activeChapterIndex);
-
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    if (!scroller) {
-      return;
-    }
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() =>
-        setActiveChapterId(findActiveChapterId(scroller)),
-      );
-    };
-    update();
-    scroller.addEventListener("scroll", update, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      scroller.removeEventListener("scroll", update);
-    };
-  }, [chapters.length, scrollRef]);
-
-  const scrollToChapter = useCallback(
-    (chapterId: string) => {
-      const scroller = scrollRef.current;
-      const target = chapterElements(scroller).find(
-        (element) => element.getAttribute(CHAPTER_ID_ATTRIBUTE) === chapterId,
-      );
-      if (!scroller || !target) {
-        return;
-      }
-      // Leave the bottom lock first, or it pulls the view straight back.
-      stopScroll();
-      scroller.scrollTop +=
-        target.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top -
-        CHAPTER_TOP_OFFSET;
-    },
-    [scrollRef, stopScroll],
-  );
 
   useEffect(() => {
     if (!open) {
@@ -178,7 +116,7 @@ export function ConversationOutline({
                 title={chapter.title}
                 onSelect={(event) => {
                   event.preventDefault();
-                  scrollToChapter(chapter.id);
+                  onChapterSelect(chapter.id);
                 }}
               >
                 <span className="line-clamp-2 min-w-0 leading-5">

@@ -4,12 +4,7 @@ from vassilflow.sandbox.security import is_host_bash_allowed
 from vassilflow.tools.tools import get_available_tools
 
 
-def _make_config(
-    *,
-    allow_host_bash: bool,
-    sandbox_use: str = "vassilflow.sandbox.local:LocalSandboxProvider",
-    extra_tools: list[SimpleNamespace] | None = None,
-):
+def _make_config(*, allow_host_bash: bool, sandbox_use: str = "vassilflow.sandbox.local:LocalSandboxProvider", extra_tools: list[SimpleNamespace] | None = None):
     return SimpleNamespace(
         tools=[
             SimpleNamespace(name="bash", group="bash", use="vassilflow.sandbox.tools:bash_tool"),
@@ -39,7 +34,7 @@ def test_get_available_tools_hides_bash_for_default_local_sandbox(monkeypatch):
     assert "ls" in names
 
 
-def test_get_available_tools_keeps_bash_when_explicitly_enabled(monkeypatch):
+def test_get_available_tools_hides_bash_with_legacy_local_setting(monkeypatch):
     monkeypatch.setattr("vassilflow.tools.tools.get_app_config", lambda: _make_config(allow_host_bash=True))
     monkeypatch.setattr(
         "vassilflow.tools.tools.resolve_variable",
@@ -48,7 +43,7 @@ def test_get_available_tools_keeps_bash_when_explicitly_enabled(monkeypatch):
 
     names = [tool.name for tool in get_available_tools(include_mcp=False, subagent_enabled=False)]
 
-    assert "bash" in names
+    assert "bash" not in names
     assert "ls" in names
 
 
@@ -90,20 +85,3 @@ def test_get_available_tools_keeps_bash_for_aio_sandbox(monkeypatch):
 def test_is_host_bash_allowed_defaults_false_when_sandbox_missing():
     assert is_host_bash_allowed(SimpleNamespace()) is False
     assert is_host_bash_allowed(SimpleNamespace(sandbox=None)) is False
-
-
-def test_vassilflow_local_sandbox_alias_keeps_host_bash_disabled_by_default(monkeypatch):
-    config = _make_config(
-        allow_host_bash=False,
-        sandbox_use="vassilflow.sandbox.local:LocalSandboxProvider",
-        extra_tools=[SimpleNamespace(name="bash", group="tools", use="vassilflow.sandbox.tools:bash_tool")],
-    )
-    monkeypatch.setattr(
-        "vassilflow.tools.tools.resolve_variable",
-        lambda use, _: SimpleNamespace(name="bash" if "bash_tool" in use else "ls"),
-    )
-
-    assert is_host_bash_allowed(config) is False
-    names = [tool.name for tool in get_available_tools(app_config=config, include_mcp=False)]
-    assert "bash" not in names
-    assert "ls" in names

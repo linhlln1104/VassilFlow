@@ -1,10 +1,22 @@
+import type { ReasoningEffortValue } from "@/core/models/reasoning";
+
 import type { TokenUsageInlineMode } from "../messages/usage-model";
 import type { AgentThreadContext } from "../threads";
+
+import {
+  NAV_LAYOUT_COOKIE,
+  createDefaultNavLayout,
+  encodeNavLayoutCookie,
+  parseNavLayout,
+  type NavLayout,
+} from "./nav-layout";
 
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   notification: {
     enabled: true,
   },
+  projectsDisplayMode: "flat",
+  navLayout: createDefaultNavLayout(),
   tokenUsage: {
     headerTotal: true,
     inlineMode: "per_turn",
@@ -18,17 +30,56 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
 
 export const LOCAL_SETTINGS_KEY = "vassilflow.local-settings";
 export const THREAD_MODEL_KEY_PREFIX = "vassilflow.thread-model.";
-export const AGENT_CREATE_SAVE_HINT_KEY =
-  "vassilflow.agent-create.save-hint-seen";
 
 function isBrowser(): boolean {
   return typeof window !== "undefined";
 }
 
+/**
+ * Best-effort localStorage facade.
+ *
+ * Safari private mode, Firefox strict containers, some embedded WebViews, and
+ * quotas already filled by sibling tabs throw ``SecurityError`` or
+ * ``QuotaExceededError`` from ``getItem``/``setItem``. Without a guard those
+ * exceptions bubble into React render handlers and break the composer /
+ * settings panel. This wrapper traps every storage exception so callers can
+ * always fall back to a sane default.
+ */
+export const safeLocalStorage = {
+  getItem(key: string): string | null {
+    if (!isBrowser()) return null;
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  setItem(key: string, value: string): boolean {
+    if (!isBrowser()) return false;
+    try {
+      window.localStorage.setItem(key, value);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  removeItem(key: string): boolean {
+    if (!isBrowser()) return false;
+    try {
+      window.localStorage.removeItem(key);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
 export interface LocalSettings {
   notification: {
     enabled: boolean;
   };
+  projectsDisplayMode: "flat" | "grouped";
+  navLayout: NavLayout;
   tokenUsage: {
     headerTotal: boolean;
     inlineMode: TokenUsageInlineMode;
@@ -43,52 +94,10 @@ export interface LocalSettings {
     | "reasoning_effort"
   > & {
     model_name?: string | undefined;
+    tool_approval_mode?: "ask" | "auto" | "full";
     mode: "flash" | "thinking" | "pro" | "ultra" | undefined;
-    reasoning_effort?: "minimal" | "low" | "medium" | "high";
+    reasoning_effort?: ReasoningEffortValue;
   };
-}
-
-/** Model choices saved on a custom agent; unset fields do not apply. */
-export type AgentModelDefaults = {
-  model?: string | null;
-  thinking_enabled?: boolean | null;
-  reasoning_effort?: "low" | "medium" | "high" | null;
-};
-
-export function hasAgentModelDefaults(
-  defaults: AgentModelDefaults | null | undefined,
-): defaults is AgentModelDefaults {
-  return (
-    !!defaults?.model ||
-    defaults?.thinking_enabled != null ||
-    defaults?.reasoning_effort != null
-  );
-}
-
-/**
- * The composer settings an agent chat starts from. The composer always sends a
- * mode and an effort, so the agent's defaults have to be applied here for them
- * to reach the run.
- */
-export function applyAgentModelDefaults(
-  context: LocalSettings["context"],
-  defaults: AgentModelDefaults,
-): LocalSettings["context"] {
-  const next = { ...context };
-  if (defaults.model) {
-    next.model_name = defaults.model;
-  }
-  if (defaults.thinking_enabled === false) {
-    next.mode = "flash";
-    next.reasoning_effort = "minimal";
-  } else if (defaults.thinking_enabled && context.mode === "flash") {
-    next.mode = "thinking";
-    next.reasoning_effort = "low";
-  }
-  if (defaults.reasoning_effort) {
-    next.reasoning_effort = defaults.reasoning_effort;
-  }
-  return next;
 }
 
 function mergeLocalSettings(settings?: Partial<LocalSettings>): LocalSettings {
@@ -106,6 +115,10 @@ function mergeLocalSettings(settings?: Partial<LocalSettings>): LocalSettings {
       ...DEFAULT_LOCAL_SETTINGS.notification,
       ...settings?.notification,
     },
+    projectsDisplayMode:
+      settings?.projectsDisplayMode ??
+      DEFAULT_LOCAL_SETTINGS.projectsDisplayMode,
+    navLayout: parseNavLayout(settings?.navLayout),
   };
 }
 
@@ -117,12 +130,9 @@ export function getThreadModelName(threadId: string): string | undefined {
   if (!isBrowser()) {
     return undefined;
   }
-  const key = getThreadModelStorageKey(threadId);
-  const value = localStorage.getItem(key);
-  if (value !== null) {
-    return value;
-  }
-  return undefined;
+  return (
+    safeLocalStorage.getItem(getThreadModelStorageKey(threadId)) ?? undefined
+  );
 }
 
 export function saveThreadModelName(
@@ -134,10 +144,10 @@ export function saveThreadModelName(
   }
   const key = getThreadModelStorageKey(threadId);
   if (!modelName) {
-    localStorage.removeItem(key);
+    safeLocalStorage.removeItem(key);
     return;
   }
-  localStorage.setItem(key, modelName);
+  safeLocalStorage.setItem(key, modelName);
 }
 
 export function applyThreadModelOverride(
@@ -160,7 +170,7 @@ export function getLocalSettings(): LocalSettings {
   if (!isBrowser()) {
     return DEFAULT_LOCAL_SETTINGS;
   }
-  const json = localStorage.getItem(LOCAL_SETTINGS_KEY);
+  const json = safeLocalStorage.getItem(LOCAL_SETTINGS_KEY);
   try {
     if (json) {
       const settings = JSON.parse(json) as Partial<LocalSettings>;
@@ -174,22 +184,27 @@ export function saveLocalSettings(settings: LocalSettings) {
   if (!isBrowser()) {
     return;
   }
-  localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(settings));
+  safeLocalStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(settings));
+  saveNavLayoutCookie(settings.navLayout);
 }
 
-export function hasSeenAgentCreateSaveHint(): boolean {
-  if (!isBrowser()) {
-    return false;
-  }
-  if (localStorage.getItem(AGENT_CREATE_SAVE_HINT_KEY) === "1") {
-    return true;
-  }
-  return false;
-}
+let lastNavLayoutCookie: string | undefined;
 
-export function markAgentCreateSaveHintSeen() {
-  if (!isBrowser()) {
+/**
+ * Mirrors the layout into the cookie the workspace layout reads on the server.
+ * The write is skipped while the value is unchanged so unrelated settings
+ * saves (model, token usage) do not touch the cookie jar.
+ */
+export function saveNavLayoutCookie(layout: NavLayout) {
+  // Node tests stub `window` without a document, and the server never calls
+  // this; only the browser can write cookies.
+  if (!isBrowser() || typeof document === "undefined") {
     return;
   }
-  localStorage.setItem(AGENT_CREATE_SAVE_HINT_KEY, "1");
+  const value = encodeNavLayoutCookie(layout);
+  if (value === lastNavLayoutCookie) {
+    return;
+  }
+  lastNavLayoutCookie = value;
+  document.cookie = `${NAV_LAYOUT_COOKIE}=${value}; path=/; max-age=31536000; samesite=lax`;
 }

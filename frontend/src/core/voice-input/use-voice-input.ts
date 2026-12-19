@@ -1,155 +1,209 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
-  appendSpeechTranscript,
-  getSpeechRecognitionConstructor,
-  getSpeechRecognitionLanguage,
-  mapSpeechRecognitionError,
-  readSpeechRecognitionTranscript,
-  shouldRestartSpeechRecognition,
-  type BrowserSpeechRecognition,
-  type SpeechRecognitionErrorKind,
-} from "./speech-recognition";
+  transcribeAudio,
+  VoiceInputError,
+  type VoiceInputErrorCode,
+} from "./api";
 
-const RESTART_DELAY_MS = 150;
+export type VoiceInputPhase = "idle" | "starting" | "listening" | "stopping";
+type Session = {
+  controller: AbortController;
+  stream?: MediaStream;
+  recorder?: MediaRecorder;
+  timer?: ReturnType<typeof setTimeout>;
+  chunks: Blob[];
+  bytes: number;
+};
 
-/**
- * Dictates into a text field through the browser's speech recognition.
- * Browsers end a session after a pause, so it restarts until stopped.
- */
+function recordingMimeType(): string | null {
+  if (typeof MediaRecorder === "undefined") return null;
+  return (
+    ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find(
+      (mime) => MediaRecorder.isTypeSupported(mime),
+    ) ?? null
+  );
+}
+
+function releaseMicrophone(session: Session) {
+  session.stream?.getTracks().forEach((track) => track.stop());
+  session.stream = undefined;
+  clearTimeout(session.timer);
+}
+
+/** One recording and one transcription, owned by the current composer scope. */
 export function useVoiceInput({
-  locale,
-  text,
-  setText,
-  disabled,
+  enabled,
+  scope,
+  maxBytes,
+  maxSeconds,
+  onTranscript,
   onError,
 }: {
-  locale: string;
-  text: string;
-  setText: (text: string) => void;
-  disabled: boolean;
-  onError: (kind: SpeechRecognitionErrorKind) => void;
+  enabled: boolean;
+  scope: string;
+  maxBytes: number;
+  maxSeconds: number;
+  onTranscript: (text: string) => void;
+  onError: (code: VoiceInputErrorCode) => void;
 }) {
-  const Recognition = useMemo(
-    () =>
-      typeof window === "undefined"
-        ? null
-        : getSpeechRecognitionConstructor(window),
-    [],
-  );
-  const [listening, setListening] = useState(false);
-  const activeRef = useRef<BrowserSpeechRecognition | null>(null);
-  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handlersRef = useRef({ setText, onError });
-  handlersRef.current = { setText, onError };
-
-  /** Ends dictation at once and ignores anything still being recognised. */
-  const abort = useCallback(() => {
-    if (restartTimerRef.current !== null) {
-      clearTimeout(restartTimerRef.current);
-      restartTimerRef.current = null;
-    }
-    const recognition = activeRef.current;
-    activeRef.current = null;
-    setListening(false);
-    if (!recognition) {
-      return;
-    }
-    recognition.onend = null;
-    recognition.onerror = null;
-    recognition.onresult = null;
-    try {
-      recognition.abort();
-    } catch {
-      // Some browsers throw when the recognizer has already ended.
-    }
+  const [phase, setPhase] = useState<VoiceInputPhase>("idle");
+  const [supported, setSupported] = useState(false);
+  const sessionRef = useRef<Session | null>(null);
+  const callbacks = useRef({ onTranscript, onError });
+  useLayoutEffect(() => {
+    callbacks.current = { onTranscript, onError };
+  }, [onTranscript, onError]);
+  useEffect(() => {
+    setSupported(
+      window.isSecureContext &&
+        !!navigator.mediaDevices?.getUserMedia &&
+        recordingMimeType() !== null,
+    );
   }, []);
 
-  const listen = useCallback(
-    (baseText: string) => {
-      if (!Recognition) {
-        return;
-      }
-      const recognition = new Recognition();
-      let latestText = baseText;
-      let lastError: SpeechRecognitionErrorKind | null = null;
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-      recognition.lang = getSpeechRecognitionLanguage(
-        locale,
-        navigator.language,
-      );
-      recognition.onresult = (event) => {
-        latestText = appendSpeechTranscript(
-          baseText,
-          readSpeechRecognitionTranscript(event.results).text,
-        );
-        handlersRef.current.setText(latestText);
-      };
-      recognition.onerror = (event) => {
-        lastError = mapSpeechRecognitionError(event.error);
-        if (
-          lastError !== "cancelled" &&
-          !shouldRestartSpeechRecognition(lastError)
-        ) {
-          handlersRef.current.onError(lastError);
+  const abort = useCallback(() => {
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    if (session) {
+      session.controller.abort();
+      const recorder = session.recorder;
+      if (recorder) {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        recorder.onerror = null;
+        if (recorder.state !== "inactive") {
+          try {
+            recorder.stop();
+          } catch {
+            /* Already stopped by the browser. */
+          }
         }
-      };
-      recognition.onend = () => {
-        if (!shouldRestartSpeechRecognition(lastError)) {
-          abort();
-          return;
-        }
-        activeRef.current = null;
-        restartTimerRef.current = setTimeout(
-          () => listen(latestText),
-          RESTART_DELAY_MS,
-        );
-      };
-      activeRef.current = recognition;
-      try {
-        recognition.start();
-        setListening(true);
-      } catch {
-        abort();
-        handlersRef.current.onError("unknown");
       }
+      releaseMicrophone(session);
+      session.chunks = [];
+    }
+    setPhase("idle");
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!enabled) abort();
+    return abort;
+  }, [abort, enabled, scope]);
+
+  const fail = useCallback(
+    (session: Session, code: VoiceInputErrorCode) => {
+      if (sessionRef.current !== session) return;
+      abort();
+      callbacks.current.onError(code);
     },
-    [Recognition, abort, locale],
+    [abort],
   );
 
-  /** Ends dictation but keeps the words the browser is still finishing. */
   const stop = useCallback(() => {
-    const recognition = activeRef.current;
-    if (!recognition) {
+    const session = sessionRef.current;
+    if (!session) return;
+    if (!session.recorder) {
       abort();
       return;
     }
-    recognition.onend = abort;
-    recognition.onerror = null;
+    if (session.recorder.state === "inactive") return;
+    setPhase("stopping");
+    clearTimeout(session.timer);
+    // A recorder that never dispatches stop must still release the device.
+    session.timer = setTimeout(() => fail(session, "failed"), 5000);
     try {
-      recognition.stop();
+      session.recorder.stop();
     } catch {
-      abort();
+      fail(session, "failed");
     }
-  }, [abort]);
+  }, [abort, fail]);
 
-  const toggle = useCallback(() => {
-    if (listening) {
-      stop();
-    } else if (!disabled) {
-      listen(text);
+  const start = useCallback(async () => {
+    if (!enabled || sessionRef.current) return;
+    const mimeType = recordingMimeType();
+    if (!supported || !mimeType) {
+      callbacks.current.onError("unsupported");
+      return;
     }
-  }, [disabled, listen, listening, stop, text]);
-
-  useEffect(() => {
-    if (disabled) {
-      abort();
+    const session: Session = {
+      controller: new AbortController(),
+      chunks: [],
+      bytes: 0,
+    };
+    sessionRef.current = session;
+    setPhase("starting");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Permission can resolve after Cancel, navigation or account switching.
+      if (sessionRef.current !== session) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      session.stream = stream;
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        audioBitsPerSecond: 64000,
+      });
+      session.recorder = recorder;
+      recorder.ondataavailable = (event) => {
+        if (sessionRef.current !== session || !event.data.size) return;
+        session.bytes += event.data.size;
+        if (session.bytes > maxBytes) {
+          fail(session, "too_large");
+          return;
+        }
+        session.chunks.push(event.data);
+      };
+      recorder.onerror = () => fail(session, "failed");
+      recorder.onstop = () => {
+        if (sessionRef.current !== session) return;
+        releaseMicrophone(session);
+        setPhase("stopping");
+        const audio = new Blob(session.chunks, {
+          type: recorder.mimeType || mimeType,
+        });
+        session.chunks = [];
+        if (!audio.size) {
+          fail(session, "no_speech");
+          return;
+        }
+        // Bound the whole HTTP exchange as well as the backend's provider call.
+        session.timer = setTimeout(() => fail(session, "failed"), 155000);
+        void transcribeAudio(audio, session.controller.signal)
+          .then((text) => {
+            if (sessionRef.current !== session) return;
+            abort();
+            callbacks.current.onTranscript(text);
+          })
+          .catch((error: unknown) => {
+            fail(
+              session,
+              error instanceof VoiceInputError ? error.code : "failed",
+            );
+          });
+      };
+      recorder.start(250);
+      setPhase("listening");
+      session.timer = setTimeout(stop, maxSeconds * 1000);
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "";
+      fail(
+        session,
+        name === "NotAllowedError"
+          ? "permission_denied"
+          : name === "NotFoundError" || name === "NotReadableError"
+            ? "microphone_unavailable"
+            : "failed",
+      );
     }
-  }, [abort, disabled]);
+  }, [abort, enabled, fail, maxBytes, maxSeconds, stop, supported]);
 
-  useEffect(() => abort, [abort]);
-
-  return { supported: Recognition !== null, listening, toggle, abort };
+  return { phase, supported, start, stop, abort };
 }

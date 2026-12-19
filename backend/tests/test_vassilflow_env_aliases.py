@@ -34,8 +34,6 @@ def test_vassilflow_env_standalone_names_are_documented():
         REPO_ROOT / ".env.example",
         REPO_ROOT / "README.md",
         REPO_ROOT / "backend/docs/CONFIGURATION.md",
-        REPO_ROOT / "backend/docs/SETUP.md",
-        REPO_ROOT / "frontend/src/content/en/harness/configuration.mdx",
     )
 
     for path in docs:

@@ -1,10 +1,14 @@
 import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
+export { fetchAgentsApiEnabled } from "@/core/features/api";
 
+import { productOf } from "./catalog";
 import type {
   Agent,
   AgentCatalog,
+  AgentPackage,
   AgentProductMetadata,
+  CatalogAgent,
   CreateAgentRequest,
   UpdateAgentRequest,
 } from "./types";
@@ -53,35 +57,8 @@ type AgentWire = Omit<Agent, "product"> & {
   product?: AgentProductWire;
 };
 
-function legacyCustomAgentProduct(agent: AgentWire): AgentProductMetadata {
-  return {
-    id: `personal:${agent.name}`,
-    display_name: agent.name,
-    origin: "personal",
-    category: "custom",
-    icon: "bot",
-    status: "available",
-    required_tools: [],
-    missing_requirements: [],
-    degraded_requirements: [],
-    readiness: [],
-    data_access: [],
-    starter_prompts: [],
-    chat_extension: null,
-    launch: {
-      kind: "chat",
-      path: `/workspace/agents/${agent.name}/chats/new`,
-      project_kind: null,
-    },
-    management: {
-      can_edit: true,
-      can_delete: true,
-    },
-  };
-}
-
-function normalizeAgent(agent: AgentWire): Agent {
-  const fallback = legacyCustomAgentProduct(agent);
+function normalizeAgent(agent: AgentWire): CatalogAgent {
+  const fallback = productOf({ ...agent, product: undefined });
   const product = agent.product;
   return {
     ...agent,
@@ -106,8 +83,8 @@ function normalizeAgent(agent: AgentWire): Agent {
 export async function listAgents(): Promise<Agent[]> {
   const res = await fetch(`${getBackendBaseURL()}/api/agents`);
   if (!res.ok) throw new Error(`Failed to load agents: ${res.statusText}`);
-  const data = (await res.json()) as { agents: AgentWire[] };
-  return data.agents.map(normalizeAgent);
+  const data = (await res.json()) as { agents: Agent[] };
+  return data.agents;
 }
 
 export async function listAgentCatalog(): Promise<AgentCatalog> {
@@ -126,10 +103,19 @@ export async function listAgentCatalog(): Promise<AgentCatalog> {
   };
 }
 
+export async function listAgentToolGroups(): Promise<string[]> {
+  const res = await fetch(`${getBackendBaseURL()}/api/agent-tool-groups`);
+  if (!res.ok) {
+    throw new Error(`Failed to load agent tool groups: ${res.statusText}`);
+  }
+  const data = (await res.json()) as { tool_groups: string[] };
+  return data.tool_groups;
+}
+
 export async function getAgent(name: string): Promise<Agent> {
   const res = await fetch(`${getBackendBaseURL()}/api/agents/${name}`);
   if (!res.ok) throw new Error(`Agent '${name}' not found`);
-  return normalizeAgent((await res.json()) as AgentWire);
+  return res.json() as Promise<Agent>;
 }
 
 export async function createAgent(request: CreateAgentRequest): Promise<Agent> {
@@ -145,7 +131,55 @@ export async function createAgent(request: CreateAgentRequest): Promise<Agent> {
     }
     throw new Error(err.detail ?? `Failed to create agent: ${res.statusText}`);
   }
-  return normalizeAgent((await res.json()) as AgentWire);
+  return res.json() as Promise<Agent>;
+}
+
+export async function exportAgentPackage(name: string): Promise<AgentPackage> {
+  const res = await fetch(
+    `${getBackendBaseURL()}/api/agents/${encodeURIComponent(name)}/export`,
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(err.detail ?? `Failed to export agent: ${res.statusText}`);
+  }
+  return res.json() as Promise<AgentPackage>;
+}
+
+export async function importAgentPackage(
+  agentPackage: unknown,
+  name?: string,
+): Promise<Agent> {
+  const query = name ? `?name=${encodeURIComponent(name)}` : "";
+  const res = await fetch(`${getBackendBaseURL()}/api/agents/import${query}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(agentPackage),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as {
+      detail?: unknown;
+    } | null;
+    const detail = err?.detail;
+    const message = Array.isArray(detail)
+      ? detail
+          .filter(
+            (issue): issue is { msg: string } =>
+              typeof issue === "object" &&
+              issue !== null &&
+              "msg" in issue &&
+              typeof issue.msg === "string" &&
+              issue.msg.trim().length > 0,
+          )
+          .map((issue) => issue.msg)
+          .join("; ")
+      : typeof detail === "string"
+        ? detail
+        : null;
+    throw new Error(
+      message?.trim() ? message : `Failed to import agent: ${res.statusText}`,
+    );
+  }
+  return res.json() as Promise<Agent>;
 }
 
 export async function updateAgent(
@@ -161,7 +195,7 @@ export async function updateAgent(
     const err = (await res.json().catch(() => ({}))) as { detail?: string };
     throw new Error(err.detail ?? `Failed to update agent: ${res.statusText}`);
   }
-  return normalizeAgent((await res.json()) as AgentWire);
+  return res.json() as Promise<Agent>;
 }
 
 export async function deleteAgent(name: string): Promise<void> {

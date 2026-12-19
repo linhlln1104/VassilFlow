@@ -1,7 +1,12 @@
-"""Live integration tests for VassilFlowClient with real API.
+"""Live integration tests for VassilFlowClient with real external APIs.
 
 These tests require a working config.yaml with valid API credentials.
-They are skipped in CI/default local test runs and must be run explicitly:
+They can incur API costs and create local sandboxes, artifacts, or files.
+They are skipped in CI and default test runs and must be run explicitly:
+
+    make test-live
+
+For direct pytest invocation, set the explicit opt-in flag:
 
     VASSILFLOW_RUN_LIVE_TESTS=1 PYTHONPATH=. uv run pytest tests/test_client_live.py -v -s
 """
@@ -16,12 +21,16 @@ from vassilflow.client import StreamEvent, VassilFlowClient
 from vassilflow.sandbox.security import is_host_bash_allowed
 from vassilflow.uploads.manager import PathTraversalError
 
-# Skip entire module unless the operator explicitly opts into live provider calls.
+pytestmark = pytest.mark.live
+
+_LIVE_TEST_OPT_IN = "VASSILFLOW_RUN_LIVE_TESTS"
+
+# Skip the entire module unless every live-test precondition is satisfied.
 _skip_reason = None
 if os.environ.get("CI"):
     _skip_reason = "Live tests skipped in CI"
-elif os.environ.get("VASSILFLOW_RUN_LIVE_TESTS") != "1":
-    _skip_reason = "Live tests require VASSILFLOW_RUN_LIVE_TESTS=1"
+elif os.environ.get(_LIVE_TEST_OPT_IN) != "1":
+    _skip_reason = f"Set {_LIVE_TEST_OPT_IN}=1 to run live tests with real external APIs"
 elif not Path(__file__).resolve().parents[2].joinpath("config.yaml").exists():
     _skip_reason = "No config.yaml found — live tests require valid API credentials"
 

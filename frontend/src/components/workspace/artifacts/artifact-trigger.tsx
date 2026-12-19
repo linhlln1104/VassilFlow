@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/workspace/tooltip";
 import { useI18n } from "@/core/i18n/hooks";
 
-import { useMaybeSidecar } from "../sidecar";
+import { useMaybeSidecar } from "../sidecar/context";
 
 import { useArtifacts } from "./context";
 

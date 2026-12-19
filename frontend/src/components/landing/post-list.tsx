@@ -1,7 +1,9 @@
 import Link from "next/link";
 
-import { getBlogRoute, normalizeTagSlug, type BlogPost } from "@/core/blog";
+import { type BlogPost, getBlogRoute, normalizeTagSlug } from "@/core/blog";
 import { cn } from "@/lib/utils";
+
+import { PostByline } from "./post-byline";
 
 type PostListProps = {
   description?: string;
@@ -118,7 +120,9 @@ export function PostList({ description, posts, title }: PostListProps) {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-12 px-6">
       <header className="space-y-4">
-        <h2 className="text-foreground text-4xl font-semibold">{title}</h2>
+        <h2 className="text-foreground text-4xl font-semibold tracking-tight">
+          {title}
+        </h2>
         {description ? (
           <p className="text-secondary-foreground">{description}</p>
         ) : null}
@@ -140,14 +144,15 @@ export function PostList({ description, posts, title }: PostListProps) {
                 />
                 <Link
                   href={getBlogRoute(post.slug)}
-                  className="text-foreground hover:text-primary block text-2xl font-semibold transition-colors"
+                  className="text-foreground hover:text-primary block text-2xl font-semibold tracking-tight transition-colors"
                 >
                   {post.title}
                 </Link>
+                <PostByline authors={post.metadata.authors} />
               </div>
 
               {post.metadata.description ? (
-                <p className="text-secondary-foreground leading-10">
+                <p className="text-secondary-foreground leading-7">
                   {post.metadata.description}
                 </p>
               ) : null}

@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Localized documentation links", () => {
-  test.describe.configure({ timeout: 60_000 });
-
   test("keeps English card navigation in the English docs", async ({
     page,
   }) => {
@@ -52,5 +50,52 @@ test.describe("Localized documentation links", () => {
       /\/en\/docs\/application\/agents-and-threads$/,
     );
     await expect(page.locator("main h1")).toContainText("Agents and Threads");
+  });
+
+  test("localizes Chinese Markdown links in quick start", async ({ page }) => {
+    await page.goto("/zh/docs/application/quick-start");
+
+    const link = page.locator("main p").getByRole("link", { name: "配置" });
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute(
+      "href",
+      "/zh/docs/application/configuration",
+    );
+
+    await link.click();
+    await expect(page).toHaveURL(/\/zh\/docs\/application\/configuration$/);
+    await expect(page.locator("main h1")).toContainText("配置");
+  });
+
+  test("excludes non-documentation app routes from the docs navigation", async ({
+    page,
+  }) => {
+    await page.goto("/en/docs");
+
+    const invalidDocsLinks = page.locator(
+      ["auth", "blog", "login", "setup", "workspace"]
+        .map((root) => `a[href^="/en/docs/${root}"]`)
+        .join(", "),
+    );
+    await expect(invalidDocsLinks).toHaveCount(0);
+  });
+
+  test("uses valid repository links for documentation feedback and edits", async ({
+    page,
+  }) => {
+    await page.goto("/en/docs/application/quick-start");
+
+    await expect(
+      page.getByRole("link", { name: "Question? Give us feedback" }),
+    ).toHaveAttribute(
+      "href",
+      /github\.com\/linhlln1104\/VassilFlow\/issues\/new/,
+    );
+    await expect(
+      page.getByRole("link", { name: "Edit this page" }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/linhlln1104/VassilFlow/tree/main/frontend/src/content/en/application/quick-start.mdx",
+    );
   });
 });

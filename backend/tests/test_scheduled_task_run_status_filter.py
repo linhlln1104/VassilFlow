@@ -10,11 +10,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.gateway.authz import AuthContext
 from app.gateway.routers import scheduled_tasks
+from vassilflow.persistence.run.model import RunRow
 from vassilflow.persistence.scheduled_task_runs import ScheduledTaskRunRepository
 from vassilflow.persistence.scheduled_task_runs.model import ScheduledTaskRunRow
-from vassilflow.persistence.scheduled_task_runs.sql import ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES
 from vassilflow.persistence.scheduled_tasks import ScheduledTaskRepository
-from vassilflow.persistence.scheduled_tasks.model import ScheduledTaskRow, ScheduledTaskRunStatus
+from vassilflow.persistence.scheduled_tasks.model import (
+    ACTIVE_RUN_STATUSES,
+    TERMINAL_RUN_STATUSES,
+    ScheduledTaskRow,
+    ScheduledTaskRunStatus,
+)
 
 URL = "/api/scheduled-tasks/task-1/runs"
 NOW = datetime(2026, 9, 12, tzinfo=UTC)
@@ -31,6 +36,8 @@ async def history(monkeypatch):
         async with engine.begin() as connection:
             await connection.run_sync(ScheduledTaskRow.__table__.create)
             await connection.run_sync(ScheduledTaskRunRow.__table__.create)
+            # History rows join their durable run for token totals and summaries.
+            await connection.run_sync(RunRow.__table__.create)
         sf = async_sessionmaker(engine, expire_on_commit=False)
         async with sf() as session:
             for task_id, owner in [("task-1", "user-1"), ("task-other", "user-1"), ("task-foreign", "user-2"), ("task-empty", "user-1")]:
@@ -120,7 +127,7 @@ async def test_each_occurrence_status_is_supported(history, status):
 @pytest.mark.asyncio
 async def test_occurrence_status_contract_is_shared_with_openapi(history):
     statuses = {status.value for status in ScheduledTaskRunStatus}
-    assert statuses == set(ACTIVE_RUN_STATUSES) | TERMINAL_RUN_STATUSES
+    assert statuses == ACTIVE_RUN_STATUSES | TERMINAL_RUN_STATUSES
 
     response = await history.client.get("/openapi.json")
     assert response.status_code == 200

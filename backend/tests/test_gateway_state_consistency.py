@@ -6,7 +6,7 @@ hashing is stubbed only where a barrier is needed to reproduce an interleaving.
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -25,6 +25,7 @@ from vassilflow.persistence.base import Base
 from vassilflow.persistence.thread_meta.model import ThreadMetaRow
 from vassilflow.persistence.thread_meta.sql import ThreadMetaRepository
 from vassilflow.persistence.user.model import UserRow
+from vassilflow.runtime.runs.manager import RunManager
 from vassilflow.runtime.user_context import reset_current_user, set_current_user
 
 
@@ -75,11 +76,11 @@ async def test_competing_initializations_have_one_winner(session_factories, monk
 async def test_independent_repositories_cannot_both_initialize(session_factories):
     repositories = [SQLiteUserRepository(factory) for factory in session_factories]
     outcomes = await asyncio.gather(
-        *[repository.create_initial_admin(User(email=f"admin-{index}@example.com", password_hash="hash", system_role="admin")) for index, repository in enumerate(repositories)],
+        *[repository.create_first_admin(User(email=f"admin-{index}@example.com", password_hash="hash", system_role="admin")) for index, repository in enumerate(repositories)],
         return_exceptions=True,
     )
     assert sum(isinstance(outcome, User) for outcome in outcomes) == 1
-    assert sum(isinstance(outcome, ValueError) for outcome in outcomes) == 1
+    assert sum(outcome is None for outcome in outcomes) == 1
     assert await repositories[0].count_admin_users() == 1
 
 
@@ -119,13 +120,12 @@ async def test_rehash_updates_only_the_hash(session_factories):
     original = await repository.create_user(User(email="before@example.com", password_hash="$dfv1$legacy", system_role="admin"))
     newer = await competing.get_user_by_id(str(original.id))
     newer.email = "after@example.com"
-    newer.system_role = "user"
     newer.needs_setup = True
     await competing.update_user(newer)
     applied = await repository.rehash_password(str(original.id), expected_password_hash=original.password_hash, expected_token_version=original.token_version, password_hash="$dfv2$upgraded")
     assert applied is True
     persisted = await repository.get_user_by_id(str(original.id))
-    assert (persisted.email, persisted.system_role, persisted.needs_setup) == ("after@example.com", "user", True)
+    assert (persisted.email, persisted.system_role, persisted.needs_setup) == ("after@example.com", "admin", True)
     assert persisted.password_hash == "$dfv2$upgraded"
     assert persisted.token_version == 0
 
@@ -191,9 +191,11 @@ async def test_checkpoint_delete_failure_retains_owner_and_retry_succeeds(sessio
     app = FastAPI()
     app.state.thread_store = repository
     app.state.checkpointer = saver
+    app.state.run_manager = RunManager()
+    app.state.run_store = None
+    app.state.run_event_store = None
     dispatcher = SimpleNamespace(prepare_thread_deleted=AsyncMock(return_value="intent"), abort_source=AsyncMock(), commit_thread_deleted=AsyncMock())
     app.state.thread_lifecycle_dispatcher = dispatcher
-    monkeypatch.setattr(threads, "get_memory_queue", lambda: SimpleNamespace(discard_thread=Mock()))
     monkeypatch.setattr(threads, "_delete_thread_data", lambda *_args, **_kwargs: threads.ThreadDeleteResponse(success=True, message="test cleanup"))
 
     async def assert_other_denied():
@@ -210,7 +212,7 @@ async def test_checkpoint_delete_failure_retains_owner_and_retry_succeeds(sessio
     try:
         with pytest.raises(HTTPException) as deletion:
             await threads.delete_thread_data(thread_id=thread_id, request=_request_for(app, "owner"))
-        assert deletion.value.status_code == 503
+        assert deletion.value.status_code == 500
         assert await repository.get(thread_id, user_id="owner") is not None
         assert await saver.aget_tuple(config) is not None
         dispatcher.abort_source.assert_awaited_once()

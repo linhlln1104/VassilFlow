@@ -1,143 +1,196 @@
-import { useEffect, useRef } from "react";
+import {
+  readConversationReferences,
+  type ConversationReference,
+} from "@/core/conversation-references";
+import {
+  readSuggestionTemplatePlaceholder,
+  type SuggestionTemplatePlaceholder,
+} from "@/core/suggestions/placeholders";
 
-const DRAFT_PREFIX = "vassilflow:composer-draft:";
-const SAVE_DELAY_MS = 300;
+const COMPOSER_DRAFT_VERSION = 1;
+const COMPOSER_DRAFT_PREFIX = "vassilflow:composer-draft:v1";
 
-/** Reads or writes per-tab storage; a blocked or full store never breaks typing. */
-function withStorage<T>(run: (storage: Storage) => T): T | null {
+export type ComposerDraft = {
+  text: string;
+  skillName: string | null;
+  conversationReferences?: ConversationReference[];
+  suggestionPlaceholder?: SuggestionTemplatePlaceholder;
+};
+
+export type ComposerDraftStorage = Pick<
+  Storage,
+  "getItem" | "setItem" | "removeItem"
+>;
+
+export function getSessionComposerDraftStorage(): ComposerDraftStorage | null {
   try {
-    return typeof window === "undefined" ? null : run(window.sessionStorage);
+    if (typeof window === "undefined") {
+      return null;
+    }
+    return window.sessionStorage;
   } catch {
     return null;
   }
 }
 
-export function composerDraftKey({
+export function buildComposerDraftKey({
   userId,
   agentName,
   threadId,
 }: {
   userId: string;
-  agentName: string;
+  agentName?: string | null;
   threadId: string;
-}): string {
-  return (
-    DRAFT_PREFIX +
-    [userId, agentName, threadId].map(encodeURIComponent).join(":")
-  );
+}) {
+  return [
+    COMPOSER_DRAFT_PREFIX,
+    encodeURIComponent(userId ? userId : "anonymous"),
+    encodeURIComponent(agentName ?? "lead-agent"),
+    encodeURIComponent(threadId),
+  ].join(":");
 }
 
-export function readComposerDraft(key: string): string {
-  return withStorage((storage) => storage.getItem(key)) ?? "";
-}
-
-export function writeComposerDraft(key: string, text: string): void {
-  withStorage((storage) =>
-    text ? storage.setItem(key, text) : storage.removeItem(key),
-  );
-}
-
-/** Drops every saved draft, so signing out leaves none for the next person. */
-export function clearComposerDrafts(): void {
-  withStorage((storage) => {
-    for (const key of Object.keys(storage)) {
-      if (key.startsWith(DRAFT_PREFIX)) storage.removeItem(key);
+export function readComposerDraft(
+  storage: ComposerDraftStorage | null | undefined,
+  key: string,
+): ComposerDraft | null {
+  try {
+    if (!storage) {
+      return null;
     }
-  });
+    const raw = storage.getItem(key);
+    if (!raw) {
+      return null;
+    }
+
+    const parsed = JSON.parse(raw) as {
+      version?: unknown;
+      text?: unknown;
+      skillName?: unknown;
+      conversationReferences?: unknown;
+      suggestionPlaceholder?: unknown;
+    };
+    if (
+      parsed.version !== COMPOSER_DRAFT_VERSION ||
+      typeof parsed.text !== "string" ||
+      !(parsed.skillName === null || typeof parsed.skillName === "string")
+    ) {
+      return null;
+    }
+
+    const references = Array.isArray(parsed.conversationReferences)
+      ? readConversationReferences({
+          conversation_references: parsed.conversationReferences.map(
+            (item: unknown) => {
+              if (!item || typeof item !== "object") return null;
+              const value = item as Record<string, unknown>;
+              return {
+                thread_id: value.threadId,
+                title: value.title,
+                agent_name: value.agentName,
+              };
+            },
+          ),
+        })
+      : [];
+    const suggestionPlaceholder = readSuggestionTemplatePlaceholder(
+      parsed.suggestionPlaceholder,
+      parsed.text,
+    );
+    return {
+      ...(references.length ? { conversationReferences: references } : {}),
+      ...(suggestionPlaceholder ? { suggestionPlaceholder } : {}),
+      text: parsed.text,
+      skillName: parsed.skillName,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeComposerDraft(
+  storage: ComposerDraftStorage | null | undefined,
+  key: string,
+  draft: ComposerDraft,
+) {
+  try {
+    if (!storage) {
+      return;
+    }
+    if (
+      !draft.text &&
+      !draft.skillName &&
+      !draft.conversationReferences?.length
+    ) {
+      storage.removeItem(key);
+      return;
+    }
+
+    storage.setItem(
+      key,
+      JSON.stringify({
+        version: COMPOSER_DRAFT_VERSION,
+        text: draft.text,
+        skillName: draft.skillName,
+        ...(draft.conversationReferences?.length
+          ? { conversationReferences: draft.conversationReferences }
+          : {}),
+        suggestionPlaceholder: draft.suggestionPlaceholder,
+      }),
+    );
+  } catch {
+    // Browser storage can be disabled or full; drafting must keep working.
+  }
+}
+
+export function clearComposerDraft(
+  storage: ComposerDraftStorage | null | undefined,
+  key: string,
+) {
+  try {
+    if (!storage) {
+      return;
+    }
+    storage.removeItem(key);
+  } catch {
+    // Browser storage can be disabled; sending must keep working.
+  }
 }
 
 /**
- * Keeps the unsent composer text of each conversation for this browser tab.
- * All new conversations of one agent share a single draft, because their
- * thread id is generated again on every visit.
+ * Clear a stored draft only while it still holds the text that was sent and
+ * has no unfinished template of its own.
+ * A send can be dispatched after its composer is gone, by which time another
+ * composer may have saved a different draft under the same key.
  */
-export function useComposerDraft({
-  userId,
-  agentName,
-  threadId,
-  isNewThread,
-  text,
-  setText,
-}: {
-  userId: string;
-  agentName: string;
-  threadId: string;
-  isNewThread: boolean;
-  text: string;
-  setText: (text: string) => void;
-}): void {
-  const key = composerDraftKey({
-    userId,
-    agentName,
-    threadId: isNewThread ? "new" : threadId,
-  });
-  const activeRef = useRef<{
-    key: string;
-    threadId: string;
-    text: string;
-  } | null>(null);
-  // Text just handed to setText; renders before it lands still show old text.
-  const restoringRef = useRef<string | null>(null);
-  const textRef = useRef(text);
-  textRef.current = text;
+export function retireSentComposerDraft(
+  storage: ComposerDraftStorage | null | undefined,
+  key: string,
+  sentTexts: readonly string[],
+) {
+  const stored = readComposerDraft(storage, key);
+  if (
+    stored &&
+    (stored.skillName ||
+      stored.suggestionPlaceholder ||
+      !sentTexts.includes(stored.text))
+  ) {
+    return;
+  }
+  clearComposerDraft(storage, key);
+}
 
-  useEffect(() => {
-    const previous = activeRef.current;
-    if (previous?.key === key) {
-      previous.threadId = threadId;
-      return;
-    }
-    if (previous?.threadId === threadId) {
-      // The same conversation was just created: its draft moves with it.
-      // Update it in place: a pending save still holds this object.
-      writeComposerDraft(previous.key, "");
-      writeComposerDraft(key, previous.text);
-      previous.key = key;
-      return;
-    }
-    if (previous) {
-      writeComposerDraft(previous.key, previous.text);
-    }
-    const saved = readComposerDraft(key);
-    activeRef.current = { key, threadId, text: saved };
-    if (saved !== textRef.current) {
-      restoringRef.current = saved;
-      setText(saved);
-    }
-  }, [key, setText, threadId]);
+export function resolveComposerDraft(
+  draft: ComposerDraft,
+  enabledSkillNames: ReadonlySet<string>,
+): ComposerDraft {
+  if (!draft.skillName || enabledSkillNames.has(draft.skillName)) {
+    return draft;
+  }
 
-  useEffect(() => {
-    const active = activeRef.current;
-    if (!active) {
-      return;
-    }
-    if (restoringRef.current !== null) {
-      if (restoringRef.current !== text) {
-        return;
-      }
-      restoringRef.current = null;
-    }
-    active.text = text;
-    if (!text) {
-      writeComposerDraft(active.key, "");
-      return;
-    }
-    const timer = setTimeout(
-      () => writeComposerDraft(active.key, active.text),
-      SAVE_DELAY_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [text]);
-
-  useEffect(() => {
-    const flush = () => {
-      const active = activeRef.current;
-      if (active) writeComposerDraft(active.key, active.text);
-    };
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      flush();
-    };
-  }, []);
+  return {
+    ...draft,
+    text: `/${draft.skillName}${draft.text ? ` ${draft.text}` : ""}`,
+    skillName: null,
+  };
 }

@@ -10,11 +10,11 @@ Tests:
 
 import sys
 from datetime import UTC, datetime
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from vassilflow.config.database_config import DEFAULT_SQLITE_FILENAME, DatabaseConfig
+from vassilflow.config.database_config import DatabaseConfig
 from vassilflow.runtime.runs.store.memory import MemoryRunStore
 
 # -- DatabaseConfig --
@@ -28,41 +28,31 @@ class TestDatabaseConfig:
 
     def test_sqlite_paths_unified(self):
         c = DatabaseConfig(backend="sqlite", sqlite_dir="./mydata")
-        assert c.sqlite_path.endswith(DEFAULT_SQLITE_FILENAME)
+        assert c.sqlite_path.endswith("vassilflow.db")
         assert "mydata" in c.sqlite_path
         # Backward-compatible aliases point to the same file
         assert c.checkpointer_sqlite_path == c.sqlite_path
         assert c.app_sqlite_path == c.sqlite_path
 
-    def test_sqlite_filename_is_vassilflow_db(self):
-        assert DEFAULT_SQLITE_FILENAME == "vassilflow.db"
-
-    def test_sqlite_path_uses_current_file_even_when_other_files_exist(self, tmp_path):
-        old_db = tmp_path / "old-runtime.db"
-        old_db.write_text("old", encoding="utf-8")
-
-        c = DatabaseConfig(backend="sqlite", sqlite_dir=str(tmp_path))
-
-        assert c.sqlite_path == str((tmp_path / DEFAULT_SQLITE_FILENAME).resolve())
-
-    def test_sqlite_path_prefers_current_file_when_present(self, tmp_path):
-        current_db = tmp_path / DEFAULT_SQLITE_FILENAME
-        current_db.write_text("current", encoding="utf-8")
-
-        c = DatabaseConfig(backend="sqlite", sqlite_dir=str(tmp_path))
-
-        assert c.sqlite_path == str(current_db.resolve())
-
     def test_app_sqlalchemy_url_sqlite(self):
         c = DatabaseConfig(backend="sqlite", sqlite_dir="./data")
         url = c.app_sqlalchemy_url
         assert url.startswith("sqlite+aiosqlite:///")
-        assert DEFAULT_SQLITE_FILENAME in url
+        assert "vassilflow.db" in url
 
     def test_app_sqlalchemy_url_postgres(self):
         c = DatabaseConfig(
             backend="postgres",
             postgres_url="postgresql://u:p@h:5432/db",
+        )
+        url = c.app_sqlalchemy_url
+        assert url.startswith("postgresql+asyncpg://")
+        assert "u:p@h:5432/db" in url
+
+    def test_app_sqlalchemy_url_postgres_short_scheme(self):
+        c = DatabaseConfig(
+            backend="postgres",
+            postgres_url="postgres://u:p@h:5432/db",
         )
         url = c.app_sqlalchemy_url
         assert url.startswith("postgresql+asyncpg://")
@@ -80,6 +70,65 @@ class TestDatabaseConfig:
         c = DatabaseConfig(backend="memory")
         with pytest.raises(ValueError, match="No SQLAlchemy URL"):
             _ = c.app_sqlalchemy_url
+
+    def test_postgres_schema_default_empty(self):
+        c = DatabaseConfig()
+        assert c.postgres_schema == ""
+
+    @pytest.mark.parametrize("schema", ["vassilflow", "my_schema", "_private", "s", "a" * 63])
+    def test_postgres_schema_accepts_valid_identifier(self, schema):
+        c = DatabaseConfig(backend="postgres", postgres_url="postgresql://u:p@h:5432/db", postgres_schema=schema)
+        assert c.postgres_schema == schema
+
+    @pytest.mark.parametrize(
+        "schema",
+        [
+            "1abc",
+            "a b",
+            "a;b",
+            "a-b",
+            "a" * 64,
+            'a"b',
+            "MySchema",
+            "Orders",
+            "Public",
+            # Trailing/leading whitespace must be rejected: a ``$``-anchored
+            # ``re.match`` accepts a single trailing ``\n``, which would create a
+            # quoted schema literally named ``vassilflow\n`` while the unquoted
+            # search_path folds to ``vassilflow`` and misses it (tables land in
+            # ``public``). ``re.fullmatch`` on an unanchored pattern rejects it.
+            "vassilflow\n",
+            "vassilflow\t",
+            "\nvassilflow",
+            "vassilflow ",
+        ],
+    )
+    def test_postgres_schema_rejects_invalid_identifier(self, schema):
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            DatabaseConfig(backend="postgres", postgres_url="postgresql://u:p@h:5432/db", postgres_schema=schema)
+
+    def test_postgres_schema_does_not_pollute_url(self):
+        c = DatabaseConfig(backend="postgres", postgres_url="postgresql://u:p@h:5432/db", postgres_schema="vassilflow")
+        url = c.app_sqlalchemy_url
+        assert "vassilflow" not in url.replace("/db", "")
+        assert url.startswith("postgresql+asyncpg://")
+
+    def test_sync_postgres_url_uses_configured_schema(self):
+        c = DatabaseConfig(backend="postgres", postgres_url="postgresql://u:p@h:5432/db", postgres_schema="vassilflow")
+        url = c.app_sync_sqlalchemy_url
+        assert url.startswith("postgresql+psycopg://")
+        assert "options=-c%20search_path%3Dvassilflow" in url
+
+    def test_sync_postgres_url_preserves_existing_libpq_options(self):
+        c = DatabaseConfig(
+            backend="postgres",
+            postgres_url="postgresql://u:p@h:5432/db?options=-c%20statement_timeout%3D5000",
+            postgres_schema="vassilflow",
+        )
+        url = c.app_sync_sqlalchemy_url
+        assert "options=-c%20statement_timeout%3D5000%20-c%20search_path%3Dvassilflow" in url
 
 
 # -- MemoryRunStore --
@@ -171,6 +220,20 @@ class TestMemoryRunStore:
         assert [r["run_id"] for r in rows] == ["r4", "r3"]
 
     @pytest.mark.anyio
+    async def test_list_by_thread_keyset_cursor(self, store):
+        for i in range(5):
+            await store.put(f"r{i}", thread_id="t1", created_at=f"2024-01-0{i + 1}T00:00:00+00:00")
+        first = await store.list_by_thread("t1", limit=2)
+        assert [r["run_id"] for r in first] == ["r4", "r3"]
+        second = await store.list_by_thread(
+            "t1",
+            limit=2,
+            before_created_at=first[-1]["created_at"],
+            before_run_id=first[-1]["run_id"],
+        )
+        assert [r["run_id"] for r in second] == ["r2", "r1"]
+
+    @pytest.mark.anyio
     async def test_delete_keeps_thread_index_consistent(self, store):
         await store.put("r1", thread_id="t1")
         await store.put("r2", thread_id="t1")
@@ -218,19 +281,24 @@ class TestMemoryRunStore:
 
     @pytest.mark.anyio
     async def test_aggregate_tokens_by_thread_matches_full_scan_reference(self, store):
+        from vassilflow.runtime.runs.store.base import SETTLED_TOKEN_RUN_STATUSES
+
         plan = [
             ("r0", "t1", "success", "m-a", 10),
             ("r1", "t1", "error", "m-b", 20),
-            ("r2", "t1", "running", "m-a", 7),
-            ("r3", "t2", "success", "m-a", 999),
-            ("r4", "t1", "pending", "m-a", 3),
+            ("r2", "t1", "interrupted", "m-a", 12),
+            ("r3", "t1", "timeout", "m-c", 8),
+            ("r4", "t1", "waiting_for_input", "m-b", 5),
+            ("r5", "t1", "running", "m-a", 7),
+            ("r6", "t2", "success", "m-a", 999),
+            ("r7", "t1", "pending", "m-a", 3),
         ]
         for run_id, thread_id, status, model, tokens in plan:
             await store.put(run_id, thread_id=thread_id)
             await store.update_run_completion(run_id, status=status, model_name=model, total_tokens=tokens)
 
         def _reference(thread_id, include_active):
-            statuses = ("success", "error", "running") if include_active else ("success", "error")
+            statuses = (*SETTLED_TOKEN_RUN_STATUSES, "running") if include_active else SETTLED_TOKEN_RUN_STATUSES
             completed = [r for r in store._runs.values() if r["thread_id"] == thread_id and r.get("status") in statuses]
             return len(completed), sum(r.get("total_tokens", 0) for r in completed)
 
@@ -274,24 +342,21 @@ class TestBaseToDictMixin:
     @pytest.mark.anyio
     async def test_to_dict_and_exclude(self, tmp_path):
         """Create a temp SQLite DB with a minimal model, verify to_dict."""
-        from sqlalchemy import MetaData, String
+        from sqlalchemy import String
         from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
         from sqlalchemy.orm import Mapped, mapped_column
 
         from vassilflow.persistence.base import Base
 
-        production_tables = set(Base.metadata.tables)
-
         class _Tmp(Base):
             __tablename__ = "_tmp_test"
-            metadata = MetaData()
             id: Mapped[str] = mapped_column(String(64), primary_key=True)
             name: Mapped[str] = mapped_column(String(128))
 
         engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
         try:
             async with engine.begin() as conn:
-                await conn.run_sync(_Tmp.metadata.create_all)
+                await conn.run_sync(Base.metadata.create_all)
 
             sf = async_sessionmaker(engine, expire_on_commit=False)
             async with sf() as session:
@@ -302,9 +367,9 @@ class TestBaseToDictMixin:
                 assert obj.to_dict() == {"id": "1", "name": "hello"}
                 assert obj.to_dict(exclude={"name"}) == {"id": "1"}
                 assert "_Tmp" in repr(obj)
-            assert set(Base.metadata.tables) == production_tables
         finally:
             await engine.dispose()
+            Base.metadata.remove(_Tmp.__table__)
 
 
 # -- Engine lifecycle --
@@ -342,3 +407,111 @@ class TestEngineLifecycle:
             pytest.raises(ImportError, match="uv sync --all-packages --extra postgres"),
         ):
             await init_engine("postgres", url="postgresql+asyncpg://x:x@localhost/x")
+
+
+def _make_fake_pg_engine():
+    """Build a fake async engine whose begin()/dispose() are awaitable mocks.
+
+    Tracks ordering of conn.execute (CREATE SCHEMA) vs conn.run_sync
+    (create_all) through a shared parent mock's ``mock_calls``.
+    """
+    from unittest.mock import AsyncMock, MagicMock
+
+    calls = MagicMock()
+    conn = MagicMock()
+    # Both are awaited by the engine code, so they must return awaitables.
+    calls.execute = AsyncMock()
+    calls.run_sync = AsyncMock()
+    conn.execute = calls.execute
+    conn.run_sync = calls.run_sync
+
+    begin_cm = AsyncMock()
+    begin_cm.__aenter__.return_value = conn
+    begin_cm.__aexit__.return_value = False
+
+    engine = MagicMock()
+    engine.begin = MagicMock(return_value=begin_cm)
+    engine.dispose = AsyncMock()
+    return engine, calls
+
+
+class TestPostgresSchemaInit:
+    @pytest.mark.anyio
+    async def test_passes_search_path_connect_args(self, monkeypatch):
+        import vassilflow.persistence.engine as engine_module
+
+        monkeypatch.setitem(sys.modules, "asyncpg", object())
+        fake_engine, _calls = _make_fake_pg_engine()
+        captured = {}
+
+        def fake_create(_url, **kwargs):
+            captured.update(kwargs)
+            return fake_engine
+
+        monkeypatch.setattr(engine_module, "create_async_engine", fake_create)
+        monkeypatch.setattr("vassilflow.persistence.bootstrap.bootstrap_schema", AsyncMock())
+
+        await engine_module.init_engine(
+            "postgres",
+            url="postgresql+asyncpg://u:p@h:5432/db",
+            postgres_schema="vassilflow",
+        )
+
+        assert captured["connect_args"] == {
+            "command_timeout": engine_module.POSTGRES_COMMAND_TIMEOUT_SECONDS,
+            "server_settings": {"search_path": "vassilflow"},
+        }
+        await engine_module.close_engine()
+
+    @pytest.mark.anyio
+    async def test_creates_schema_before_bootstrap(self, monkeypatch):
+        import vassilflow.persistence.engine as engine_module
+
+        monkeypatch.setitem(sys.modules, "asyncpg", object())
+        fake_engine, calls = _make_fake_pg_engine()
+        monkeypatch.setattr(engine_module, "create_async_engine", lambda url, **kw: fake_engine)
+        calls.attach_mock(AsyncMock(), "bootstrap_schema")
+        monkeypatch.setattr("vassilflow.persistence.bootstrap.bootstrap_schema", calls.bootstrap_schema)
+
+        await engine_module.init_engine(
+            "postgres",
+            url="postgresql+asyncpg://u:p@h:5432/db",
+            postgres_schema="vassilflow",
+        )
+
+        names = [c[0] for c in calls.mock_calls]
+        assert "execute" in names
+        assert "bootstrap_schema" in names
+        # CREATE SCHEMA must run before the alembic bootstrap so the
+        # subsequent create_all / migration DDL lands in the target schema.
+        assert names.index("execute") < names.index("bootstrap_schema")
+        # The DDL passed to execute must be a CreateSchema for the target schema.
+        execute_arg = calls.execute.call_args[0][0]
+        assert "vassilflow" in str(execute_arg)
+        await engine_module.close_engine()
+
+    @pytest.mark.anyio
+    async def test_empty_schema_skips_connect_args_and_ddl(self, monkeypatch):
+        import vassilflow.persistence.engine as engine_module
+
+        monkeypatch.setitem(sys.modules, "asyncpg", object())
+        fake_engine, calls = _make_fake_pg_engine()
+        captured = {}
+
+        def fake_create(_url, **kwargs):
+            captured.update(kwargs)
+            return fake_engine
+
+        monkeypatch.setattr(engine_module, "create_async_engine", fake_create)
+        calls.attach_mock(AsyncMock(), "bootstrap_schema")
+        monkeypatch.setattr("vassilflow.persistence.bootstrap.bootstrap_schema", calls.bootstrap_schema)
+
+        await engine_module.init_engine("postgres", url="postgresql+asyncpg://u:p@h:5432/db")
+
+        assert captured.get("connect_args", {}) == {
+            "command_timeout": engine_module.POSTGRES_COMMAND_TIMEOUT_SECONDS,
+        }
+        names = [c[0] for c in calls.mock_calls]
+        assert "execute" not in names  # no CREATE SCHEMA
+        assert "bootstrap_schema" in names  # bootstrap still runs
+        await engine_module.close_engine()

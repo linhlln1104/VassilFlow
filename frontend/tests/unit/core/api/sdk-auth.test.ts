@@ -17,7 +17,7 @@ test("SDK requests include the session cookie for the configured split-origin ba
   rs.stubGlobal("document", { cookie: "csrf_token=rotated-csrf" });
   const fetchFn = rs.fn(async () => new Response("[]", { status: 200 }));
   rs.stubGlobal("fetch", fetchFn);
-  await getAPIClient(false, "auth-regression").threads.search({ limit: 1 });
+  await getAPIClient(false).threads.search({ limit: 1 });
   const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("http://gateway.test:8001/api/langgraph/threads/search");
   expect(init.credentials).toBe("include");
@@ -79,7 +79,7 @@ test("SDK streaming requests include credentials and read the current CSRF cooki
   rs.stubGlobal("fetch", fetchFn);
   for (const token of ["first", "rotated"]) {
     rs.stubGlobal("document", { cookie: `csrf_token=${token}` });
-    for await (const event of getAPIClient(false, "stream-auth").runs.stream(
+    for await (const event of getAPIClient(false).runs.stream(
       null,
       "lead_agent",
       { input: {} },

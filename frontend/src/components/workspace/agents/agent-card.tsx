@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  DownloadIcon,
   FolderKanbanIcon,
   InfoIcon,
   MessageSquareIcon,
@@ -36,21 +37,22 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  exportAgentPackage,
   iconForAgent,
   isSafeAgentLaunchPath,
   useDeleteAgent,
 } from "@/core/agents";
-import type { Agent } from "@/core/agents";
+import type { CatalogAgent } from "@/core/agents";
 import { useI18n } from "@/core/i18n/hooks";
 import { cn } from "@/lib/utils";
 
 import { AgentSettingsDialog } from "./agent-settings-dialog";
 
 interface AgentCardProps {
-  agent: Agent;
+  agent: CatalogAgent;
   pinned: boolean;
-  onTogglePin: (agent: Agent) => void;
-  onViewDetails: (agent: Agent) => void;
+  onTogglePin: (agent: CatalogAgent) => void;
+  onViewDetails: (agent: CatalogAgent) => void;
 }
 
 /**
@@ -101,6 +103,7 @@ export function AgentCard({
   const deleteAgent = useDeleteAgent();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const displayName = agent.product.display_name;
   const AgentIcon = iconForAgent(agent.product.icon);
   const originLabel =
@@ -136,6 +139,29 @@ export function AgentCard({
       setDeleteOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const agentPackage = await exportAgentPackage(agent.name);
+      const blob = new Blob([JSON.stringify(agentPackage, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${agent.name}.vassilflow-agent.json`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      toast.success(t.agents.exportSuccess);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -246,6 +272,23 @@ export function AgentCard({
                     size="icon"
                     variant="ghost"
                     className="h-8 w-8 shrink-0"
+                    onClick={handleExport}
+                    disabled={exporting}
+                    aria-label={t.agents.exportAgent}
+                  >
+                    <DownloadIcon className="h-3.5 w-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t.agents.exportAgent}</TooltipContent>
+              </Tooltip>
+            )}
+            {agent.product.management.can_edit && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8 shrink-0"
                     onClick={() => setSettingsOpen(true)}
                     aria-label={t.agents.settings}
                   >
@@ -275,7 +318,7 @@ export function AgentCard({
         </CardFooter>
       </Card>
 
-      {/* Model settings — mounted only while open so its form state always
+      {/* Agent settings — mounted only while open so its form state always
           re-seeds from the latest agent props (avoids stale values on reopen). */}
       {settingsOpen && (
         <AgentSettingsDialog

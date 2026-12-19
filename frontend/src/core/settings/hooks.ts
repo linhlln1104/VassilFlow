@@ -1,19 +1,16 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import {
   DEFAULT_LOCAL_SETTINGS,
-  applyAgentModelDefaults,
   applyThreadModelOverride,
-  hasAgentModelDefaults,
-  type AgentModelDefaults,
   type LocalSettings,
 } from "./local";
+import type { NavLayout } from "./nav-layout";
 import {
   getBaseSettingsSnapshot,
   getThreadModelSnapshot,
   subscribe,
   updateLocalSettings,
-  updateThreadModel,
   updateThreadSettings,
   type LocalSettingsSetter,
 } from "./store";
@@ -33,13 +30,24 @@ export function useLocalSettings(): [LocalSettings, LocalSettingsSetter] {
 }
 
 /**
- * Settings for one thread. With `agentDefaults`, the chat starts from what is
- * saved on the agent, and choices made in it stay out of the settings shared
- * with other chats.
+ * Subscribes to the nav layout alone. The settings store also emits for the
+ * thread model, reasoning effort and token usage; a selector keeps those
+ * updates from re-rendering the sidebar and re-resolving the menu.
+ *
+ * `serverLayout` is the layout the workspace layout read from the cookie, so
+ * the server HTML and the hydration pass render the saved order. After
+ * hydration the localStorage snapshot takes over.
  */
+export function useNavLayout(serverLayout?: NavLayout): NavLayout {
+  return useSyncExternalStore(
+    subscribe,
+    () => getBaseSettingsSnapshot().navLayout,
+    () => serverLayout ?? DEFAULT_LOCAL_SETTINGS.navLayout,
+  );
+}
+
 export function useThreadSettings(
   threadId: string,
-  agentDefaults?: AgentModelDefaults | null,
 ): [LocalSettings, LocalSettingsSetter] {
   const baseSettings = useSyncExternalStore(
     subscribe,
@@ -53,38 +61,16 @@ export function useThreadSettings(
     () => undefined,
   );
 
-  const [agentChatChoice, setAgentChatChoice] = useState<{
-    threadId: string;
-    context: LocalSettings["context"];
-  } | null>(null);
-
-  const settings = useMemo(() => {
-    if (!hasAgentModelDefaults(agentDefaults)) {
-      return applyThreadModelOverride(baseSettings, threadModelName);
-    }
-    if (agentChatChoice?.threadId === threadId) {
-      return { ...baseSettings, context: agentChatChoice.context };
-    }
-    return applyThreadModelOverride(
-      {
-        ...baseSettings,
-        context: applyAgentModelDefaults(baseSettings.context, agentDefaults),
-      },
-      threadModelName,
-    );
-  }, [agentChatChoice, agentDefaults, baseSettings, threadId, threadModelName]);
+  const settings = useMemo(
+    () => applyThreadModelOverride(baseSettings, threadModelName),
+    [baseSettings, threadModelName],
+  );
 
   const setSettings = useCallback<LocalSettingsSetter>(
     (key, value) => {
-      if (key === "context" && hasAgentModelDefaults(agentDefaults)) {
-        const context = { ...settings.context, ...value };
-        setAgentChatChoice({ threadId, context });
-        updateThreadModel(threadId, context.model_name);
-        return;
-      }
       updateThreadSettings(threadId, key, value);
     },
-    [agentDefaults, settings.context, threadId],
+    [threadId],
   );
 
   return [settings, setSettings];

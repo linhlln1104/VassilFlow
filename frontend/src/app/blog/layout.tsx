@@ -1,17 +1,25 @@
+import "katex/dist/katex.min.css";
+
 import { Layout } from "nextra-theme-docs";
 
 import { Footer } from "@/components/landing/footer";
 import { Header } from "@/components/landing/header";
 import { getBlogIndexData } from "@/core/blog";
 import { APP_DOCS_REPOSITORY_BASE } from "@/core/brand";
+import { detectLocaleServer } from "@/core/i18n/server";
 import "nextra-theme-docs/style.css";
 
 export default async function BlogLayout({ children }) {
-  const { pageMap } = await getBlogIndexData();
+  const [locale, { pageMap }] = await Promise.all([
+    detectLocaleServer(),
+    getBlogIndexData(),
+  ]);
 
   return (
     <Layout
-      navbar={<Header className="relative max-w-full px-10" homeURL="/" />}
+      navbar={
+        <Header className="relative max-w-full" homeURL="/" locale={locale} />
+      }
       pageMap={pageMap}
       sidebar={{ defaultOpen: true }}
       docsRepositoryBase={APP_DOCS_REPOSITORY_BASE}

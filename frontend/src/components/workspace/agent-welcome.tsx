@@ -1,6 +1,6 @@
 "use client";
 
-import { type Agent, iconForAgent } from "@/core/agents";
+import { type Agent, iconForAgent, productOf } from "@/core/agents";
 import { useI18n } from "@/core/i18n/hooks";
 import { cn } from "@/lib/utils";
 
@@ -16,9 +16,10 @@ export function AgentWelcome({
   isLoading?: boolean;
 }) {
   const { t } = useI18n();
-  const displayName = agent?.product.display_name ?? agentName;
+  const product = agent ? productOf(agent) : null;
+  const displayName = product?.display_name ?? agentName;
+  const AgentIcon = iconForAgent(product?.icon ?? "bot");
   const description = agent?.description;
-  const AgentIcon = iconForAgent(agent?.product.icon ?? "bot");
 
   return (
     <div
@@ -34,12 +35,12 @@ export function AgentWelcome({
       {description && (
         <p className="text-muted-foreground max-w-sm text-sm">{description}</p>
       )}
-      {!isLoading && (!agent || agent.product.status === "unavailable") && (
+      {!isLoading && (!product || product.status === "unavailable") && (
         <p className="text-destructive max-w-sm text-sm">
           {t.agents.launchUnavailable}
         </p>
       )}
-      {agent?.product.status === "degraded" && (
+      {product?.status === "degraded" && (
         <p className="max-w-sm text-sm text-amber-700 dark:text-amber-300">
           {t.agents.limitedAvailability}
         </p>

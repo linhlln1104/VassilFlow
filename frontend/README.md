@@ -5,6 +5,8 @@ VassilFlow keeps the original minimal, easy-to-use web interface direction while
 For a fresh clone or full-stack setup, start with the repository-level guide:
 [../docs/SETUP.md](../docs/SETUP.md). This README is for frontend-only work.
 
+Switching accounts reloads projects, custom agents, models, and other cached workspace data for the new account. Logging out immediately hides the previous account's data; refreshing the same account preserves its cache.
+
 ## Tech Stack
 
 - **Framework**: [Next.js 16](https://nextjs.org/) with [App Router](https://nextjs.org/docs/app)
@@ -28,20 +30,6 @@ pnpm install
 cp .env.example .env
 # Edit .env with your configuration
 ```
-
-When running through root commands such as `make dev`, most frontend variables
-can stay commented out because nginx and the Next.js server use the default
-local Gateway wiring.
-
-For a Gateway on another internal host, set
-`VASSILFLOW_INTERNAL_GATEWAY_BASE_URL` on the Next.js server. Memory proxies use
-the same private URL as server-side authentication. The public backend variable
-controls browser calls and is not a substitute for this private server URL.
-
-Private query caches belong to the current account and workspace session.
-Logging out, changing accounts or leaving the workspace discards that cache.
-Artifact text requests use authenticated fetch, reject failed HTTP responses,
-and show a retry action instead of rendering an error response as file content.
 
 ### Development
 
@@ -83,13 +71,18 @@ pnpm build
 pnpm start
 ```
 
+Production builds recreate `public/_pagefind/` from the current documentation,
+with separate English and Chinese indexes. The index step replaces its generated
+output directory to prevent old assets accumulating. Mobile docs search results scroll inside
+the menu and close it after selection, including the section already open.
+
 ## Site Map
 
 ```
 ├── /                    # Landing page
-├── /workspace/chats               # Chat list
-├── /workspace/chats/new           # New chat page
-└── /workspace/chats/[thread_id]    # A specific chat page
+├── /chats               # Chat list
+├── /chats/new           # New chat page
+└── /chats/[thread_id]   # A specific chat page
 ```
 
 ## Configuration
@@ -105,19 +98,12 @@ NEXT_PUBLIC_BACKEND_BASE_URL="http://localhost:8001"
 NEXT_PUBLIC_LANGGRAPH_BASE_URL="http://localhost:8001/api"
 ```
 
-The default proxy keeps authenticated requests on the frontend origin. A
-separate backend port on the same hostname also works when gateway CORS permits
-the frontend origin: REST and SDK requests include session cookies and CSRF
-headers. Unrelated hostnames are not supported merely by changing these URLs;
-the gateway's host-only cookies and SameSite rules still apply.
+A direct Gateway URL is a different origin from the frontend. Add the frontend
+origin, for example `http://localhost:3000`, to the Gateway's
+`GATEWAY_CORS_ORIGINS`. REST and LangGraph requests then both send the session
+cookie.
 
 ## Project Structure
-
-The workspace provides the shared chat and Agent catalog. Agent chat extensions
-are selected by catalog metadata; the extension registry currently has no
-domain-specific entries. Generic capability inputs and action provenance APIs
-remain available for future integrations. Regular attachments, including DOCX,
-XLSX, and PPTX files, continue to use the upload and artifact download flows.
 
 ```
 tests/
@@ -126,6 +112,7 @@ tests/
 src/
 ├── app/                    # Next.js App Router pages
 │   ├── api/                # API routes
+│   ├── showcase/           # Allowlisted public read-only demos
 │   ├── workspace/          # Main workspace pages
 │   └── mock/               # Mock/demo pages
 ├── components/             # React components
@@ -155,26 +142,43 @@ src/
 
 ## Scripts
 
-| Command             | Description                             |
-| ------------------- | --------------------------------------- |
-| `pnpm dev`          | Start development server with Turbopack |
-| `pnpm dev:webpack`  | Start development server with webpack   |
-| `pnpm build`        | Build for production                    |
-| `pnpm start`        | Start production server                 |
-| `pnpm test`         | Run unit tests with Rstest              |
-| `pnpm test:e2e`     | Run E2E tests with Playwright           |
-| `pnpm format`       | Check formatting with Prettier          |
-| `pnpm format:write` | Apply formatting with Prettier          |
-| `pnpm lint`         | Run ESLint                              |
-| `pnpm lint:fix`     | Fix ESLint issues                       |
-| `pnpm typecheck`    | Run TypeScript type checking            |
-| `pnpm check`        | Run both lint and typecheck             |
+| Command             | Description                           |
+| ------------------- | ------------------------------------- |
+| `pnpm dev`          | Start development server with Webpack |
+| `pnpm build`        | Build for production                  |
+| `pnpm start`        | Start production server               |
+| `pnpm test`         | Run unit tests with Rstest            |
+| `pnpm test:e2e`     | Run E2E tests with Playwright         |
+| `pnpm format`       | Check formatting with Prettier        |
+| `pnpm format:write` | Apply formatting with Prettier        |
+| `pnpm lint`         | Run ESLint                            |
+| `pnpm lint:fix`     | Fix ESLint issues                     |
+| `pnpm typecheck`    | Run TypeScript type checking          |
+| `pnpm check`        | Run both lint and typecheck           |
 
 ## Development Notes
 
+HTML artifact previews keep an opaque iframe sandbox. Static sibling images,
+responsive image sources, classic scripts, stylesheets, CSS imports and CSS
+`url()` resources in the same thread's artifact route are fetched by the
+authenticated parent and inlined as data URLs. Existing external
+resources and external `<base>` URLs retain their browser behavior. Resource
+preparation is capped at 32 resources, 4 MiB per resource, 16 MiB total, eight
+nested CSS imports, 24 MiB of expanded references and ten seconds; unavailable or oversized resources show a
+partial-preview notice. Switching artifacts cancels preparation and releases
+the generated document Blob URL.
+Resource 401 responses remain local to the partial preview; only the document
+load uses the application's login-redirect policy. Preparation preserves the
+original doctype (including its absence) and handles inline SVG styles.
+
+This supports static generated reports rather than a complete website runtime.
+ES module imports, resources created dynamically by JavaScript, `fetch()`/XHR,
+iframes and navigation still follow opaque-origin browser restrictions and do
+not receive the parent session. View source or download the files when a report
+requires those features.
+
 - Uses pnpm workspaces (see `packageManager` in package.json)
-- Development uses Turbopack by default for fast rebuilds.
-- Webpack remains available with `pnpm dev:webpack` when testing bundler-specific behavior.
+- Webpack is the default development bundler until the upstream Turbopack PostCSS worker leak is fixed in a stable Next.js release (#5132). Set `VASSILFLOW_DEV_BUNDLER=turbo` to opt in to Turbopack for local diagnosis, or `VASSILFLOW_DEV_BUNDLER=webpack` to select Webpack explicitly. Reconsider the default after the stable fix is verified on macOS arm64 and Linux.
 - Environment validation can be skipped with `SKIP_ENV_VALIDATION=1` (useful for Docker)
 - Backend API URLs are optional; nginx proxy is used by default in development
 

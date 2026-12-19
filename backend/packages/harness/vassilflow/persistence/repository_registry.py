@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from vassilflow.actions import ActionJournalRepository
-from vassilflow.capabilities import (
+from vassilflow.config.builtin_agents import list_builtin_agents
+from vassilflow.config.paths import get_paths
+from vassilflow.domain_capabilities import (
     CapabilityReadinessContext,
     capability_project_repositories,
 )
-from vassilflow.config.builtin_agents import list_builtin_agents
-from vassilflow.config.paths import get_paths
 from vassilflow.persistence.project_repository import (
     ProjectRepositoryRegistry,
 )

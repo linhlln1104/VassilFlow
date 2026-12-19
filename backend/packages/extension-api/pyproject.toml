@@ -1,0 +1,15 @@
+[project]
+name = "vassilflow-extension-api"
+version = "0.2.16"
+description = "Public contracts for VassilFlow extensions"
+requires-python = ">=3.12"
+# Keep the contract package import-light and independent from the host. Public
+# values are stdlib-based; concrete middleware types are validated by VassilFlow.
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["vassilflow_extension_api"]

@@ -21,36 +21,35 @@ The primary integration point is `VassilFlowClient`. It wraps the LangGraph runt
 
 ```python
 from vassilflow.client import VassilFlowClient
-from vassilflow.config import load_config
 
-# Load configuration (reads config.yaml or VASSILFLOW_CONFIG_PATH)
-load_config()
-
+# The client loads configuration on construction (reads config.yaml
+# or VASSILFLOW_CONFIG_PATH)
 client = VassilFlowClient()
 ```
 
 The client is thread-safe and designed to be instantiated once and reused across requests.
 
-## Async streaming
+## Streaming
 
-The recommended integration pattern is async streaming. This gives you real-time access to each token and event as the agent produces it:
+The recommended integration pattern is streaming. `stream()` is a sync generator, so no asyncio is required — it gives you real-time access to each token and event as the agent produces it:
+
+Tool artifacts can contain native Python objects. `default=str` represents objects that are not JSON serializable as strings so these events do not interrupt the stream.
 
 ```python
-import asyncio
+import json
 
-async def run_agent(thread_id: str, user_message: str):
-    async for event in client.astream(
-        thread_id=thread_id,
+def run_agent(thread_id: str, user_message: str):
+    for event in client.stream(
         message=user_message,
-        config={
-            "configurable": {
-                "model_name": "gpt-4o",
-                "subagent_enabled": True,
-            }
-        },
+        thread_id=thread_id,
+        model_name="gpt-4o",
+        subagent_enabled=True,
     ):
-        # Process each streaming event
-        yield event
+        # `stream()` yields `StreamEvent` dataclasses, not strings. Serialise each
+        # one before it goes over the wire: Starlette calls `.encode()` on any
+        # chunk that is not already `str` / `bytes`, so yielding the dataclass
+        # raises `AttributeError` on the very first event.
+        yield f"event: {event.type}\ndata: {json.dumps(event.data, default=str)}\n\n"
 
 # In a FastAPI handler:
 # from fastapi.responses import StreamingResponse
@@ -62,10 +61,10 @@ async def run_agent(thread_id: str, user_message: str):
 For batch processing or when you only need the final result:
 
 ```python
-async def run_agent_sync(thread_id: str, user_message: str) -> dict:
-    result = await client.ainvoke(
-        thread_id=thread_id,
+def run_agent_sync(thread_id: str, user_message: str) -> str:
+    result = client.chat(
         message=user_message,
+        thread_id=thread_id,
     )
     return result
 ```
@@ -82,25 +81,22 @@ thread_id = str(uuid.uuid4())
 
 # Continuing an existing conversation (same thread_id)
 # The agent will see the full history if a checkpointer is configured
-await client.ainvoke(thread_id=existing_thread_id, message="Follow up question")
+client.chat(message="Follow up question", thread_id=existing_thread_id)
 ```
 
 ## Custom per-agent configuration
 
-Build domain-specific agents by creating named agent configs and passing the `agent_name` at runtime:
+Build domain-specific agents by creating named agent configs and passing the `agent_name` when constructing the client:
 
 ```python
 # agents/research-assistant/config.yaml must exist with skills and tool config
 
-result = await client.ainvoke(
-    thread_id=thread_id,
+research_client = VassilFlowClient(agent_name="research-assistant")
+
+result = research_client.chat(
     message=user_message,
-    config={
-        "configurable": {
-            "agent_name": "research-assistant",
-            "model_name": "gpt-4o",
-        }
-    },
+    thread_id=thread_id,
+    model_name="gpt-4o",
 )
 ```
 
@@ -110,14 +106,10 @@ VassilFlow Gateway is itself a FastAPI application. You can mount it as a sub-ap
 
 ```python
 from fastapi import FastAPI
-from vassilflow.config import load_config
-
-load_config()
 
 app = FastAPI()
 
-# Mount the VassilFlow gateway router.
-# Source-app module path when running from the VassilFlow repository.
+# Mount the VassilFlow gateway router
 from app.gateway.app import app as gateway_app
 app.mount("/vassilflow", gateway_app)
 ```
@@ -125,6 +117,8 @@ app.mount("/vassilflow", gateway_app)
 Or use `VassilFlowClient` directly in your own FastAPI routes with streaming:
 
 ```python
+import json
+
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from vassilflow.client import VassilFlowClient
@@ -134,9 +128,11 @@ client = VassilFlowClient()
 
 @app.post("/chat/{thread_id}")
 async def chat(thread_id: str, body: dict):
-    async def generate():
-        async for event in client.astream(thread_id=thread_id, message=body["message"]):
-            yield f"data: {event}\n\n"
+    def generate():
+        for event in client.stream(message=body["message"], thread_id=thread_id):
+            # Serialise the `StreamEvent` dataclass; a raw f-string of the object
+            # would ship its `repr()`, which no SSE client can parse.
+            yield f"event: {event.type}\ndata: {json.dumps(event.data, default=str)}\n\n"
     return StreamingResponse(generate(), media_type="text/event-stream")
 ```
 
@@ -145,7 +141,7 @@ async def chat(thread_id: str, body: dict):
 VassilFlow Harness is built on LangGraph. The Lead Agent is a standard LangGraph graph. You can compose it with your own LangGraph nodes and graphs:
 
 ```python
-from vassilflow.agents import make_lead_agent
+from vassilflow.agents.lead_agent.agent import make_lead_agent
 from langgraph.graph import StateGraph
 
 # Access the underlying LangGraph agent factory
@@ -160,16 +156,11 @@ When embedded in another application, set the config path explicitly to avoid am
 import os
 os.environ["VASSILFLOW_CONFIG_PATH"] = "/path/to/my-vassilflow-config.yaml"
 
-from vassilflow.config import load_config
-load_config()
+from vassilflow.client import VassilFlowClient
+client = VassilFlowClient()
 ```
 
-Or pass the path directly:
-
-```python
-from vassilflow.config import load_config
-load_config(config_path="/path/to/my-vassilflow-config.yaml")
-```
+Set `VASSILFLOW_CONFIG_PATH` before constructing the client and keep it set for subsequent calls, since configuration is resolved again when the client runs.
 
 ## MCP server integration
 

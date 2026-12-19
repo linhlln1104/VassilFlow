@@ -1,6 +1,5 @@
 import { expect, test, rs } from "@rstest/core";
 
-import { SIDECAR_METADATA_KEY } from "@/core/sidecar/thread";
 import {
   buildThreadsSearchQueryOptions,
   DEFAULT_THREAD_SEARCH_PARAMS,
@@ -39,7 +38,7 @@ test("thread search hides sidecar threads from primary lists by default", async 
     .fn()
     .mockResolvedValue([
       makeThread("primary-1"),
-      makeThread("sidecar-1", { [SIDECAR_METADATA_KEY]: true }),
+      makeThread("sidecar-1", { vassilflow_sidecar: true }),
       makeThread("primary-2"),
     ]);
   const options = buildThreadsSearchQueryOptions(
@@ -55,7 +54,7 @@ test("thread search hides sidecar threads from primary lists by default", async 
 
 test("thread search can explicitly include sidecar threads for parent lookup", async () => {
   const sidecar = makeThread("sidecar-1", {
-    [SIDECAR_METADATA_KEY]: true,
+    vassilflow_sidecar: true,
     parent_thread_id: "parent-1",
   });
   const search = rs.fn().mockResolvedValue([sidecar]);
@@ -64,11 +63,21 @@ test("thread search can explicitly include sidecar threads for parent lookup", a
     {
       ...DEFAULT_THREAD_SEARCH_PARAMS,
       metadata: {
-        [SIDECAR_METADATA_KEY]: true,
+        vassilflow_sidecar: true,
         parent_thread_id: "parent-1",
       },
     },
   );
 
   await expect(options.queryFn()).resolves.toEqual([sidecar]);
+});
+
+test("ordinary threads with a similar ID remain visible", async () => {
+  const worker = makeThread("coord-worker-managed", {
+    vassilflow_origin: { kind: "extension", namespace: "native-coordination" },
+  });
+  const chosen = makeThread("coord-worker-user-chosen");
+  const search = rs.fn().mockResolvedValue([worker, chosen]);
+  const options = buildThreadsSearchQueryOptions({ threads: { search } });
+  await expect(options.queryFn()).resolves.toEqual([chosen]);
 });

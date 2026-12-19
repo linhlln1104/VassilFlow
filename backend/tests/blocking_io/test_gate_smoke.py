@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 from blockbuster import BlockingError
-from support.detectors.blocking_io_runtime import _SCANNED_MODULES, detect_blocking_io_strict
+from support.detectors.blocking_io_runtime import detect_blocking_io_strict
 
 pytestmark = pytest.mark.asyncio
 
@@ -33,8 +33,13 @@ async def test_gate_catches_unoffloaded_blocking_io_in_vassilflow_module(tmp_pat
         ensure_sqlite_parent_dir(str(db_file))
 
 
-async def test_gate_scans_vassilflow_package() -> None:
-    assert _SCANNED_MODULES == ("app", "vassilflow")
+async def test_gate_catches_hostname_resolution_on_the_loop() -> None:
+    # Blockbuster's default rules miss module-level socket.getaddrinfo; the
+    # project rule must catch a synchronous SSRF-guard lookup on the loop.
+    from vassilflow.community.url_safety import resolve_host_addresses
+
+    with pytest.raises(BlockingError):
+        resolve_host_addresses("127.1")
 
 
 async def test_gate_restores_blockbuster_patches_after_exceptions() -> None:

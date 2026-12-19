@@ -13,145 +13,308 @@
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "skill_context",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
-        "messages",
-        "skill_context",
-        "thread_data",
-        "viewed_images",
-        "visual_reviewed_images"
-      ]
-    },
-    {
-      "event": "values",
-      "keys": [
-        "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "skill_context",
         "thread_data",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "skill_context",
         "thread_data",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "skill_context",
+        "thread_data",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "skill_context",
+        "thread_data",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "sandbox",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "sandbox",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "sandbox",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "sandbox",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "sandbox",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {
       "event": "values",
       "keys": [
         "artifacts",
+        "background_tasks",
+        "delegations",
         "messages",
         "sandbox",
         "skill_context",
         "thread_data",
         "title",
-        "viewed_images",
-        "visual_reviewed_images"
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "sandbox",
+        "skill_context",
+        "thread_data",
+        "title",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "sandbox",
+        "skill_context",
+        "thread_data",
+        "title",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "sandbox",
+        "skill_context",
+        "thread_data",
+        "title",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "sandbox",
+        "skill_context",
+        "thread_data",
+        "title",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "sandbox",
+        "skill_context",
+        "thread_data",
+        "title",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
+      ]
+    },
+    {
+      "event": "values",
+      "keys": [
+        "artifacts",
+        "background_tasks",
+        "delegations",
+        "messages",
+        "sandbox",
+        "skill_context",
+        "thread_data",
+        "title",
+        "tool_artifact_processed",
+        "tool_artifacts",
+        "uploaded_files",
+        "viewed_images"
       ]
     },
     {

@@ -56,6 +56,6 @@ An upstream provider failure must not create a partially authenticated session. 
 
 ## Container and release evidence
 
-Follow [container authentication checks](AUTH_TEST_DOCKER_GAP.md) for mounted data, restart behavior, secret persistence, proxy headers, and reset-file accessibility. Do not run multi-worker authentication acceptance tests as a supported deployment scenario; the current startup guard requires one worker.
+Repeat the checks against the container deployment for mounted data, restart behavior, secret persistence, proxy headers, and reset-file accessibility.
 
 A validation report should distinguish: automated tests passed, manual cases passed, cases failed with reproduction, and cases not run with prerequisites. Never carry a historical pass/fail status forward as evidence for a new commit.

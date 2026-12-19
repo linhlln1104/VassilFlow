@@ -14,8 +14,10 @@ from hashlib import sha256
 from pathlib import Path
 from typing import BinaryIO
 
+from vassilflow.constants import BROWSER_FRAMES_DIRNAME, TOOL_RESULTS_DIRNAME
+
 _VIRTUAL_PREFIX = "mnt/user-data/outputs/"
-_TOOL_RESULTS_DIRNAME = ".tool-results"
+_EDIT_TEMP_PREFIX = ".artifact-edit-"
 _ALLOWED_FORMAT_CHARS = frozenset({"\u200c", "\u200d"})
 _WINDOWS_INVALID_CHARS = frozenset('<>:"|?*')
 _WINDOWS_DEVICE_NAMES = frozenset({"con", "prn", "aux", "nul"} | {f"com{number}" for number in range(1, 10)} | {f"lpt{number}" for number in range(1, 10)})
@@ -88,7 +90,7 @@ def _member(
         raise _reject()
     if any(any(unicodedata.category(char).startswith("C") and char not in _ALLOWED_FORMAT_CHARS for char in part) for part in parts):
         raise _reject()
-    if any(part.casefold() in reserved for part in parts):
+    if any(part.casefold() in reserved or part.casefold().startswith(_EDIT_TEMP_PREFIX) for part in parts):
         raise _reject()
     if any(part.casefold().endswith(".skill") for part in parts[:-1]):
         raise _reject()
@@ -238,10 +240,18 @@ def build_artifact_archive(
     if len(paths) > MAX_FILES:
         raise _too_large(f"An artifact archive can contain at most {MAX_FILES} files")
 
-    reserved = frozenset(name.casefold() for name in {_TOOL_RESULTS_DIRNAME, *extra_reserved_dir_names})
+    reserved = frozenset(name.casefold() for name in {BROWSER_FRAMES_DIRNAME, TOOL_RESULTS_DIRNAME, *extra_reserved_dir_names})
     members = [_member(root, path, reserved, deadline, root_components) for path in paths]
     collision_keys = [unicodedata.normalize("NFC", member.entry).casefold() for member in members]
-    if len(collision_keys) != len(set(collision_keys)):
+    collision_set = set(collision_keys)
+    if len(collision_keys) != len(collision_set):
+        raise _reject()
+    implicit_dirs = set()
+    for key in collision_keys:
+        parts = key.split("/")
+        for i in range(1, len(parts)):
+            implicit_dirs.add("/".join(parts[:i]))
+    if collision_set & implicit_dirs:
         raise _reject()
 
     sizes = [member.initial.st_size for member in members]

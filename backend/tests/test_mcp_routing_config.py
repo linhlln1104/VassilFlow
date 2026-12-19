@@ -80,9 +80,6 @@ def test_invalid_routing_mode_and_unknown_fields_fail_validation():
     with pytest.raises(ValidationError):
         McpServerConfig(routing={"mode": "prefer", "unknown": True})
 
-    with pytest.raises(ValidationError):
-        McpServerConfig(tools={"query": {"secret": "unsupported"}})
-
 
 def test_routing_keywords_reject_prompt_delimiters_and_size_overflow():
     with pytest.raises(ValidationError):

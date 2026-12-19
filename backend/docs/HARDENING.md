@@ -16,7 +16,7 @@ do not inherit the application's Gateway, channels or full harness dependencies.
 - Thread metadata patches retain shallow dictionary-merge semantics, including
   explicit null values. The repository locks before reading so independent
   concurrent patches survive instead of overwriting one another.
-- Failed checkpoint deletion returns `503`, aborts the prepared domain lifecycle
+- Failed checkpoint deletion returns `500`, aborts the prepared domain lifecycle
   projection, and retains thread ownership. Retry the deletion after recovery.
   Earlier filesystem cleanup may already have happened, so this is a retryable
   partial operation, not an all-storage transaction. Legacy unowned-thread read
@@ -29,11 +29,10 @@ PostgreSQL requires its own integration environment before deployment certificat
 ## Run and task ownership
 
 Replacement admission serializes by thread and waits for the prior worker's
-rollback/finalization without holding the global registry lock. The default wait
-is five seconds; `RunManager(replacement_timeout=...)` controls this positive,
-finite interval. If the prior worker remains active, admission fails with a
-conflict instead of launching another writer. A cancelled checkpoint snapshot
-read does not authorize deleting the thread's pre-existing history.
+rollback/finalization without holding the global registry lock. A successor does
+not write a checkpoint while its predecessor is still finalizing. A cancelled
+checkpoint snapshot read does not authorize deleting the thread's pre-existing
+history.
 
 Run-history merging fetches enough persisted records before deduplicating live
 copies. Embedded token accounting carries a private invocation key through graph

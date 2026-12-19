@@ -15,7 +15,7 @@ const demoThreads = [
   {
     icon: GitBranchIcon,
     title: "Superagent Orchestrator",
-    href: "/workspace/chats/vf-demo-orchestrator-run",
+    href: "/showcase/vf-demo-orchestrator-run",
     description:
       "A lead agent plans a multi-lane run, delegates work, and ships a runbook artifact.",
     meta: "lead + subagents",
@@ -23,7 +23,7 @@ const demoThreads = [
   {
     icon: RouteIcon,
     title: "Skill Routing",
-    href: "/workspace/chats/vf-demo-skill-routing",
+    href: "/showcase/vf-demo-skill-routing",
     description:
       "Stable skill IDs route execution while display aliases stay flexible.",
     meta: "skills + policy",
@@ -31,7 +31,7 @@ const demoThreads = [
   {
     icon: BoxesIcon,
     title: "Artifact Package",
-    href: "/workspace/chats/vf-demo-artifact-builder",
+    href: "/showcase/vf-demo-artifact-builder",
     description:
       "Workspace outputs become a deployable review package with a manifest.",
     meta: "files + outputs",
@@ -39,7 +39,7 @@ const demoThreads = [
   {
     icon: FileCheck2Icon,
     title: "Runtime Readiness",
-    href: "/workspace/chats/vf-demo-runtime-readiness",
+    href: "/showcase/vf-demo-runtime-readiness",
     description:
       "Readiness checks cover config, sandbox boundaries, frontend health, and demo integrity.",
     meta: "checks + handoff",
@@ -49,6 +49,7 @@ const demoThreads = [
 export function CaseStudySection({ className }: { className?: string }) {
   return (
     <Section
+      id="case-studies"
       className={cn("bg-[#07090b]", className)}
       title="VassilFlow Demo Threads"
       subtitle="Open the workspace with fixtures that show the harness operating through plans, skills, files, checks, and deliverables."

@@ -26,8 +26,10 @@ export function buildSidecarThreadMetadata(
     throw new Error("At least one sidecar context is required.");
   }
 
-  // Keep ids and roles 1:1 parallel with contexts; duplicate message ids are
-  // valid when multiple selected fragments come from the same message.
+  // Keep `referenced_message_ids`, `referenced_message_roles`, and
+  // `sidecar_context_count` 1:1 parallel with `contexts` so consumers can zip
+  // them safely (two fragments of the same source message would otherwise make
+  // a deduped id array shorter than the role array).
   const referencedMessageIds = contexts.map(
     (context) => context.messageId ?? "",
   );
@@ -48,15 +50,23 @@ export function buildSidecarThreadMetadata(
 export function isSidecarThread(
   thread:
     | Pick<AgentThread, "metadata">
-    | { metadata?: Record<string, unknown> },
+    | { metadata?: Record<string, unknown> | null },
 ) {
   return thread.metadata?.[SIDECAR_METADATA_KEY] === true;
 }
 
-export function shouldShowInPrimaryThreadLists(
-  thread:
-    | Pick<AgentThread, "metadata">
-    | { metadata?: Record<string, unknown> },
-) {
-  return !isSidecarThread(thread);
+export function shouldShowInPrimaryThreadLists(thread: {
+  thread_id?: string;
+  metadata?: Record<string, unknown> | null;
+}) {
+  const origin = thread.metadata?.vassilflow_origin;
+  const worker =
+    thread.thread_id?.startsWith("coord-worker-") &&
+    typeof origin === "object" &&
+    origin !== null &&
+    "kind" in origin &&
+    origin.kind === "extension" &&
+    "namespace" in origin &&
+    origin.namespace === "native-coordination";
+  return !worker && !isSidecarThread(thread);
 }

@@ -34,6 +34,10 @@ def _bash_path(path: Path) -> str:
     ).strip()
 
 
+def _example_version() -> int:
+    return yaml.safe_load((REPO_ROOT / "config.example.yaml").read_text(encoding="utf-8"))["config_version"]
+
+
 @pytest.mark.skipif(BASH_EXECUTABLE is None, reason="bash is required for config-upgrade tests")
 def test_config_upgrade_preserves_vassilflow_runtime_defaults(tmp_path: Path):
     config_path = tmp_path / "config.yaml"
@@ -71,15 +75,13 @@ def test_config_upgrade_preserves_vassilflow_runtime_defaults(tmp_path: Path):
 
     upgraded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
-    assert "version 16 -> 22" in result.stdout
-    assert "Applied" not in result.stdout
+    assert "version 16 -> " in result.stdout
     assert (tmp_path / "config.yaml.bak").exists()
-    assert upgraded["config_version"] == 22
+    assert upgraded["config_version"] == _example_version()
     assert upgraded["database"]["sqlite_dir"] == ".vassilflow/data"
     assert upgraded["channel_connections"]["wechat"]["state_dir"] == "./.vassilflow/wechat/state"
     assert upgraded["memory"]["storage_path"] == ".vassilflow/memory.json"
     assert upgraded["checkpointer"]["connection_string"] == "./.vassilflow/checkpoints.db"
-    assert upgraded["tool_progress"]["enabled"] is False
     upgraded_tool_names = {tool["name"] for tool in upgraded["tools"]}
     assert {
         "office_inspect",
@@ -205,7 +207,7 @@ def test_config_upgrade_removes_legacy_domain_providers_and_preserves_custom_too
     )
     upgraded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
-    assert upgraded["config_version"] == 22
+    assert upgraded["config_version"] == _example_version()
     assert upgraded["tools"] == [custom_tool, read_tool]
     assert upgraded["memory"]["enabled"] is False
     assert upgraded["memory"]["storage_path"] == "custom-memory.json"

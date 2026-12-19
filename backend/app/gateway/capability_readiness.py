@@ -10,7 +10,7 @@ from collections import OrderedDict
 from concurrent.futures import Future
 from dataclasses import dataclass
 
-from vassilflow.capabilities import (
+from vassilflow.domain_capabilities import (
     CapabilityReadinessCheck,
     CapabilityReadinessContext,
     capability_readiness,
