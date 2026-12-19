@@ -1,5 +1,6 @@
 """Unit tests for checkpointer config, packaging metadata, and factories."""
 
+import asyncio
 import sys
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -631,11 +632,11 @@ class TestAsyncCheckpointer:
         mock_saver_cls.from_conn_string.return_value = mock_cm
 
         mock_module = MagicMock()
-        mock_module.AsyncSqliteSaver = mock_saver_cls
+        mock_module.DrainedSqliteSaver = mock_saver_cls
 
         with (
             patch("vassilflow.runtime.checkpointer.async_provider.get_app_config", return_value=mock_config),
-            patch.dict(sys.modules, {"langgraph.checkpoint.sqlite.aio": mock_module}),
+            patch.dict(sys.modules, {"vassilflow.runtime.checkpointer.sqlite_saver": mock_module}),
             patch(
                 "vassilflow.runtime.checkpointer.async_provider.asyncio.to_thread",
                 new_callable=AsyncMock,
@@ -781,11 +782,11 @@ class TestAsyncCheckpointer:
         mock_saver_cls.from_conn_string.return_value = mock_cm
 
         mock_module = MagicMock()
-        mock_module.AsyncSqliteSaver = mock_saver_cls
+        mock_module.DrainedSqliteSaver = mock_saver_cls
 
         with (
             patch("vassilflow.runtime.checkpointer.async_provider.get_app_config", return_value=mock_config),
-            patch.dict(sys.modules, {"langgraph.checkpoint.sqlite.aio": mock_module}),
+            patch.dict(sys.modules, {"vassilflow.runtime.checkpointer.sqlite_saver": mock_module}),
             patch(
                 "vassilflow.runtime.checkpointer.async_provider.asyncio.to_thread",
                 new_callable=AsyncMock,
@@ -801,6 +802,39 @@ class TestAsyncCheckpointer:
         assert called_db_config is db_config
         mock_saver_cls.from_conn_string.assert_called_once_with("/tmp/data/vassilflow.db")
         mock_saver.setup.assert_awaited_once()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("write", ["aput", "aput_writes", "adelete_thread"])
+    async def test_cancelled_sqlite_write_does_not_keep_the_database_locked(self, tmp_path, write):
+        """The saver's connection lives as long as the Gateway, so an abandoned transaction would too."""
+        from langgraph.checkpoint.base import empty_checkpoint
+
+        from vassilflow.runtime.checkpointer.sqlite_saver import DrainedSqliteSaver
+
+        config = {"configurable": {"thread_id": "t", "checkpoint_ns": "", "checkpoint_id": "c"}}
+        async with DrainedSqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as saver:
+            await saver.setup()
+            commit, reached, release = saver.conn.commit, asyncio.Event(), asyncio.Event()
+
+            async def slow_commit():
+                reached.set()
+                await release.wait()
+                await commit()
+
+            saver.conn.commit = slow_commit
+            calls = {
+                "aput": lambda: saver.aput(config, empty_checkpoint(), {}, {}),
+                "aput_writes": lambda: saver.aput_writes(config, [("channel", "value")], "task"),
+                "adelete_thread": lambda: saver.adelete_thread("t"),
+            }
+            task = asyncio.create_task(calls[write]())
+            await asyncio.wait_for(reached.wait(), timeout=10)
+            task.cancel()
+            await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert not saver.conn.in_transaction
 
 
 class TestAsyncStore:

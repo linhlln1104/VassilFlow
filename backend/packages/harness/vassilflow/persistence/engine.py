@@ -16,6 +16,7 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from vassilflow.persistence.json_compat import dumps_json_safe
+from vassilflow.persistence.sqlite_connection import connect_sqlite
 from vassilflow.utils.file_io import await_drained
 
 # Recycle pooled Postgres connections before stale idle sockets can hang
@@ -206,7 +207,12 @@ async def init_engine(
         # syscall) blocks it during startup. Mirrors the #1912 fix for the
         # checkpointer's ``ensure_sqlite_parent_dir``.
         await asyncio.to_thread(os.makedirs, sqlite_dir or ".", exist_ok=True)
-        _engine = create_async_engine(url, echo=echo, json_serializer=_json_serializer)
+        _engine = create_async_engine(
+            url,
+            echo=echo,
+            json_serializer=_json_serializer,
+            connect_args={"async_creator_fn": connect_sqlite},
+        )
 
         # Enable WAL on every new connection. SQLite PRAGMA settings are
         # per-connection, so we wire the listener instead of running PRAGMA

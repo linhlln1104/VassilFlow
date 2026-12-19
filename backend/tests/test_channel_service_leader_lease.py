@@ -30,6 +30,7 @@ from app.channels.store import JsonChannelStore
 from vassilflow import reflection
 from vassilflow.persistence.base import Base
 from vassilflow.persistence.channel_leases import ChannelLeaseRow, SqlChannelLeaseRepository
+from vassilflow.persistence.sqlite_connection import connect_sqlite
 
 pytestmark = pytest.mark.asyncio
 
@@ -80,7 +81,10 @@ def fake_transports(monkeypatch):
 
 @pytest_asyncio.fixture
 async def engine(tmp_path) -> AsyncIterator[AsyncEngine]:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'leases.db').as_posix()}")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'leases.db').as_posix()}", connect_args={"async_creator_fn": connect_sqlite})
+    async with engine.connect() as conn:
+        # Like the application engine: a reader must not block the other instance's commit.
+        await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all, tables=[ChannelLeaseRow.__table__])
     try:

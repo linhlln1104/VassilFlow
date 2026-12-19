@@ -1,6 +1,8 @@
 import asyncio
+import sqlite3
 
 import pytest
+from sqlalchemy import text
 
 from vassilflow.persistence import engine as engine_mod
 
@@ -90,3 +92,74 @@ async def test_close_engine_preserves_replacement_globals() -> None:
             await asyncio.gather(task, return_exceptions=True)
         engine_mod._engine = previous_engine
         engine_mod._session_factory = previous_factory
+
+
+@pytest.mark.asyncio
+async def test_cancelled_sqlite_transaction_releases_the_write_lock(tmp_path) -> None:
+    """A task cancelled during a statement must not lock out other writers until a GC pass."""
+    path = tmp_path / "vassilflow.db"
+    await engine_mod.init_engine("sqlite", url=f"sqlite+aiosqlite:///{path.as_posix()}", sqlite_dir=str(tmp_path))
+    try:
+        in_transaction = asyncio.Event()
+
+        async def write() -> None:
+            async with engine_mod.get_session_factory()() as session:
+                await session.execute(text("CREATE TABLE probe (value INTEGER)"))
+                await session.execute(text("INSERT INTO probe VALUES (1)"))
+                in_transaction.set()
+                await session.execute(text("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000) SELECT count(*) FROM c"))
+                await session.commit()
+
+        task = asyncio.create_task(write())
+        await asyncio.wait_for(in_transaction.wait(), timeout=10)
+        await asyncio.sleep(0.02)
+        task.cancel()
+        # Keep the cancelled task: its traceback is what holds the cursor.
+        outcome = await asyncio.gather(task, return_exceptions=True)
+        assert isinstance(outcome[0], asyncio.CancelledError)
+
+        def write_elsewhere() -> None:
+            connection = sqlite3.connect(path, timeout=5)
+            try:
+                connection.execute("CREATE TABLE other (value INTEGER)")
+                connection.commit()
+            finally:
+                connection.close()
+
+        await asyncio.to_thread(write_elsewhere)
+    finally:
+        await engine_mod.close_engine()
+
+
+@pytest.mark.asyncio
+async def test_close_engine_finishes_after_a_busy_statement_is_cancelled_twice(tmp_path) -> None:
+    """SQLAlchemy can return a connection to the pool whose worker thread it already stopped."""
+    path = tmp_path / "vassilflow.db"
+    await engine_mod.init_engine("sqlite", url=f"sqlite+aiosqlite:///{path.as_posix()}", sqlite_dir=str(tmp_path))
+    blocker = sqlite3.connect(path, isolation_level=None)
+    try:
+        async with engine_mod.get_session_factory()() as session:
+            await session.execute(text("CREATE TABLE probe (value INTEGER)"))
+            await session.commit()
+        blocker.execute("BEGIN IMMEDIATE")
+
+        async def write() -> None:
+            async with engine_mod.get_session_factory()() as session:
+                await session.execute(text("INSERT INTO probe VALUES (1)"))
+
+        task = asyncio.create_task(write())
+        for _ in range(2):
+            await asyncio.sleep(0.2)
+            task.cancel()
+        outcome = await asyncio.gather(task, return_exceptions=True)
+        assert isinstance(outcome[0], BaseException)
+
+        blocker.execute("ROLLBACK")
+        await asyncio.wait_for(write(), timeout=10)
+    finally:
+        blocker.close()
+        closing = asyncio.create_task(engine_mod.close_engine())
+        done, _ = await asyncio.wait({closing}, timeout=20)
+        if not done:
+            engine_mod._engine = engine_mod._session_factory = None
+            pytest.fail("close_engine() waits for a worker thread that has already stopped")

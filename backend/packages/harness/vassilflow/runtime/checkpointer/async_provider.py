@@ -120,12 +120,12 @@ async def _async_checkpointer(config) -> AsyncIterator[Checkpointer]:
 
     if config.type == "sqlite":
         try:
-            from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+            from vassilflow.runtime.checkpointer.sqlite_saver import DrainedSqliteSaver
         except ImportError as exc:
             raise ImportError(SQLITE_INSTALL) from exc
 
         conn_str = await asyncio.to_thread(_prepare_sqlite_checkpointer_path, config.connection_string or "store.db")
-        async with drained_async_context(AsyncSqliteSaver.from_conn_string(conn_str)) as saver:
+        async with drained_async_context(DrainedSqliteSaver.from_conn_string(conn_str)) as saver:
             await saver.setup()
             yield saver
         return
@@ -162,12 +162,12 @@ async def _async_checkpointer_from_database(db_config) -> AsyncIterator[Checkpoi
 
     if db_config.backend == "sqlite":
         try:
-            from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+            from vassilflow.runtime.checkpointer.sqlite_saver import DrainedSqliteSaver
         except ImportError as exc:
             raise ImportError(SQLITE_INSTALL) from exc
 
         conn_str = await asyncio.to_thread(_prepare_database_sqlite_checkpointer_path, db_config)
-        async with drained_async_context(AsyncSqliteSaver.from_conn_string(conn_str)) as saver:
+        async with drained_async_context(DrainedSqliteSaver.from_conn_string(conn_str)) as saver:
             await saver.setup()
             yield saver
         return
