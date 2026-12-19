@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import stat
+import threading
 from unittest.mock import patch
 
 import pytest
@@ -241,3 +243,28 @@ def test_user_scoped_rejects_dotdot_escape(user_storage):
 def test_user_scoped_rejects_invalid_skill_name(user_storage):
     with pytest.raises(ValueError, match="hyphen-case"):
         user_storage.get_custom_skill_dir("../../escaped")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to replace an open file")
+@pytest.mark.parametrize("storage_name", ["storage", "user_storage"])
+def test_write_waits_for_a_reader_to_close_the_skill(request, storage_name):
+    target_storage = request.getfixturevalue(storage_name)
+    target_storage.write_custom_skill("demo-skill", "SKILL.md", "before")
+    reader = open(target_storage.get_custom_skill_dir("demo-skill") / "SKILL.md", encoding="utf-8")
+    closer = threading.Timer(0.05, reader.close)
+    closer.start()
+    try:
+        target_storage.write_custom_skill("demo-skill", "SKILL.md", "after")
+    finally:
+        closer.join()
+    assert target_storage.read_custom_skill("demo-skill") == "after"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to replace an open file")
+def test_write_reports_a_lasting_denial_and_keeps_the_skill(storage):
+    storage.write_custom_skill("demo-skill", "SKILL.md", "before")
+    directory = storage.get_custom_skill_dir("demo-skill")
+    with open(directory / "SKILL.md", encoding="utf-8"), pytest.raises(PermissionError):
+        storage.write_custom_skill("demo-skill", "SKILL.md", "after")
+    assert storage.read_custom_skill("demo-skill") == "before"
+    assert [entry.name for entry in directory.iterdir()] == ["SKILL.md"]

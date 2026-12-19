@@ -19,7 +19,7 @@ from vassilflow.skills.history_lock import locked_history_file
 from vassilflow.skills.permissions import make_skill_written_path_sandbox_readable
 from vassilflow.skills.storage.skill_storage import SKILL_MD_FILE, SkillStorage, walk_skill_directories
 from vassilflow.skills.types import SkillCategory
-from vassilflow.utils.atomic_write import cleanup_failed_atomic_write
+from vassilflow.utils.atomic_write import cleanup_failed_atomic_write, replace_file, retry_windows_sharing
 from vassilflow.utils.host_paths import extended_length_path
 
 logger = logging.getLogger(__name__)
@@ -114,7 +114,8 @@ class LocalSkillStorage(SkillStorage):
             # return its BOM as the first character of the content this API hands
             # back. The frontmatter path tolerates the BOM via ``_FRONTMATTER_RE``
             # instead, which only covers the front matter, not this whole-file read.
-            return (self.get_custom_skill_dir(name) / SKILL_MD_FILE).read_text(encoding="utf-8-sig")
+            skill_file = self.get_custom_skill_dir(name) / SKILL_MD_FILE
+            return retry_windows_sharing(lambda: skill_file.read_text(encoding="utf-8-sig"))
 
     def write_custom_skill(self, name: str, relative_path: str, content: str) -> None:
         with self._skill_projection_mutation(names=(name,)):
@@ -128,7 +129,7 @@ class LocalSkillStorage(SkillStorage):
                 with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", delete=False, dir=str(target.parent)) as tmp_file:
                     tmp_path = Path(tmp_file.name)
                     tmp_file.write(content)
-                tmp_path.replace(target)
+                replace_file(tmp_path, target)
                 make_skill_written_path_sandbox_readable(self.get_custom_skill_dir(name), target)
             finally:
                 if tmp_path is not None:

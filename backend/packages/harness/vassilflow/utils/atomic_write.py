@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 import stat
+import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
@@ -12,6 +14,30 @@ from uuid import uuid4
 from vassilflow.utils.file_revision_metadata import preserve_revision_metadata
 
 logger = logging.getLogger(__name__)
+
+_WINDOWS_SHARING_RETRY_DELAYS = (0.005, 0.01, 0.02, 0.04, 0.08, 0.15, 0.2)
+
+
+def retry_windows_sharing[T](operation: Callable[[], T]) -> T:
+    """Run *operation*, waiting out another handle on the same file on Windows.
+
+    Windows refuses to replace a file that a reader holds open, and refuses to
+    open one that is being replaced. Both last for moments and surface as
+    ``PermissionError``; POSIX allows both, so nothing is retried there. A
+    lasting denial is raised after about half a second.
+    """
+    if os.name == "nt":
+        for delay in _WINDOWS_SHARING_RETRY_DELAYS:
+            try:
+                return operation()
+            except PermissionError:
+                time.sleep(delay)
+    return operation()
+
+
+def replace_file(source: Path, target: Path) -> None:
+    """Atomically replace *target*, tolerating a concurrent reader on Windows."""
+    retry_windows_sharing(lambda: source.replace(target))
 
 
 def cleanup_failed_atomic_write(temporary: Path, fd: int | None = None) -> None:
@@ -74,7 +100,7 @@ def publish_bytes_atomically(path: Path, content: bytes, *, temporary_prefix: st
                 else:
                     os.fchmod(handle.fileno(), mode)
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        replace_file(temporary, path)
     except BaseException:
         cleanup_failed_atomic_write(temporary, fd)
         raise

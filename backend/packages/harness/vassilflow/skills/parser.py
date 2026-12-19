@@ -4,6 +4,7 @@ from pathlib import Path
 
 import yaml
 
+from vassilflow.utils.atomic_write import retry_windows_sharing
 from vassilflow.utils.host_paths import extended_length_path
 
 from .diagnostics import SkillLoadDiagnostic, yaml_load_diagnostic
@@ -229,7 +230,7 @@ def parse_skill_file(skill_file: Path, category: SkillCategory, relative_path: P
         return None
 
     try:
-        content = io_skill_file.read_text(encoding="utf-8")
+        content = retry_windows_sharing(lambda: io_skill_file.read_text(encoding="utf-8"))
 
         # Keep parser diagnostics richer than the pure helper's host-path-free
         # error string; tests and authoring UX depend on the line-specific hint.

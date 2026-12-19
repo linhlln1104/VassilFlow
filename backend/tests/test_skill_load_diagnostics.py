@@ -132,6 +132,8 @@ def test_permission_denied_file_is_not_a_yaml_diagnostic(scope, monkeypatch):
     # Portable even when tests run as root or on hosts without POSIX chmod.
     with monkeypatch.context() as patch:
         patch.setattr(Path, "read_text", deny_owned_file)
+        # Count one read per load: Windows retries a denied read.
+        patch.setattr("vassilflow.utils.atomic_write._WINDOWS_SHARING_RETRY_DELAYS", ())
         assert [s.name for s in storage.load_skills()] == ["valid"]
         assert storage.load_custom_skill_diagnostics() == []
         with client_for(config) as client:
