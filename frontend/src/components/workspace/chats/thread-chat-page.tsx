@@ -23,6 +23,7 @@ import {
   useSpecificChatMode,
   useThreadChat,
 } from "@/components/workspace/chats";
+import { ContextUsageBadge } from "@/components/workspace/context-usage-badge";
 import { ExportTrigger } from "@/components/workspace/export-trigger";
 import {
   InputBox,
@@ -37,6 +38,7 @@ import {
   SidecarProvider,
   SidecarTrigger,
 } from "@/components/workspace/sidecar";
+import { ThreadScheduledTasksLink } from "@/components/workspace/thread-scheduled-tasks-link";
 import { ThreadTitle } from "@/components/workspace/thread-title";
 import { TodoList } from "@/components/workspace/todo-list";
 import { TokenUsageIndicator } from "@/components/workspace/token-usage-indicator";
@@ -62,7 +64,10 @@ import {
   useThreadStream,
   useThreadTokenUsage,
 } from "@/core/threads/hooks";
-import { threadTokenUsageToTokenUsage } from "@/core/threads/token-usage";
+import {
+  selectContextUsage,
+  threadTokenUsageToTokenUsage,
+} from "@/core/threads/token-usage";
 import type { AgentThread } from "@/core/threads/types";
 import { pathOfThread, textOfMessage } from "@/core/threads/utils";
 import { env } from "@/env";
@@ -123,7 +128,7 @@ export function ThreadChatPage({
   const { tokenUsageEnabled } = useModels();
   const threadTokenUsage = useThreadTokenUsage(
     isNewThread || isMock ? undefined : threadId,
-    { enabled: tokenUsageEnabled && !isMock },
+    { enabled: !isMock },
   );
   const threadMetadata = useThreadMetadata(threadId, {
     enabled: !isNewThread && !isMock,
@@ -131,6 +136,7 @@ export function ThreadChatPage({
   });
   const branchThread = useBranchThread();
   const backendTokenUsage = threadTokenUsageToTokenUsage(threadTokenUsage.data);
+  const contextUsage = selectContextUsage(threadTokenUsage.data);
   const mountedRef = useRef(false);
   const [staticDemoThread, setStaticDemoThread] = useState<AgentThread | null>(
     null,
@@ -198,6 +204,7 @@ export function ThreadChatPage({
     pendingUsageMessages,
     sendMessage,
     regenerateMessage,
+    editAndRegenerateMessage,
     isUploading,
     isHistoryLoading,
     hasMoreHistory,
@@ -352,6 +359,13 @@ export function ThreadChatPage({
     },
     [inputDisabled, regenerateMessage, threadId],
   );
+  const handleEditAndRegenerate = useCallback(
+    (messageId: string, replacementText: string) =>
+      inputDisabled
+        ? false
+        : editAndRegenerateMessage(threadId, messageId, replacementText),
+    [editAndRegenerateMessage, inputDisabled, threadId],
+  );
   const handleBranchTurn = useCallback(
     async (messageId: string, messageIds: string[]) => {
       if (
@@ -468,17 +482,25 @@ export function ThreadChatPage({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {headerActions}
-                <TokenUsageIndicator
-                  threadId={isNewThread ? undefined : displayThreadId}
-                  backendUsage={backendTokenUsage}
-                  enabled={tokenUsageEnabled}
-                  messages={displayThread.messages}
-                  pendingMessages={pendingUsageMessages}
-                  preferences={localSettings.tokenUsage}
-                  onPreferencesChange={(preferences) =>
-                    setLocalSettings("tokenUsage", preferences)
-                  }
-                />
+                {!isNewThread && !isMock && (
+                  <ThreadScheduledTasksLink threadId={displayThreadId} />
+                )}
+                {tokenUsageEnabled ? (
+                  <TokenUsageIndicator
+                    threadId={isNewThread ? undefined : displayThreadId}
+                    backendUsage={backendTokenUsage}
+                    contextUsage={contextUsage}
+                    enabled={tokenUsageEnabled}
+                    messages={displayThread.messages}
+                    pendingMessages={pendingUsageMessages}
+                    preferences={localSettings.tokenUsage}
+                    onPreferencesChange={(preferences) =>
+                      setLocalSettings("tokenUsage", preferences)
+                    }
+                  />
+                ) : (
+                  <ContextUsageBadge contextUsage={contextUsage} />
+                )}
                 <SidecarTrigger />
                 <ExportTrigger threadId={displayThreadId} />
                 <ArtifactTrigger />
@@ -507,6 +529,17 @@ export function ThreadChatPage({
                     !displayThread.isLoading
                   }
                   onRegenerateMessage={handleRegenerate}
+                  canEdit={
+                    !isNewThread &&
+                    !isMock &&
+                    !staticDemoThread &&
+                    env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY !== "true" &&
+                    !inputDisabled &&
+                    !isUploading &&
+                    !displayThread.isLoading &&
+                    !hasOpenHumanInput
+                  }
+                  onEditAndRegenerateMessage={handleEditAndRegenerate}
                   canBranch={
                     !isNewThread &&
                     !isMock &&

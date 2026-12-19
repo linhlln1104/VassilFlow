@@ -4,6 +4,7 @@ import { expect, test } from "@rstest/core";
 import {
   buildRunMessagesUrl,
   buildVisibleHistoryMessages,
+  areOptimisticMessagesConfirmed,
   computeSummarizationMovedMessages,
   findLatestUnloadedRunIndex,
   getNextRunMessagesBeforeSeq,
@@ -277,6 +278,37 @@ test("getVisibleOptimisticMessages hides optimistic user input after later serve
   expect(getVisibleOptimisticMessages([optimisticHuman], 3, 3)).toEqual([
     optimisticHuman,
   ]);
+});
+
+test("areOptimisticMessagesConfirmed returns true when server messages contain every optimistic id", () => {
+  const optimisticHuman = {
+    id: "replacement-human-1",
+    type: "human",
+    content: "edited question",
+  } as Message;
+  const serverHuman = {
+    id: "replacement-human-1",
+    type: "human",
+    content: "edited question",
+  } as Message;
+  const serverAi = {
+    id: "replacement-ai-1",
+    type: "ai",
+    content: "new answer",
+  } as Message;
+
+  expect(
+    areOptimisticMessagesConfirmed([optimisticHuman], [serverHuman, serverAi]),
+  ).toBe(true);
+});
+
+test("areOptimisticMessagesConfirmed ignores optimistic messages without stable ids", () => {
+  const optimisticHuman = {
+    type: "human",
+    content: "edited question",
+  } as Message;
+
+  expect(areOptimisticMessagesConfirmed([optimisticHuman], [])).toBe(false);
 });
 
 test("runMessagesPageHasMore reads backend snake_case pagination field", () => {

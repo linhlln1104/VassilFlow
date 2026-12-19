@@ -18,6 +18,7 @@ from vassilflow.config.database_config import DatabaseConfig, default_sqlite_dir
 from vassilflow.config.env_aliases import env_value
 from vassilflow.config.extensions_config import ExtensionsConfig
 from vassilflow.config.guardrails_config import GuardrailsConfig, load_guardrails_config_from_dict
+from vassilflow.config.input_polish_config import InputPolishConfig
 from vassilflow.config.loop_detection_config import LoopDetectionConfig
 from vassilflow.config.memory_config import MemoryConfig, load_memory_config_from_dict
 from vassilflow.config.model_config import ModelConfig
@@ -27,6 +28,7 @@ from vassilflow.config.run_events_config import RunEventsConfig
 from vassilflow.config.runtime_paths import existing_project_file
 from vassilflow.config.safety_finish_reason_config import SafetyFinishReasonConfig
 from vassilflow.config.sandbox_config import SandboxConfig
+from vassilflow.config.scheduler_config import SchedulerConfig
 from vassilflow.config.skill_evolution_config import SkillEvolutionConfig
 from vassilflow.config.skill_scan_config import SkillScanConfig
 from vassilflow.config.skills_config import SkillsConfig
@@ -129,6 +131,7 @@ class AppConfig(BaseModel):
     acp_agents: dict[str, ACPAgentConfig] = Field(default_factory=dict, description="ACP-compatible agent configuration")
     subagents: SubagentsAppConfig = Field(default_factory=SubagentsAppConfig, description="Subagent runtime configuration")
     guardrails: GuardrailsConfig = Field(default_factory=GuardrailsConfig, description="Guardrail middleware configuration")
+    input_polish: InputPolishConfig = Field(default_factory=InputPolishConfig, description="Pre-send input polishing configuration.")
     suggestions: SuggestionsConfig = Field(default_factory=SuggestionsConfig, description="Follow-up suggestions configuration.")
     circuit_breaker: CircuitBreakerConfig = Field(default_factory=CircuitBreakerConfig, description="LLM circuit breaker configuration")
     channel_connections: ChannelConnectionsConfig = Field(
@@ -156,6 +159,13 @@ class AppConfig(BaseModel):
         description=format_field_description(
             "run_events",
             field_doc="Run-event store backend (memory for dev, db for production queries, jsonl for lightweight single-node persistence).",
+        ),
+    )
+    scheduler: SchedulerConfig = Field(
+        default_factory=SchedulerConfig,
+        description=format_field_description(
+            "scheduler",
+            field_doc="Scheduled task runtime configuration (background poller for one-time and cron agent runs).",
         ),
     )
     checkpointer: CheckpointerConfig | None = Field(

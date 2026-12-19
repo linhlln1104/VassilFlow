@@ -6,11 +6,12 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import case, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm.attributes import flag_modified
 
 from vassilflow.persistence.json_compat import json_match
-from vassilflow.persistence.thread_meta.base import InvalidMetadataFilterError, ThreadMetaStore
+from vassilflow.persistence.thread_meta.base import THREAD_PINNED_METADATA_KEY, InvalidMetadataFilterError, ThreadMetaStore
 from vassilflow.persistence.thread_meta.model import ThreadMetaRow
 from vassilflow.runtime.user_context import AUTO, _AutoSentinel, resolve_user_id
 from vassilflow.utils.time import coerce_iso
@@ -123,7 +124,15 @@ class ThreadMetaRepository(ThreadMetaStore):
         context. Pass ``user_id=None`` to bypass (migration/CLI).
         """
         resolved_user_id = resolve_user_id(user_id, method_name="ThreadMetaRepository.search")
-        stmt = select(ThreadMetaRow).order_by(ThreadMetaRow.updated_at.desc(), ThreadMetaRow.thread_id.desc())
+        pinned_order = case(
+            (json_match(ThreadMetaRow.metadata_json, THREAD_PINNED_METADATA_KEY, True), 1),
+            else_=0,
+        )
+        stmt = select(ThreadMetaRow).order_by(
+            pinned_order.desc(),
+            ThreadMetaRow.updated_at.desc(),
+            ThreadMetaRow.thread_id.desc(),
+        )
         if resolved_user_id is not None:
             stmt = stmt.where(ThreadMetaRow.user_id == resolved_user_id)
         if status:
@@ -214,6 +223,7 @@ class ThreadMetaRepository(ThreadMetaStore):
         thread_id: str,
         metadata: dict,
         *,
+        touch: bool = True,
         user_id: str | None | _AutoSentinel = AUTO,
     ) -> None:
         """Merge ``metadata`` into ``metadata_json``.
@@ -221,6 +231,9 @@ class ThreadMetaRepository(ThreadMetaStore):
         Reserve the SQLite writer or lock the PostgreSQL row before reading
         so overlapping patches retain unrelated keys. No-op if the row does
         not exist or the user_id check fails.
+
+        ``touch`` refreshes ``updated_at`` (default); pass ``touch=False`` to
+        preserve recency ordering for metadata-only changes such as pin/unpin.
         """
         resolved_user_id = resolve_user_id(user_id, method_name="ThreadMetaRepository.update_metadata")
         async with self._sf() as session:
@@ -234,7 +247,14 @@ class ThreadMetaRepository(ThreadMetaStore):
             merged = dict(row.metadata_json or {})
             merged.update(metadata)
             row.metadata_json = merged
-            row.updated_at = datetime.now(UTC)
+            if touch:
+                row.updated_at = datetime.now(UTC)
+            else:
+                # ``updated_at`` has an ``onupdate`` hook that fires on any row
+                # UPDATE unless the column has an explicit SET value. Mark the
+                # current value dirty so SQLAlchemy emits it in SET, skips the
+                # hook, and preserves recency ordering.
+                flag_modified(row, "updated_at")
             await session.commit()
 
     async def update_owner(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from vassilflow.persistence.thread_meta.base import InvalidMetadataFilterError, ThreadMetaStore
+from vassilflow.persistence.thread_meta.base import THREAD_PINNED_METADATA_KEY, InvalidMetadataFilterError, ThreadMetaStore
 from vassilflow.persistence.thread_meta.memory import MemoryThreadMetaStore
 from vassilflow.persistence.thread_meta.model import ThreadMetaRow
 from vassilflow.persistence.thread_meta.sql import ThreadMetaRepository
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 __all__ = [
     "InvalidMetadataFilterError",
     "MemoryThreadMetaStore",
+    "THREAD_PINNED_METADATA_KEY",
     "ThreadMetaRepository",
     "ThreadMetaRow",
     "ThreadMetaStore",

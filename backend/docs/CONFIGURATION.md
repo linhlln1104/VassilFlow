@@ -99,6 +99,29 @@ Limits use usage metadata returned by providers. They are checked after response
 
 The lead graph aggregates reported child usage before its budget hook decides whether to allow further tools. Each subagent graph receives its own budget middleware when globally enabled. Accounting remains enabled for enforcement when `token_usage.enabled` is false; reporting and attribution controlled by that flag remain disabled. The middleware order matters; see [execution flow](middleware-execution-flow.md).
 
+## Scheduled tasks
+
+```yaml
+scheduler:
+  enabled: false
+  poll_interval_seconds: 5
+  lease_seconds: 120
+  max_concurrent_runs: 3
+  min_once_delay_seconds: 60
+```
+
+- Background polling is off by default. Tasks can still be created and triggered manually while it is off.
+- Every `scheduler` field is restart-required.
+- `max_concurrent_runs` caps active scheduled runs globally; each poll claims only the remaining budget.
+- Use PostgreSQL when `GATEWAY_WORKERS > 1`. SQLite ignores row-level locks, so several pollers can claim the same task.
+- `once` tasks take an ISO timestamp; `cron` tasks take a five-field expression. Both use the task's timezone.
+- Scheduled runs are non-interactive: `ask_clarification` is removed from the agent's tools.
+
+## Input polishing and context usage
+
+- `input_polish.enabled`, `max_chars`, and `model_name` control draft rewriting in the composer. A null `model_name` uses the first configured model.
+- `models[].context_window` is the model's total prompt and completion capacity. It only sizes the context gauge in the chat header and is never sent to the provider. Leave it unset when the limit is unknown.
+
 ## Sandbox choices
 
 - `vassilflow.sandbox.local:LocalSandboxProvider`: host filesystem tools; shell execution is disabled unless explicitly enabled. This is not container isolation.

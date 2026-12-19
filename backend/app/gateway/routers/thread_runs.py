@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -22,9 +23,11 @@ from pydantic import BaseModel, Field
 
 from app.gateway.authz import require_permission
 from app.gateway.capability_inputs import CapabilityInputEnvelope
+from app.gateway.context_usage import build_context_usage
 from app.gateway.deps import get_checkpointer, get_current_user, get_feedback_repo, get_run_event_store, get_run_manager, get_run_store, get_stream_bridge
 from app.gateway.pagination import trim_run_message_page
 from app.gateway.services import sse_consumer, start_run, wait_for_run_completion
+from vassilflow.agents.middlewares.dynamic_context_middleware import strip_injected_user_message_id_suffix
 from vassilflow.runtime import RunRecord, RunStatus, serialize_channel_values_for_api
 from vassilflow.utils.messages import ORIGINAL_USER_CONTENT_KEY, get_original_user_content_text, message_to_text
 from vassilflow.workspace_changes import get_workspace_changes_response
@@ -96,6 +99,16 @@ class RegeneratePrepareResponse(BaseModel):
     target_run_id: str
 
 
+class EditRegeneratePrepareRequest(BaseModel):
+    human_message_id: str = Field(..., min_length=1, description="Latest user message id to edit and rerun")
+    replacement_text: str = Field(..., min_length=1, description="Replacement user-visible text")
+
+
+class EditRegeneratePrepareResponse(RegeneratePrepareResponse):
+    replacement_human_message_id: str
+    source_message_ids: list[str]
+
+
 class RunResponse(BaseModel):
     run_id: str
     thread_id: str
@@ -130,6 +143,12 @@ class ThreadTokenUsageCallerBreakdown(BaseModel):
     middleware: int = 0
 
 
+class ThreadContextUsage(BaseModel):
+    token_count: int = 0
+    max_context_tokens: int | None = None
+    percentage: float | None = None
+
+
 class ThreadTokenUsageResponse(BaseModel):
     thread_id: str
     total_tokens: int = 0
@@ -138,6 +157,7 @@ class ThreadTokenUsageResponse(BaseModel):
     total_runs: int = 0
     by_model: dict[str, ThreadTokenUsageModelBreakdown] = Field(default_factory=dict)
     by_caller: ThreadTokenUsageCallerBreakdown = Field(default_factory=ThreadTokenUsageCallerBreakdown)
+    context_usage: ThreadContextUsage | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -213,6 +233,15 @@ def _message_additional_kwargs(message: Any) -> dict[str, Any]:
     return dict(value or {}) if isinstance(value, dict) else {}
 
 
+def _message_tool_calls(message: Any) -> list[Any]:
+    value = getattr(message, "tool_calls", None)
+    if value is None and isinstance(message, dict):
+        value = message.get("tool_calls")
+    if value is None:
+        value = _message_additional_kwargs(message).get("tool_calls")
+    return list(value) if isinstance(value, list) else []
+
+
 def _is_hidden_or_control_message(message: Any) -> bool:
     message_type = _message_type(message)
     additional_kwargs = _message_additional_kwargs(message)
@@ -263,13 +292,30 @@ def _clean_human_message_for_regenerate(message: Any) -> dict[str, Any]:
         "content": [{"type": "text", "text": content}],
         "additional_kwargs": additional_kwargs,
     }
-    message_id = _message_id(message)
+    # Replay the original id: a re-keyed one looks already injected to the
+    # dynamic-context middleware, which would then omit the date and memory.
+    message_id = strip_injected_user_message_id_suffix(_message_id(message))
     if message_id:
         clean_message["id"] = message_id
     name = _message_name(message)
     if name:
         clean_message["name"] = name
     return clean_message
+
+
+def _latest_editable_turn(messages: list[Any], human_message_id: str) -> tuple[Any, Any, list[str]]:
+    """Return ``(human, final_ai, message_ids)`` for the latest completed turn."""
+    human_index = next((index for index in range(len(messages) - 1, -1, -1) if _is_visible_human_message(messages[index])), None)
+    if human_index is None or _message_id(messages[human_index]) != human_message_id:
+        raise HTTPException(status_code=409, detail="Only the latest completed user turn can be edited")
+
+    ai_index = next((index for index in range(len(messages) - 1, human_index, -1) if _is_visible_ai_message(messages[index])), None)
+    final_ai = messages[ai_index] if ai_index is not None else None
+    if final_ai is None or not _message_text(final_ai).strip() or _message_tool_calls(final_ai):
+        raise HTTPException(status_code=409, detail="Only completed assistant text turns can be edited")
+
+    message_ids = [message_id for message in messages[human_index : ai_index + 1] if (message_id := _message_id(message))]
+    return messages[human_index], final_ai, message_ids
 
 
 def _event_message_id(row: dict[str, Any]) -> str | None:
@@ -321,6 +367,9 @@ async def _find_target_run_id(thread_id: str, message_id: str, target_message: A
 
 
 async def _find_base_checkpoint_before_human(thread_id: str, human_message_id: str, request: Request) -> Any:
+    # The dynamic-context reminder re-keys a prompt to ``{id}__user`` mid-run, so
+    # earlier checkpoints of that run hold the same prompt under its original id.
+    prompt_ids = {human_message_id, strip_injected_user_message_id_suffix(human_message_id)}
     checkpointer = get_checkpointer(request)
     base_config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
     try:
@@ -333,7 +382,7 @@ async def _find_base_checkpoint_before_human(thread_id: str, human_message_id: s
     for checkpoint_tuple in reversed(checkpoints):
         messages = _checkpoint_messages(checkpoint_tuple)
         message_ids = {_message_id(message) for message in messages}
-        if human_message_id in message_ids:
+        if prompt_ids & message_ids:
             if previous_checkpoint is None:
                 raise HTTPException(
                     status_code=409,
@@ -402,6 +451,77 @@ async def _prepare_regenerate_payload(thread_id: str, message_id: str, request: 
     )
 
 
+async def _require_successful_source_run(thread_id: str, run_id: str, request: Request) -> RunRecord:
+    run_mgr = get_run_manager(request)
+    user_id = await get_current_user(request)
+    record = await run_mgr.get(run_id, user_id=user_id)
+    if record is None or record.thread_id != thread_id:
+        raise HTTPException(status_code=409, detail="Could not find source run for assistant message")
+    if record.status != RunStatus.success:
+        raise HTTPException(status_code=409, detail="Only successful assistant runs can be edited and rerun")
+    return record
+
+
+async def _prepare_edit_regenerate_payload(
+    thread_id: str,
+    human_message_id: str,
+    replacement_text: str,
+    request: Request,
+) -> EditRegeneratePrepareResponse:
+    normalized_text = replacement_text.strip()
+    if not normalized_text:
+        raise HTTPException(status_code=409, detail="Edited message cannot be empty")
+
+    checkpointer = get_checkpointer(request)
+    try:
+        latest_checkpoint = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}})
+    except Exception as exc:
+        logger.exception("Failed to read latest checkpoint for edit replay thread %s", thread_id)
+        raise HTTPException(status_code=500, detail="Failed to read latest checkpoint") from exc
+    if latest_checkpoint is None:
+        raise HTTPException(status_code=404, detail=f"Thread {thread_id} has no checkpoint")
+
+    source_human, source_ai, source_message_ids = _latest_editable_turn(_checkpoint_messages(latest_checkpoint), human_message_id)
+    source_text = get_original_user_content_text(_message_content(source_human), _message_additional_kwargs(source_human)).strip()
+    if normalized_text == source_text:
+        raise HTTPException(status_code=409, detail="Edited message is unchanged")
+    source_ai_id = _message_id(source_ai)
+    if not source_ai_id:
+        raise HTTPException(status_code=409, detail="The source assistant message is missing an id")
+
+    base_checkpoint_tuple = await _find_base_checkpoint_before_human(thread_id, human_message_id, request)
+    target_run_id = await _find_target_run_id(thread_id, source_ai_id, source_ai, request)
+    await _require_successful_source_run(thread_id, target_run_id, request)
+    checkpoint = _checkpoint_response(base_checkpoint_tuple)
+
+    # A fresh id keeps the edited prompt from being deduplicated against the
+    # superseded one; attachments and quoted contexts carry over unchanged.
+    replacement_id = str(uuid.uuid4())
+    replacement_human = _clean_human_message_for_regenerate(source_human)
+    replacement_human["id"] = replacement_id
+    replacement_human["content"] = [{"type": "text", "text": normalized_text}]
+    # Provenance of the superseded run; the new run stamps its own.
+    for key in ("run_id", "timestamp"):
+        replacement_human["additional_kwargs"].pop(key, None)
+    return EditRegeneratePrepareResponse(
+        input={"messages": [replacement_human]},
+        checkpoint=checkpoint,
+        # ``regenerate_from_run_id`` is what hides the superseded turn from
+        # history once this run succeeds, exactly like a plain regenerate.
+        metadata={
+            "replay_kind": "edit",
+            "regenerate_from_message_id": source_ai_id,
+            "regenerate_from_run_id": target_run_id,
+            "regenerate_checkpoint_id": checkpoint["checkpoint_id"],
+            "edit_from_message_id": human_message_id,
+            "edit_message_id": replacement_id,
+        },
+        target_run_id=target_run_id,
+        replacement_human_message_id=replacement_id,
+        source_message_ids=source_message_ids,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -416,6 +536,17 @@ async def prepare_regenerate_run(
 ) -> RegeneratePrepareResponse:
     """Prepare input and checkpoint for regenerating the latest assistant turn."""
     return await _prepare_regenerate_payload(thread_id, body.message_id, request)
+
+
+@router.post("/{thread_id}/runs/edit-regenerate/prepare", response_model=EditRegeneratePrepareResponse)
+@require_permission("runs", "create", owner_check=True, require_existing=True)
+async def prepare_edit_regenerate_run(
+    thread_id: str,
+    body: EditRegeneratePrepareRequest,
+    request: Request,
+) -> EditRegeneratePrepareResponse:
+    """Prepare input and checkpoint for editing then rerunning the latest user turn."""
+    return await _prepare_edit_regenerate_payload(thread_id, body.human_message_id, body.replacement_text, request)
 
 
 @router.post("/{thread_id}/runs", response_model=RunResponse)
@@ -776,4 +907,5 @@ async def thread_token_usage(
         agg = await run_store.aggregate_tokens_by_thread(thread_id, include_active=True)
     else:
         agg = await run_store.aggregate_tokens_by_thread(thread_id)
-    return ThreadTokenUsageResponse(thread_id=thread_id, **agg)
+    context_usage = await build_context_usage(request, thread_id, run_store)
+    return ThreadTokenUsageResponse(thread_id=thread_id, context_usage=context_usage, **agg)

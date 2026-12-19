@@ -47,7 +47,7 @@ from vassilflow.persistence.migrations._helpers import _normalize_default
 asyncio_test = pytest.mark.asyncio
 
 
-HEAD = "0002_runs_token_usage"
+HEAD = "0004_scheduled_run_active_index"
 BASELINE = "0001_baseline"
 
 

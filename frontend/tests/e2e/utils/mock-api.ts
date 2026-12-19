@@ -16,6 +16,9 @@ export const MOCK_THREAD_ID = "00000000-0000-0000-0000-000000000001";
 export const MOCK_THREAD_ID_2 = "00000000-0000-0000-0000-000000000002";
 export const MOCK_SIDECAR_THREAD_ID = "00000000-0000-0000-0000-0000000000aa";
 export const MOCK_RUN_ID = "00000000-0000-0000-0000-000000000099";
+// Keep in sync with frontend runtime thread utils and the backend thread_meta
+// constant; the mock must mirror the same metadata contract for pin ordering.
+export const THREAD_PINNED_METADATA_KEY = "vassilflow_pinned";
 
 const MOCK_AUTH_USER = {
   id: "default",
@@ -65,6 +68,31 @@ export type MockAPIOptions = {
   skills?: MockSkill[];
   runStreamMessages?: (route: Route, callIndex: number) => unknown[];
   customAgentManagementEnabled?: boolean;
+  scheduledTasks?: Array<{
+    id: string;
+    thread_id: string | null;
+    context_mode?: "fresh_thread_per_run" | "reuse_thread";
+    last_thread_id?: string | null;
+    title: string;
+    prompt: string;
+    schedule_type: "once" | "cron";
+    schedule_spec: Record<string, unknown>;
+    timezone: string;
+    status:
+      | "enabled"
+      | "paused"
+      | "running"
+      | "completed"
+      | "failed"
+      | "cancelled";
+    next_run_at: string | null;
+    last_run_at: string | null;
+    last_run_id: string | null;
+    last_error: string | null;
+    run_count: number;
+    created_at: string;
+    updated_at: string;
+  }>;
 };
 
 const DEFAULT_SKILLS: MockSkill[] = [
@@ -187,6 +215,24 @@ export function mockLangGraphAPI(page: Page, options?: MockAPIOptions) {
     options?.customAgentManagementEnabled ?? true;
   const skills = options?.skills ?? DEFAULT_SKILLS;
   let runStreamSequence = 0;
+  const scheduledTasks = options?.scheduledTasks ?? [];
+  let mutableScheduledTasks = [...scheduledTasks];
+  const mutableTaskRuns: Record<
+    string,
+    Array<{
+      id: string;
+      task_id: string;
+      thread_id: string | null;
+      run_id: string | null;
+      scheduled_for: string;
+      trigger: "scheduled" | "manual";
+      status: "queued" | "running" | "success" | "failed" | "skipped";
+      error: string | null;
+      started_at: string | null;
+      finished_at: string | null;
+      created_at: string;
+    }>
+  > = {};
 
   const upsertThread = (thread: MockThread) => {
     threads = [
@@ -204,6 +250,44 @@ export function mockLangGraphAPI(page: Page, options?: MockAPIOptions) {
     status: "idle",
     values: { title: thread.title ?? "Untitled" },
   });
+
+  const threadUpdatedAt = (thread: MockThread) =>
+    Date.parse(thread.updated_at ?? "2025-01-01T00:00:00Z") || 0;
+
+  const sortThreadSearchResults = (items: readonly MockThread[]) =>
+    [...items].sort((left, right) => {
+      const pinnedDiff =
+        Number(right.metadata?.[THREAD_PINNED_METADATA_KEY] === true) -
+        Number(left.metadata?.[THREAD_PINNED_METADATA_KEY] === true);
+      return (
+        pinnedDiff ||
+        threadUpdatedAt(right) - threadUpdatedAt(left) ||
+        right.thread_id.localeCompare(left.thread_id)
+      );
+    });
+
+  const patchThreadMetadata = (
+    threadId: string,
+    metadata: Record<string, unknown>,
+  ) => {
+    let updated: MockThread | undefined;
+    threads = threads.map((thread) => {
+      if (thread.thread_id !== threadId) {
+        return thread;
+      }
+      // Preserve ``updated_at`` for pin/unpin metadata changes; the search mock
+      // below mirrors the Gateway's server-side pinned-first ordering.
+      updated = {
+        ...thread,
+        metadata: {
+          ...(thread.metadata ?? {}),
+          ...metadata,
+        },
+      };
+      return updated;
+    });
+    return updated;
+  };
 
   // Auth — keep workspace tests independent from a real gateway session.
   void page.route("**/api/v1/auth/me", (route) => {
@@ -257,9 +341,270 @@ export function mockLangGraphAPI(page: Page, options?: MockAPIOptions) {
     return route.fallback();
   });
 
+  void page.route("**/api/suggestions/config", (route) => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ enabled: false }),
+      });
+    }
+    return route.fallback();
+  });
+
+  // The chat header always reads this for the context-window gauge.
+  void page.route(/\/api\/threads\/[^/]+\/token-usage(\?|$)/, (route) => {
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: new URL(route.request().url()).pathname.split("/").at(-2),
+        total_tokens: 0,
+        total_input_tokens: 0,
+        total_output_tokens: 0,
+        total_runs: 0,
+        by_model: {},
+        by_caller: { lead_agent: 0, subagent: 0, middleware: 0 },
+        context_usage: {
+          token_count: 350,
+          max_context_tokens: 1000,
+          percentage: 35,
+        },
+      }),
+    });
+  });
+
+  void page.route("**/api/scheduled-tasks", (route) => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          mutableScheduledTasks.map((task) => ({
+            context_mode: "fresh_thread_per_run",
+            last_thread_id: null,
+            ...task,
+            thread_id: task.thread_id ?? null,
+          })),
+        ),
+      });
+    }
+    if (route.request().method() === "POST") {
+      const payload = route.request().postDataJSON() as Record<string, unknown>;
+      const threadId =
+        typeof payload.thread_id === "string" ? payload.thread_id : "";
+      const title = typeof payload.title === "string" ? payload.title : "";
+      const prompt = typeof payload.prompt === "string" ? payload.prompt : "";
+      const timezone =
+        typeof payload.timezone === "string" ? payload.timezone : "UTC";
+      const created = {
+        id: "task-created",
+        thread_id: threadId || null,
+        context_mode:
+          (payload.context_mode as "fresh_thread_per_run" | "reuse_thread") ??
+          "fresh_thread_per_run",
+        last_thread_id: null,
+        title,
+        prompt,
+        schedule_type: payload.schedule_type as "once" | "cron",
+        schedule_spec: (payload.schedule_spec as Record<string, unknown>) ?? {},
+        timezone,
+        status: "enabled" as const,
+        next_run_at: null,
+        last_run_at: null,
+        last_run_id: null,
+        last_error: null,
+        run_count: 0,
+        created_at: "2026-07-01T00:00:00+00:00",
+        updated_at: "2026-07-01T00:00:00+00:00",
+      };
+      mutableScheduledTasks = [created, ...mutableScheduledTasks];
+      mutableTaskRuns[created.id] = [];
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(created),
+      });
+    }
+    return route.fallback();
+  });
+
+  void page.route("**/api/scheduled-tasks/*/pause", (route) => {
+    if (route.request().method() === "POST") {
+      const taskId = decodeURIComponent(
+        new URL(route.request().url()).pathname.split("/").at(-2) ?? "",
+      );
+      mutableScheduledTasks = mutableScheduledTasks.map((task) =>
+        task.id === taskId ? { ...task, status: "paused" as const } : task,
+      );
+      const task = mutableScheduledTasks.find((item) => item.id === taskId);
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(task),
+      });
+    }
+    return route.fallback();
+  });
+
+  void page.route("**/api/scheduled-tasks/*/resume", (route) => {
+    if (route.request().method() === "POST") {
+      const taskId = decodeURIComponent(
+        new URL(route.request().url()).pathname.split("/").at(-2) ?? "",
+      );
+      mutableScheduledTasks = mutableScheduledTasks.map((task) =>
+        task.id === taskId ? { ...task, status: "enabled" as const } : task,
+      );
+      const task = mutableScheduledTasks.find((item) => item.id === taskId);
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(task),
+      });
+    }
+    return route.fallback();
+  });
+
+  void page.route("**/api/scheduled-tasks/*/trigger", (route) => {
+    if (route.request().method() === "POST") {
+      const taskId = decodeURIComponent(
+        new URL(route.request().url()).pathname.split("/").at(-2) ?? "",
+      );
+      const task = mutableScheduledTasks.find((item) => item.id === taskId);
+      if (task) {
+        const runId = `run-${taskId}`;
+        mutableTaskRuns[taskId] = [
+          {
+            id: `task-run-${taskId}`,
+            task_id: taskId,
+            thread_id: task.thread_id,
+            run_id: runId,
+            scheduled_for: "2026-07-01T00:00:00+00:00",
+            trigger: "manual",
+            status: "success",
+            error: null,
+            started_at: "2026-07-01T00:00:00+00:00",
+            finished_at: "2026-07-01T00:00:00+00:00",
+            created_at: "2026-07-01T00:00:00+00:00",
+          },
+          ...(mutableTaskRuns[taskId] ?? []),
+        ];
+        mutableScheduledTasks = mutableScheduledTasks.map((item) =>
+          item.id === taskId
+            ? {
+                ...item,
+                last_run_id: runId,
+                last_run_at: "2026-07-01T00:00:00+00:00",
+                run_count: item.run_count + 1,
+              }
+            : item,
+        );
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id: taskId, triggered: true }),
+      });
+    }
+    return route.fallback();
+  });
+
+  void page.route("**/api/scheduled-tasks/*", (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const taskId = decodeURIComponent(
+        new URL(request.url()).pathname.split("/").at(-1) ?? "",
+      );
+      const payload = request.postDataJSON() as Record<string, unknown>;
+      let updated: (typeof mutableScheduledTasks)[number] | undefined;
+      mutableScheduledTasks = mutableScheduledTasks.map((task) => {
+        if (task.id !== taskId) {
+          return task;
+        }
+        updated = {
+          ...task,
+          ...(typeof payload.title === "string"
+            ? { title: payload.title }
+            : {}),
+          ...(typeof payload.prompt === "string"
+            ? { prompt: payload.prompt }
+            : {}),
+          ...(payload.schedule_spec
+            ? {
+                schedule_spec: payload.schedule_spec as Record<string, unknown>,
+              }
+            : {}),
+          ...(typeof payload.timezone === "string"
+            ? { timezone: payload.timezone }
+            : {}),
+          updated_at: "2026-07-01T00:00:00+00:00",
+        };
+        return updated;
+      });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(updated ?? {}),
+      });
+    }
+    if (request.method() === "DELETE") {
+      const taskId = decodeURIComponent(
+        new URL(request.url()).pathname.split("/").at(-1) ?? "",
+      );
+      mutableScheduledTasks = mutableScheduledTasks.filter(
+        (task) => task.id !== taskId,
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id: taskId, deleted: true }),
+      });
+    }
+    return route.fallback();
+  });
+
+  void page.route("**/api/threads/*/scheduled-tasks", (route) => {
+    if (route.request().method() === "GET") {
+      const url = new URL(route.request().url());
+      const parts = url.pathname.split("/");
+      const threadId = decodeURIComponent(
+        parts[parts.indexOf("threads") + 1] ?? "",
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          mutableScheduledTasks
+            .filter((task) => task.thread_id === threadId)
+            .map((task) => ({
+              context_mode: "fresh_thread_per_run",
+              last_thread_id: null,
+              ...task,
+              thread_id: task.thread_id ?? null,
+            })),
+        ),
+      });
+    }
+    return route.fallback();
+  });
+
+  void page.route("**/api/scheduled-tasks/*/runs", (route) => {
+    if (route.request().method() === "GET") {
+      const taskId = decodeURIComponent(
+        new URL(route.request().url()).pathname.split("/").at(-2) ?? "",
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mutableTaskRuns[taskId] ?? []),
+      });
+    }
+    return route.fallback();
+  });
+
   // Thread search — sidebar thread list & chats list page
   void page.route("**/api/langgraph/threads/search", async (route) => {
-    let body = threads.map(threadSearchResult);
+    let body = sortThreadSearchResults(threads).map(threadSearchResult);
 
     let limit: number | undefined;
     let offset = 0;
@@ -351,10 +696,23 @@ export function mockLangGraphAPI(page: Page, options?: MockAPIOptions) {
       });
     }
     if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as {
+        metadata?: Record<string, unknown>;
+      };
+      const updated = body.metadata
+        ? patchThreadMetadata(threadId, body.metadata)
+        : matchingThread;
+      if (!updated) {
+        return route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Thread not found" }),
+        });
+      }
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ thread_id: MOCK_THREAD_ID }),
+        body: JSON.stringify(threadSearchResult(updated)),
       });
     }
     if (route.request().method() === "DELETE") {
@@ -397,6 +755,32 @@ export function mockLangGraphAPI(page: Page, options?: MockAPIOptions) {
   });
 
   void page.route(/\/api\/threads\/[^/]+$/, (route) => {
+    if (route.request().method() === "PATCH") {
+      const threadId = decodeURIComponent(
+        new URL(route.request().url()).pathname.split("/").at(-1) ?? "",
+      );
+      const body = route.request().postDataJSON() as {
+        metadata?: Record<string, unknown>;
+      };
+      const matchingThread = threads.find(
+        (thread) => thread.thread_id === threadId,
+      );
+      const updated = body.metadata
+        ? patchThreadMetadata(threadId, body.metadata)
+        : matchingThread;
+      if (!updated) {
+        return route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: `Thread ${threadId} not found` }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(threadSearchResult(updated)),
+      });
+    }
     if (route.request().method() === "DELETE") {
       const threadId = decodeURIComponent(
         new URL(route.request().url()).pathname.split("/").at(-1) ?? "",

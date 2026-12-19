@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from langchain_core.messages import AIMessage, HumanMessage
 
 from vassilflow.runtime import RunStatus
-from vassilflow.utils.messages import ORIGINAL_USER_CONTENT_KEY
+from vassilflow.utils.messages import ORIGINAL_USER_CONTENT_KEY, message_to_text
 
 
 def _checkpoint(checkpoint_id: str, messages: list[object]):
@@ -57,6 +57,9 @@ class FakeRunManager:
 
     async def list_by_thread(self, thread_id, *, user_id=None, limit=100):
         return self.records[:limit]
+
+    async def get(self, run_id, *, user_id=None):
+        return next((record for record in self.records if record.run_id == run_id), None)
 
 
 def _request(checkpointer, event_store, *, run_manager=None, user_id="user-1"):
@@ -259,3 +262,138 @@ def test_prepare_regenerate_payload_reports_recent_checkpoint_scan_limit():
     assert exc.value.status_code == 409
     assert exc.value.detail == "Could not locate target user message in recent checkpoint history (limit=200)"
     assert checkpointer.alist_limits == [200]
+
+
+def _edit_request(messages, *, status=RunStatus.success, run_thread_id="thread-1", ai_id="ai-1"):
+    """A thread whose latest turn was produced by ``run-old``."""
+    history = [_checkpoint("ckpt-ai", messages), _checkpoint("ckpt-human", messages[:1]), _checkpoint("ckpt-base", [])]
+    rows = [{"run_id": "run-old", "event_type": "llm.ai.response", "content": {"id": ai_id, "type": "ai"}}]
+    record = SimpleNamespace(run_id="run-old", thread_id=run_thread_id, status=status)
+    return _request(FakeCheckpointer(history), FakeEventStore(rows), run_manager=FakeRunManager([record]))
+
+
+def _prepare_edit(request, *, human_id="human-1", text="new question"):
+    from app.gateway.routers.thread_runs import _prepare_edit_regenerate_payload
+
+    return asyncio.run(_prepare_edit_regenerate_payload("thread-1", human_id, text, request))
+
+
+def test_prepare_edit_replaces_text_and_keeps_attachments():
+    files = [{"filename": "data.csv", "path": "/mnt/user-data/uploads/data.csv"}]
+    human = HumanMessage(
+        id="human-1",
+        content="<uploaded_files>injected</uploaded_files>\n\nold question",
+        additional_kwargs={ORIGINAL_USER_CONTENT_KEY: "old question", "files": files, "run_id": "run-old", "timestamp": "2026-01-01T00:00:00+00:00"},
+    )
+
+    response = _prepare_edit(_edit_request([human, AIMessage(id="ai-1", content="answer")]), text="  new question  ")
+
+    edited = response.input["messages"][0]
+    assert edited["content"] == [{"type": "text", "text": "new question"}]
+    assert edited["additional_kwargs"] == {"files": files}
+    assert edited["id"] == response.replacement_human_message_id != "human-1"
+    assert response.checkpoint["checkpoint_id"] == "ckpt-base"
+    assert response.source_message_ids == ["human-1", "ai-1"]
+    assert response.target_run_id == "run-old"
+    assert response.metadata == {
+        "replay_kind": "edit",
+        "regenerate_from_message_id": "ai-1",
+        "regenerate_from_run_id": "run-old",
+        "regenerate_checkpoint_id": "ckpt-base",
+        "edit_from_message_id": "human-1",
+        "edit_message_id": response.replacement_human_message_id,
+    }
+
+
+@pytest.mark.parametrize(
+    ("messages", "kwargs", "detail"),
+    [
+        ([HumanMessage(id="human-1", content="q"), AIMessage(id="ai-1", content="a")], {"text": "   "}, "Edited message cannot be empty"),
+        ([HumanMessage(id="human-1", content="q"), AIMessage(id="ai-1", content="a")], {"text": " q "}, "Edited message is unchanged"),
+        (
+            [HumanMessage(id="human-1", content="q"), AIMessage(id="ai-1", content="a"), HumanMessage(id="human-2", content="q2"), AIMessage(id="ai-2", content="a2")],
+            {},
+            "Only the latest completed user turn can be edited",
+        ),
+        ([HumanMessage(id="human-1", content="q")], {}, "Only completed assistant text turns can be edited"),
+        (
+            [HumanMessage(id="human-1", content="q"), AIMessage(id="ai-1", content="calling", tool_calls=[{"name": "bash", "args": {}, "id": "call-1"}])],
+            {},
+            "Only completed assistant text turns can be edited",
+        ),
+    ],
+)
+def test_prepare_edit_rejects_uneditable_turns(messages, kwargs, detail):
+    with pytest.raises(HTTPException) as exc:
+        _prepare_edit(_edit_request(messages), **kwargs)
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == detail
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "detail"),
+    [
+        ({"status": RunStatus.error}, "Only successful assistant runs can be edited and rerun"),
+        ({"run_thread_id": "thread-2"}, "Could not find source run for assistant message"),
+    ],
+)
+def test_prepare_edit_requires_successful_run_in_same_thread(request_kwargs, detail):
+    messages = [HumanMessage(id="human-1", content="q"), AIMessage(id="ai-1", content="a")]
+
+    with pytest.raises(HTTPException) as exc:
+        _prepare_edit(_edit_request(messages, **request_kwargs))
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == detail
+
+
+@pytest.mark.parametrize("earlier_turns", [0, 1])
+@pytest.mark.parametrize(("action", "prompt"), [("edit", "new question"), ("regenerate", "old question")])
+def test_replay_holds_the_prompt_once_and_keeps_the_reminder(action, prompt, earlier_turns):
+    """Fork a real graph whose first turn is re-keyed by the context reminder."""
+    from langgraph.checkpoint.base import empty_checkpoint
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.graph import START, MessagesState, StateGraph
+
+    from app.gateway.routers.thread_runs import _prepare_edit_regenerate_payload, _prepare_regenerate_payload
+    from vassilflow.agents.middlewares.dynamic_context_middleware import DynamicContextMiddleware, _is_user_injection_target, is_dynamic_context_reminder
+
+    def inject(state):
+        messages = state["messages"]
+        target = next((message for message in messages if _is_user_injection_target(message)), None)
+        if target is None or any(is_dynamic_context_reminder(message) for message in messages):
+            return {}
+        return {"messages": DynamicContextMiddleware._make_reminder_and_user_messages(target, "reminder", reminder_date="2026-01-01, Thursday")}
+
+    async def scenario():
+        saver = InMemorySaver()
+        config = {"configurable": {"thread_id": "thread-1", "checkpoint_ns": ""}}
+        # POST /api/threads seeds an empty checkpoint before the first run.
+        await saver.aput(config, empty_checkpoint(), {"source": "input", "step": -1}, {})
+        builder = StateGraph(MessagesState)
+        builder.add_node("inject", inject)
+        builder.add_node("model", lambda state: {"messages": [AIMessage(id=f"ai-{len(state['messages'])}", content="answer")]})
+        builder.add_edge(START, "inject")
+        builder.add_edge("inject", "model")
+        graph = builder.compile(checkpointer=saver)
+        for index in range(earlier_turns):
+            await graph.ainvoke({"messages": [HumanMessage(id=f"earlier-{index}", content="earlier")]}, config)
+        result = await graph.ainvoke({"messages": [HumanMessage(id="human-1", content="old question")]}, config)
+        human, answer = result["messages"][-2:]
+
+        rows = [{"run_id": "run-old", "event_type": "llm.ai.response", "content": {"id": answer.id, "type": "ai"}}]
+        record = SimpleNamespace(run_id="run-old", thread_id="thread-1", status=RunStatus.success)
+        request = _request(saver, FakeEventStore(rows), run_manager=FakeRunManager([record]))
+        if action == "edit":
+            prepared = await _prepare_edit_regenerate_payload("thread-1", human.id, "new question", request)
+        else:
+            prepared = await _prepare_regenerate_payload("thread-1", answer.id, request)
+        fork = {"configurable": {"thread_id": "thread-1", **{k: v for k, v in prepared.checkpoint.items() if v is not None}}}
+        return (await graph.ainvoke(prepared.input, fork))["messages"]
+
+    messages = asyncio.run(scenario())
+
+    assert [message_to_text(message) for message in messages if message.type == "human"] == ["earlier"] * earlier_turns + [prompt]
+    assert sum(is_dynamic_context_reminder(message) for message in messages) == 1
+    assert [message.type for message in messages][-1] == "ai"

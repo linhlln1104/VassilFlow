@@ -663,6 +663,8 @@ Tools follow the same philosophy. VassilFlow comes with a core toolset — web s
 
 Gateway-generated follow-up suggestions now normalize both plain-string model output and block/list-style rich content before parsing the JSON array response, so provider-specific content wrappers do not silently drop suggestions.
 
+The Web UI composer can polish draft input before sending. The rewrite runs as a short Gateway LLM request using the `input_polish` model configuration, keeps slash skill prefixes such as `/data-analysis`, and only replaces the local draft after the user clicks the polish button; it does not create a thread run or persist a message.
+
 ```
 # Paths inside the sandbox container
 /mnt/skills/public
@@ -715,6 +717,14 @@ Server-owned capability adapters, Action provenance, thread lifecycle events,
 and operational repository contracts remain available for domain extensions.
 A product can register its own tools and workflows without adding domain logic
 to the generic runtime. See the [architecture guide](backend/docs/ARCHITECTURE.md).
+
+The chat header also shows a context-window gauge when the selected model has a positive `context_window` configured. It estimates the latest checkpoint's message tokens and keeps the previous same-thread percentage visible while data refetches, independently of the cumulative token-usage setting.
+
+The latest completed user message can be edited and rerun from the Web UI. The rerun starts from the checkpoint before that message and hides the replaced turn once it succeeds; files, memory, and external side effects of the original run are not undone.
+
+Recent chats can be pinned to the top of the sidebar, including chats that have not been loaded into the list yet.
+
+Scheduled tasks run an agent once at a set time or on a cron schedule, in a fresh or reused chat. Manage them from **Scheduled tasks** in the workspace sidebar. Polling is off by default: set `scheduler.enabled: true` in `config.yaml` and restart the Gateway. Use PostgreSQL when running more than one Gateway worker.
 
 ### Sub-Agents
 

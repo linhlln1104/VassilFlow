@@ -56,6 +56,7 @@ _DYNAMIC_CONTEXT_REMINDER_KEY = "dynamic_context_reminder"
 # SystemMessage. Detection reads this instead of regex-parsing message content,
 # so it is never exposed to user-influenceable memory content.
 _REMINDER_DATE_KEY = "reminder_date"
+_INJECTED_USER_ID_SUFFIX = "__user"
 _SUMMARY_MESSAGE_NAME = "summary"
 
 
@@ -103,6 +104,11 @@ def _last_injected_date(messages: list) -> str | None:
     return None
 
 
+def strip_injected_user_message_id_suffix(message_id: str | None) -> str | None:
+    """Return the id a user message had before its reminder took that id over."""
+    return message_id.removesuffix(_INJECTED_USER_ID_SUFFIX) if message_id else message_id
+
+
 def _is_user_injection_target(message: object) -> bool:
     """Return whether *message* can receive a dynamic-context reminder."""
     if not isinstance(message, HumanMessage):
@@ -117,7 +123,7 @@ def _is_user_injection_target(message: object) -> bool:
     # (id__user__user__user...) and ghost-message re-execution.
     # Using endswith (not substring "in") avoids false positives on IDs that
     # happen to contain "__user" in the middle.
-    if message.id and str(message.id).endswith("__user"):
+    if message.id and str(message.id).endswith(_INJECTED_USER_ID_SUFFIX):
         return False
     return True
 
@@ -229,7 +235,7 @@ class DynamicContextMiddleware(AgentMiddleware):
         messages.append(
             HumanMessage(
                 content=original.content,
-                id=f"{stable_id}__user",
+                id=f"{stable_id}{_INJECTED_USER_ID_SUFFIX}",
                 name=original.name,
                 additional_kwargs=original.additional_kwargs,
             )

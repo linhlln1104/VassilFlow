@@ -28,7 +28,7 @@ from vassilflow.persistence.bootstrap import bootstrap_schema
 pytestmark = pytest.mark.asyncio
 
 
-HEAD = "0002_runs_token_usage"
+HEAD = "0004_scheduled_run_active_index"
 
 
 def _url(tmp_path: Path) -> str:

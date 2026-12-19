@@ -46,6 +46,7 @@ import {
   extractTextFromMessage,
   getAssistantTurnCopyData,
   getAssistantTurnUsageMessages,
+  getLatestEditableTurn,
   getMessageGroups,
   getStreamingMessageLookup,
   hasContent,
@@ -243,9 +244,11 @@ export function MessageList({
   historyError,
   retryHistory,
   onRegenerateMessage,
+  onEditAndRegenerateMessage,
   onBranchTurn,
   onSubmitHumanInput,
   canRegenerate = false,
+  canEdit = false,
   canBranch = false,
   enableSidecarActions = true,
   sidecarSurface = false,
@@ -263,7 +266,11 @@ export function MessageList({
   onRegenerateMessage?: (
     messageId: string,
     supersededMessageIds: string[],
-  ) => void | Promise<void>;
+  ) => boolean | void | Promise<boolean | void>;
+  onEditAndRegenerateMessage?: (
+    messageId: string,
+    replacementText: string,
+  ) => boolean | Promise<boolean>;
   onBranchTurn?: (
     messageId: string,
     messageIds: string[],
@@ -273,6 +280,7 @@ export function MessageList({
     response: HumanInputResponse,
   ) => HumanInputSubmitResult | Promise<HumanInputSubmitResult>;
   canRegenerate?: boolean;
+  canEdit?: boolean;
   canBranch?: boolean;
   enableSidecarActions?: boolean;
   sidecarSurface?: boolean;
@@ -298,6 +306,16 @@ export function MessageList({
   const [branchingMessageId, setBranchingMessageId] = useState<string | null>(
     null,
   );
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const latestEditableTurn = useMemo(
+    () => getLatestEditableTurn(groupedMessages, thread.isLoading),
+    [groupedMessages, thread.isLoading],
+  );
+  const latestEditableHumanMessageId = latestEditableTurn?.humanMessage.id;
+  const replayActionBusy =
+    regeneratingMessageId != null ||
+    branchingMessageId != null ||
+    editingMessageId != null;
   const [pendingHumanInputRequestIds, setPendingHumanInputRequestIds] =
     useState<Set<string>>(() => new Set());
   const previousHumanInputThreadError = useRef<unknown>(thread.error);
@@ -571,7 +589,7 @@ export function MessageList({
                 size="icon-sm"
                 type="button"
                 variant="ghost"
-                disabled={!canBranch || branchingMessageId === actionTarget.id}
+                disabled={!canBranch || replayActionBusy}
                 onClick={() => {
                   const targetId = actionTarget.id;
                   if (!targetId) {
@@ -603,9 +621,7 @@ export function MessageList({
                   size="icon-sm"
                   type="button"
                   variant="ghost"
-                  disabled={
-                    !canRegenerate || regeneratingMessageId === actionTarget.id
-                  }
+                  disabled={!canRegenerate || replayActionBusy}
                   onClick={() => {
                     const targetId = actionTarget.id;
                     if (!targetId) {
@@ -639,6 +655,7 @@ export function MessageList({
       onBranchTurn,
       onRegenerateMessage,
       regeneratingMessageId,
+      replayActionBusy,
       t.common.branch,
       t.common.regenerate,
     ],
@@ -746,6 +763,36 @@ export function MessageList({
                           groupIndex === groupedMessages.length - 1
                             ? turnStartTime
                             : null
+                        }
+                        canEdit={
+                          group.type === "human" &&
+                          Boolean(msg.id) &&
+                          msg.id === latestEditableHumanMessageId &&
+                          canEdit &&
+                          !replayActionBusy &&
+                          Boolean(onEditAndRegenerateMessage)
+                        }
+                        isEditPending={editingMessageId === msg.id}
+                        onEditAndRegenerate={
+                          group.type === "human" &&
+                          msg.id &&
+                          onEditAndRegenerateMessage
+                            ? async (replacementText) => {
+                                const targetId = msg.id;
+                                if (!targetId) {
+                                  return false;
+                                }
+                                setEditingMessageId(targetId);
+                                try {
+                                  return await onEditAndRegenerateMessage(
+                                    targetId,
+                                    replacementText,
+                                  );
+                                } finally {
+                                  setEditingMessageId(null);
+                                }
+                              }
+                            : undefined
                         }
                       />
                     );

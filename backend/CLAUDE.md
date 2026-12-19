@@ -328,7 +328,9 @@ CORS is same-origin by default when requests enter through nginx on port 2026. S
 | **Threads** (`/api/threads/{id}`) | `DELETE /` - remove VassilFlow-managed local thread data after LangGraph thread deletion; unexpected failures are logged server-side and return a generic 500 detail |
 | **Artifacts** (`/api/threads/{id}/artifacts`) | `GET /{path}` - serve artifacts; active content types (`text/html`, `application/xhtml+xml`, `image/svg+xml`) are always forced as download attachments to reduce XSS risk; `?download=true` still forces download for other file types |
 | **Suggestions** (`/api/suggestions`) | `GET /config` - returns global suggestions config boolean; `POST /threads/{id}/suggestions` - generate follow-up questions; rich list/block model content is normalized and inline reasoning (`<think>...</think>`, including unclosed/truncated blocks from reasoning models like MiniMax-M3) is stripped before JSON parsing |
-| **Thread Runs** (`/api/threads/{id}/runs`) | `POST /` - create background run; `POST /stream` - create + SSE stream; `POST /wait` - create + block; `POST /regenerate/prepare` - prepare clean input + checkpoint metadata for regenerating the latest assistant answer; `GET /` - list runs; `GET /{rid}` - run details; `POST /{rid}/cancel` - cancel; `GET /{rid}/join` - join SSE; `GET /{rid}/messages` - paginated messages `{data, has_more}`; `GET /{rid}/events` - full event stream; `GET /../messages` - thread messages with feedback; `GET /../token-usage` - aggregate tokens |
+| **Input Polish** (`/api/input-polish`) | `POST /` - rewrite a composer draft with a one-shot LLM call (`input_polish` config); creates no run and persists nothing |
+| **Scheduled Tasks** (`/api/scheduled-tasks`) | CRUD plus `POST /{id}/pause`, `/resume`, `/trigger` and `GET /{id}/runs`; rows are owner-scoped. `GET /api/threads/{id}/scheduled-tasks` filters by thread |
+| **Thread Runs** (`/api/threads/{id}/runs`) | `POST /` - create background run; `POST /stream` - create + SSE stream; `POST /wait` - create + block; `POST /regenerate/prepare` - prepare clean input + checkpoint metadata for regenerating the latest assistant answer; `POST /edit-regenerate/prepare` - same for the latest user message with replacement text; `GET /` - list runs; `GET /{rid}` - run details; `POST /{rid}/cancel` - cancel; `GET /{rid}/join` - join SSE; `GET /{rid}/messages` - paginated messages `{data, has_more}`; `GET /{rid}/events` - full event stream; `GET /../messages` - thread messages with feedback; `GET /../token-usage` - aggregate tokens |
 | **Feedback** (`/api/threads/{id}/runs/{rid}/feedback`) | `PUT /` - upsert feedback; `DELETE /` - delete user feedback; `POST /` - create feedback; `GET /` - list feedback; `GET /stats` - aggregate stats; `DELETE /{fid}` - delete specific |
 | **Runs** (`/api/runs`) | `POST /stream` - stateless run + SSE; `POST /wait` - stateless run + block; `GET /{rid}/messages` - paginated messages by run_id `{data, has_more}` (cursor: `after_seq`/`before_seq`); `GET /{rid}/feedback` - list feedback by run_id |
 
@@ -341,6 +343,13 @@ CORS is same-origin by default when requests enter through nginx on port 2026. S
 - Thread-scoped run creation accepts `checkpoint` / `checkpoint_id`; Gateway validates the checkpoint belongs to the request thread before writing `checkpoint_id` / `checkpoint_ns` into `config.configurable` for LangGraph branching.
 
 Proxied through nginx: `/api/langgraph/*` → Gateway LangGraph-compatible runtime, all other `/api/*` → Gateway REST APIs.
+
+### Scheduled Tasks (`app/scheduler/`, `packages/harness/vassilflow/scheduler/`)
+
+`ScheduledTaskService` is created in the Gateway lifespan and polls only when `scheduler.enabled` is true. Each poll claims due rows with a lease, inserts a `scheduled_task_runs` row, then launches through `launch_scheduled_thread_run` → `start_run`, so scheduled runs use the normal run lifecycle as the owning user. Outcomes come back through `RunContext.on_run_completed`, which the worker calls after the final thread status is written.
+
+- `uq_scheduled_task_run_active` is the arbiter for duplicate dispatch; do not replace it with a read-then-write check.
+- `context.non_interactive` removes `ask_clarification`. It is honoured only for internally authenticated callers (`_CONTEXT_INTERNAL_CALLER_KEYS`) and scrubbed from client-supplied config.
 
 ### Sandbox System (`packages/harness/vassilflow/sandbox/`)
 
@@ -579,6 +588,8 @@ This invokes `alembic revision --autogenerate` against the live ORM models. Revi
 - `migrations/_helpers.py` — `safe_add_column` / `safe_drop_column`
 - `migrations/versions/0001_baseline.py` — chain root, matches the schema `create_all` produces from `Base.metadata`
 - `migrations/versions/0002_runs_token_usage.py` — fixes issue #3682
+- `migrations/versions/0003_scheduled_tasks.py` — scheduled task and task-run tables
+- `migrations/versions/0004_scheduled_run_active_index.py` — at most one queued/running run per scheduled task
 - `persistence/bootstrap.py` — `bootstrap_schema(engine, backend=...)`, the three-branch decision + locking
 - Tests: `tests/test_persistence_bootstrap.py` (branches), `tests/test_persistence_bootstrap_concurrency.py` (concurrency), `tests/test_persistence_bootstrap_regression.py` (issue #3682), `tests/test_persistence_migrations_env.py` (filter), `tests/blocking_io/test_persistence_bootstrap.py` (asyncio.to_thread anchor)
 

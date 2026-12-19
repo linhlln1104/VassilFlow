@@ -23,6 +23,8 @@ from vassilflow.persistence.channel_connections.model import (
 from vassilflow.persistence.feedback.model import FeedbackRow
 from vassilflow.persistence.models.run_event import RunEventRow
 from vassilflow.persistence.run.model import RunRow
+from vassilflow.persistence.scheduled_task_runs.model import ScheduledTaskRunRow
+from vassilflow.persistence.scheduled_tasks.model import ScheduledTaskRow
 from vassilflow.persistence.thread_meta.model import ThreadMetaRow
 from vassilflow.persistence.user.model import UserRow
 
@@ -34,6 +36,8 @@ __all__ = [
     "FeedbackRow",
     "RunEventRow",
     "RunRow",
+    "ScheduledTaskRow",
+    "ScheduledTaskRunRow",
     "ThreadMetaRow",
     "UserRow",
 ]

@@ -491,4 +491,126 @@ test.describe("Agent chat", () => {
       page.getByRole("button", { name: "Regenerate" }),
     ).toBeDisabled();
   });
+
+  test("agent chat can edit and rerun its latest user message", async ({
+    page,
+  }) => {
+    const humanMessage = {
+      type: "human",
+      id: "msg-human-agent",
+      content: [{ type: "text", text: "Original agent question" }],
+    };
+    const replacementHumanMessage = {
+      type: "human",
+      id: "msg-human-agent-edited",
+      content: [{ type: "text", text: "Edited agent question" }],
+    };
+    const aiMessage = {
+      type: "ai",
+      id: "msg-ai-agent",
+      content: "Custom agent response",
+    };
+    const thread = {
+      thread_id: MOCK_THREAD_ID,
+      title: "Agent conversation",
+      agent_name: "test-agent",
+      messages: [humanMessage, aiMessage],
+    };
+    mockLangGraphAPI(page, {
+      agents: MOCK_AGENTS,
+      threads: [thread],
+    });
+    let prepareBody:
+      | { human_message_id?: string; replacement_text?: string }
+      | undefined;
+    let streamBody: Record<string, unknown> | undefined;
+    await page.route(
+      `**/api/threads/${MOCK_THREAD_ID}/runs/edit-regenerate/prepare`,
+      (route) => {
+        prepareBody = route.request().postDataJSON() as {
+          human_message_id?: string;
+          replacement_text?: string;
+        };
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            input: { messages: [replacementHumanMessage] },
+            checkpoint: {
+              checkpoint_id: "checkpoint-before-human",
+              checkpoint_ns: "",
+              checkpoint_map: null,
+            },
+            metadata: {
+              replay_kind: "edit",
+              regenerate_from_message_id: aiMessage.id,
+              regenerate_from_run_id: `run-${MOCK_THREAD_ID}`,
+              regenerate_checkpoint_id: "checkpoint-before-human",
+              edit_from_message_id: humanMessage.id,
+              edit_message_id: replacementHumanMessage.id,
+            },
+            target_run_id: `run-${MOCK_THREAD_ID}`,
+            replacement_human_message_id: replacementHumanMessage.id,
+            source_message_ids: [humanMessage.id, aiMessage.id],
+          }),
+        });
+      },
+    );
+    await page.route(
+      `**/api/langgraph/threads/${MOCK_THREAD_ID}/runs/stream`,
+      (route) => {
+        streamBody = route.request().postDataJSON() as Record<string, unknown>;
+        // The server state now holds the edited turn instead of the original.
+        thread.messages = [
+          replacementHumanMessage,
+          { type: "ai", id: "msg-ai-1", content: "Hello from VassilFlow!" },
+        ];
+        return handleRunStream(route);
+      },
+    );
+
+    await page.goto(`/workspace/agents/test-agent/chats/${MOCK_THREAD_ID}`);
+    await expect(page.getByText("Original agent question")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const humanTurn = page.getByText("Original agent question");
+    await humanTurn.hover();
+    await page.getByRole("button", { name: "Edit and rerun" }).click();
+
+    const editor = page.locator("textarea").first();
+    await expect(editor).toHaveValue("Original agent question");
+    await editor.fill("Edited agent question");
+    await page.getByRole("button", { name: "Update and rerun" }).click();
+
+    await expect
+      .poll(() => prepareBody)
+      .toEqual({
+        human_message_id: humanMessage.id,
+        replacement_text: "Edited agent question",
+      });
+    await expect.poll(() => streamBody).toBeDefined();
+    expect(streamBody).toMatchObject({
+      input: { messages: [replacementHumanMessage] },
+      checkpoint: {
+        checkpoint_id: "checkpoint-before-human",
+        checkpoint_ns: "",
+        checkpoint_map: null,
+      },
+      metadata: {
+        replay_kind: "edit",
+        regenerate_from_message_id: aiMessage.id,
+        regenerate_from_run_id: `run-${MOCK_THREAD_ID}`,
+        regenerate_checkpoint_id: "checkpoint-before-human",
+        edit_from_message_id: humanMessage.id,
+        edit_message_id: replacementHumanMessage.id,
+      },
+      context: {
+        thread_id: MOCK_THREAD_ID,
+      },
+    });
+    await expect(page.getByText("Edited agent question")).toBeVisible();
+    await expect(page.getByText("Original agent question")).not.toBeVisible();
+    await expect(page.getByText("Hello from VassilFlow!")).toBeVisible();
+  });
 });

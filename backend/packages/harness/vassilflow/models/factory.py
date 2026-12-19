@@ -173,6 +173,9 @@ def create_chat_model(name: str | None = None, thinking_enabled: bool = False, *
             "when_thinking_disabled",
             "thinking",
             "supports_vision",
+            # Sizes the context indicator in the UI; providers reject it as a
+            # constructor argument.
+            "context_window",
             # Console-only metadata. Providers must not receive it as a client
             # constructor kwarg or request payload field.
             "pricing",

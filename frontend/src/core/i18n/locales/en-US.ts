@@ -54,6 +54,10 @@ export const enUS: Translations = {
     exportAsJSON: "Export as JSON",
     exportSuccess: "Conversation exported",
     regenerate: "Regenerate",
+    editAndRerun: "Edit and rerun",
+    updateAndRerun: "Update and rerun",
+    editRerunWarning:
+      "Rerunning restores conversation state only. Files, memory, and external actions are not undone.",
     branch: "Branch conversation",
     showArtifacts: "Show artifacts of this conversation",
   },
@@ -118,6 +122,12 @@ export const enUS: Translations = {
     createSkillPrompt:
       "We're going to build a new skill step by step with `skill-creator`. To start, what do you want this skill to do?",
     addAttachments: "Add attachments",
+    inputPolish: "Polish input",
+    inputPolishing: "Polishing input...",
+    inputPolishNoChanges: "This input is already clear.",
+    inputPolishFailed: "Failed to polish input.",
+    inputPolishUndo: "Undo polish",
+    inputPolishCancel: "Cancel polishing",
     mode: "Mode",
     flashMode: "Flash",
     flashModeDescription: "Fast and efficient, but may not be accurate",
@@ -217,6 +227,141 @@ export const enUS: Translations = {
     recentChats: "Recent chats",
     demoChats: "Demo chats",
     agents: "Agents",
+    scheduledTasks: "Scheduled tasks",
+  },
+
+  // Scheduled tasks
+  scheduledTasks: {
+    scheduleType: {
+      cron: "Recurring",
+      once: "One-time",
+    },
+    preset: {
+      label: "Repeat",
+      hourly: "Hourly",
+      daily: "Daily",
+      weekly: "Weekly",
+      monthly: "Monthly",
+      custom: "Custom cron",
+    },
+    fields: {
+      minute: "Minute",
+      time: "Time",
+      weekday: "On",
+      dayOfMonth: "Day of month",
+      cron: "Cron expression",
+      cronPlaceholder: "0 9 * * *",
+      runAt: "Run at",
+      timezone: "Timezone",
+    },
+    weekdays: {
+      mon: "Mon",
+      tue: "Tue",
+      wed: "Wed",
+      thu: "Thu",
+      fri: "Fri",
+      sat: "Sat",
+      sun: "Sun",
+    },
+    preview: "Preview",
+    cronHelp: "Open crontab.guru",
+    create: {
+      title: "Create scheduled task",
+      taskTitle: "Task title",
+      prompt: "Prompt",
+      submit: "Create",
+      fillRequired: "Fill all required fields",
+    },
+    context: {
+      fresh: "Fresh thread",
+      reuse: "Reuse thread",
+      threadIdPlaceholder: "Thread ID",
+    },
+    filters: {
+      allStatuses: "All statuses",
+      enabled: "Enabled",
+      paused: "Paused",
+      completed: "Completed",
+      failed: "Failed",
+      allTypes: "All types",
+      cron: "Cron",
+      once: "Once",
+    },
+    detail: {
+      contextMode: "Context mode",
+      thread: "Thread",
+      lastThread: "Last thread",
+      schedule: "Schedule",
+      nextRun: "Next run",
+      lastRun: "Last run",
+      lastRunId: "Last run id",
+      lastError: "Last error",
+      runsCount: "{count} runs",
+      runsCountOne: "{count} run",
+      noRuns: "No runs yet",
+      noSelection: "No scheduled task selected",
+      filteredByThread: "Filtered by thread: {id}",
+      loadFailed: "Failed to load scheduled tasks",
+    },
+    actions: {
+      edit: "Edit",
+      cancelEdit: "Cancel edit",
+      pause: "Pause",
+      resume: "Resume",
+      trigger: "Trigger now",
+      delete: "Delete",
+    },
+    deleteConfirm:
+      "Are you sure you want to delete this scheduled task? This action cannot be undone.",
+    errors: {
+      create: "Failed to create scheduled task",
+      update: "Failed to update scheduled task",
+      pause: "Failed to pause scheduled task",
+      resume: "Failed to resume scheduled task",
+      trigger: "Failed to trigger scheduled task",
+      delete: "Failed to delete scheduled task",
+    },
+    edit: {
+      titlePlaceholder: "Edit title",
+      promptPlaceholder: "Edit prompt",
+      submit: "Save edit",
+    },
+    status: {
+      enabled: "Enabled",
+      paused: "Paused",
+      running: "Running",
+      completed: "Completed",
+      failed: "Failed",
+      cancelled: "Cancelled",
+    },
+    runTrigger: { scheduled: "scheduled", manual: "manual" },
+    runStatus: {
+      queued: "Queued",
+      running: "Running",
+      success: "Success",
+      failed: "Failed",
+      skipped: "Skipped",
+      interrupted: "Interrupted",
+    },
+    recipes: {
+      label: "Quick create",
+      trending: {
+        title: "GitHub Trending daily",
+        desc: "Summarize today's top 10 trending repos",
+      },
+      news: {
+        title: "Daily tech news digest",
+        desc: "Collect and summarize the day's top tech news",
+      },
+      issues: {
+        title: "GitHub Issue triage",
+        desc: "Triage a repo's open issues (fill in {{repo}})",
+      },
+      weekly: {
+        title: "Weekly report",
+        desc: "Compile a weekly summary, every Monday",
+      },
+    },
   },
 
   // Agents
@@ -362,6 +507,9 @@ export const enUS: Translations = {
     loadMoreToSearch: "Load more to search older conversations",
     loadingMore: "Loading more...",
     loadOlderChats: "Load older chats",
+    pinChat: "Pin chat",
+    unpinChat: "Unpin chat",
+    pinChatFailed: "Failed to update pinned chat",
   },
 
   // Channels
@@ -487,6 +635,13 @@ export const enUS: Translations = {
     completeTodo: (content: string) => `Complete To-do: ${content}`,
     updateTodo: (content: string) => `Update To-do: ${content}`,
     removeTodo: (content: string) => `Remove To-do: ${content}`,
+  },
+
+  contextUsage: {
+    label: "Context",
+    title: "Context window",
+    badgeAriaLabel: (percentage: string) =>
+      `Context window ${percentage}% full`,
   },
 
   // Shortcuts

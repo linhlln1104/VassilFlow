@@ -71,10 +71,10 @@ def test_config_upgrade_preserves_vassilflow_runtime_defaults(tmp_path: Path):
 
     upgraded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
-    assert "version 16 -> 21" in result.stdout
+    assert "version 16 -> 22" in result.stdout
     assert "Applied" not in result.stdout
     assert (tmp_path / "config.yaml.bak").exists()
-    assert upgraded["config_version"] == 21
+    assert upgraded["config_version"] == 22
     assert upgraded["database"]["sqlite_dir"] == ".vassilflow/data"
     assert upgraded["channel_connections"]["wechat"]["state_dir"] == "./.vassilflow/wechat/state"
     assert upgraded["memory"]["storage_path"] == ".vassilflow/memory.json"
@@ -205,7 +205,7 @@ def test_config_upgrade_removes_legacy_domain_providers_and_preserves_custom_too
     )
     upgraded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
-    assert upgraded["config_version"] == 21
+    assert upgraded["config_version"] == 22
     assert upgraded["tools"] == [custom_tool, read_tool]
     assert upgraded["memory"]["enabled"] is False
     assert upgraded["memory"]["storage_path"] == "custom-memory.json"
