@@ -5009,6 +5009,10 @@ dev = [
     { name = "ruff" },
     { name = "textual" },
 ]
+extensions = [
+    { name = "vassilflow-extension-workflows" },
+    { name = "vassilflow-extension-workspace-search" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -5065,7 +5069,10 @@ dev = [
     { name = "ruff", specifier = ">=0.14.11" },
     { name = "textual", specifier = ">=0.80" },
 ]
-extensions = []
+extensions = [
+    { name = "vassilflow-extension-workflows", directory = "extensions/sources/vassilflow-extension-workflows" },
+    { name = "vassilflow-extension-workspace-search", directory = "extensions/sources/vassilflow-extension-workspace-search" },
+]
 
 [[package]]
 name = "vassilflow-core"
@@ -5111,6 +5118,41 @@ provides-extras = ["openai", "anthropic", "sqlite", "test"]
 name = "vassilflow-extension-api"
 version = "0.2.16"
 source = { editable = "packages/extension-api" }
+
+[[package]]
+name = "vassilflow-extension-workflows"
+version = "0.4.0"
+source = { directory = "extensions/sources/vassilflow-extension-workflows" }
+dependencies = [
+    { name = "quickjs" },
+    { name = "vassilflow-extension-api" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
+    { name = "quickjs", specifier = "==1.19.4" },
+    { name = "sqlalchemy", marker = "extra == 'postgres'", specifier = ">=2,<3" },
+    { name = "vassilflow-extension-api", specifier = ">=0.2.9,<0.3" },
+]
+provides-extras = ["postgres"]
+
+[[package]]
+name = "vassilflow-extension-workspace-search"
+version = "0.1.0"
+source = { directory = "extensions/sources/vassilflow-extension-workspace-search" }
+dependencies = [
+    { name = "aiosqlite" },
+    { name = "sqlalchemy" },
+    { name = "vassilflow-extension-api" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiosqlite", specifier = ">=0.20" },
+    { name = "sqlalchemy", specifier = ">=2" },
+    { name = "vassilflow-extension-api", specifier = ">=0.2.12" },
+]
 
 [[package]]
 name = "vassilflow-harness"

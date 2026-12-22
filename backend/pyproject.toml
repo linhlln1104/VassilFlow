@@ -66,7 +66,10 @@ tenki = ["vassilflow-harness[tenki]"]
 # Managed extension packages are added here by `vassilflow extensions install`.
 # Keeping them separate from development tooling lets every startup mode sync
 # the same locked runtime set without promoting those packages to core deps.
-extensions = []
+extensions = [
+    "vassilflow-extension-workflows",
+    "vassilflow-extension-workspace-search",
+]
 dev = [
     # Direct SDK use in Claude provider serialization tests.
     "anthropic>=0.97.0",
@@ -134,3 +137,5 @@ members = ["packages/core", "packages/harness", "packages/extension-api"]
 vassilflow-core = { workspace = true }
 vassilflow-harness = { workspace = true }
 vassilflow-extension-api = { workspace = true }
+vassilflow-extension-workflows = { path = "extensions/sources/vassilflow-extension-workflows" }
+vassilflow-extension-workspace-search = { path = "extensions/sources/vassilflow-extension-workspace-search" }
