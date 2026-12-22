@@ -3495,6 +3495,8 @@ export const enUS: Translations = {
       verdict: (verdict) => `Checks: ${verdict}`,
       changedFiles: (count) =>
         count === 1 ? "1 file changed" : `${count} files changed`,
+      refusedTools: (tools) =>
+        `Not run, because they need your approval: ${tools}`,
       approved: "Approved",
       changesRequested: "Changes requested",
       noDecision: "No decision",

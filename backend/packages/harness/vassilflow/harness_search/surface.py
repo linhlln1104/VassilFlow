@@ -24,21 +24,26 @@ method's: files a proposal does not touch are inherited, a deleted file removes
 that component, and a proposal that changes nothing is a valid KEEP_BASE.
 
 The surface is deliberately narrower than the reference one. It holds
-instructions only: ``guidance.md`` (procedure and standing rules),
-``memory.md`` (short facts true for every task here) and
-``skills/<name>/SKILL.md`` (on-demand workflows). Nothing on it can run code,
-call a tool or change what the agent is allowed to do.
+instructions only: ``scope.md`` (the kind of request the harness is for),
+``guidance.md`` (procedure and standing rules), ``memory.md`` (short facts true
+for every task here) and ``skills/<name>/SKILL.md`` (on-demand workflows).
+Nothing on it can run code, call a tool or change what the agent is allowed to
+do.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 Tree = dict[str, str]
 
 ALWAYS_ON: tuple[str, ...] = ("guidance.md", "memory.md")
 ALWAYS_ON_MAX = 6000
+# The kind of request the harness is for. Entries approved before it existed have none.
+SCOPE = "scope.md"
+SCOPE_MAX = 400
 SKILL_DIR = "skills"
 SKILL_MAX = 16000
 MAX_SKILLS = 8
@@ -49,6 +54,8 @@ _SKILL = re.compile(rf"{SKILL_DIR}/({_NAME})/SKILL\.md")
 # A component that closes or reopens the overlay tag could end the section the
 # prompt wraps it in and pose as host instructions.
 _TAG = re.compile(rf"<\s*/?\s*{OVERLAY_TAG}\b", re.IGNORECASE)
+
+_PATH = re.compile(r"[\w./\-]+\.\w{1,8}\b")
 
 TRIGGER_LINE = "When {desc}, read the `{name}` skill."
 
@@ -69,7 +76,7 @@ def is_allowed(rel: str) -> bool:
         rel = normalize_rel(rel)
     except ValueError:
         return False
-    return rel in ALWAYS_ON or bool(_SKILL.fullmatch(rel))
+    return rel == SCOPE or rel in ALWAYS_ON or bool(_SKILL.fullmatch(rel))
 
 
 def skill_names(tree: Tree) -> list[str]:
@@ -125,6 +132,27 @@ def always_on_text(tree: Tree) -> str:
     return "\n\n".join(tree.get(a, "") for a in ALWAYS_ON).strip()
 
 
+def scope_text(tree: Tree) -> str:
+    """The scope as one line."""
+    return " ".join(tree.get(SCOPE, "").split())
+
+
+def files_named(tree: Tree, created: Iterable[str], existing: Iterable[str]) -> list[str]:
+    """The ``created`` files the tree names, by full path or by the end of it.
+
+    A name an ``existing`` file also answers to does not count: the harness may
+    mean that one.
+    """
+
+    def endings(paths: Iterable[str]) -> dict[str, str]:
+        return {"/".join(parts[i:]): path for path in paths for parts in [path.split("/")] for i in range(len(parts))}
+
+    known = endings(existing)
+    wanted = {name: path for name, path in endings(created).items() if name not in known}
+    said = {token.strip("./") for text in tree.values() for token in _PATH.findall(text)}
+    return sorted({wanted[name] for name in said & set(wanted)})
+
+
 def skill_description(tree: Tree, name: str) -> str:
     fm = tree.get(skill_path(name), "")[:600]
     m = re.search(r"^description:\s*(.+)$", fm, re.M)
@@ -160,6 +188,8 @@ def validate(tree: Tree) -> dict:
     body = always_on_text(tree)
     if len(body) > ALWAYS_ON_MAX:
         errs.append(f"always-on text is {len(body)} chars, over the {ALWAYS_ON_MAX} cap; it is paid for on every model call, so move procedure into a skill")
+    if len(scope_text(tree)) > SCOPE_MAX:
+        errs.append(f"{SCOPE} is {len(scope_text(tree))} chars, over the {SCOPE_MAX} cap; name the kind of request in one or two sentences")
     skills = skill_names(tree)
     if len(skills) > MAX_SKILLS:
         errs.append(f"{len(skills)} skills, over the cap of {MAX_SKILLS}")
@@ -191,10 +221,13 @@ def diff_summary(before: Tree, after: Tree) -> dict:
 
 
 def is_unchanged(before: Tree, after: Tree) -> bool:
-    """Equal trees, treating an empty always-on file and a missing one alike."""
+    """Whether the instructions are equal, treating an empty always-on file and a missing one alike.
+
+    The scope alone is not an adaptation: it tells the agent nothing new.
+    """
 
     def norm(tree: Tree) -> Tree:
-        return {rel: text for rel, text in tree.items() if not (rel in ALWAYS_ON and not text.strip())}
+        return {rel: text for rel, text in tree.items() if rel != SCOPE and not (rel in ALWAYS_ON and not text.strip())}
 
     return norm(before) == norm(after)
 

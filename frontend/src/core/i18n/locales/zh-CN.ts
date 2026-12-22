@@ -3271,6 +3271,7 @@ export const zhCN: Translations = {
       runStatus: (status) => `运行：${status}`,
       verdict: (verdict) => `检查：${verdict}`,
       changedFiles: (count) => `改动了 ${count} 个文件`,
+      refusedTools: (tools) => `未执行，因为需要你批准：${tools}`,
       approved: "已批准",
       changesRequested: "要求修改",
       noDecision: "没有结论",

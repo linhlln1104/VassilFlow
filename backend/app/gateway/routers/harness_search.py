@@ -9,7 +9,7 @@ read.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -29,6 +29,9 @@ class ExperimentCreateRequest(BaseModel):
     source_thread_id: str = Field(..., min_length=1, max_length=128, description="Thread whose files every rollout starts from; it is never written")
     task: str = Field(..., min_length=1, max_length=20000, description="The request each rollout receives, verbatim")
     k: int = Field(default=1, ge=1, le=4, description="Experiment width: 4k rollouts and 3k proposer sessions")
+    confirm_tasks: list[Annotated[str, Field(min_length=1, max_length=20000)]] = Field(
+        default_factory=list, max_length=6, description="Other requests of the same kind for the confirmation rollouts; without them the task itself is repeated, which says nothing about reuse"
+    )
     context: dict[str, Any] | None = Field(default=None, description="Run settings for every rollout and session, as the chat sends them; only the keys in RUN_CONTEXT_KEYS")
 
 
@@ -71,6 +74,8 @@ async def create_experiment(body: ExperimentCreateRequest, request: Request, con
         raise HTTPException(status_code=422, detail=f"Unsupported run settings: {', '.join(extra)}")
     if body.k > config.harness_search.max_k:
         raise HTTPException(status_code=422, detail=f"k is limited to {config.harness_search.max_k} by harness_search.max_k")
+    if len(body.confirm_tasks) > config.harness_search.confirm_rollouts:
+        raise HTTPException(status_code=422, detail=f"At most {config.harness_search.confirm_rollouts} confirm_tasks fit; harness_search.confirm_rollouts sets the number of confirmation pairs")
     if not config.sandbox.use.endswith("LocalSandboxProvider"):
         raise HTTPException(status_code=409, detail="Harness search copies thread files on this host and needs the local sandbox")
     user_id = _user_id(request)
@@ -86,7 +91,18 @@ async def create_experiment(body: ExperimentCreateRequest, request: Request, con
     service = get_harness_search_service(request.app)
     try:
         project_id = project_id if isinstance(project_id, str) else None
-        started = await service.start(runs, user_id=user_id, source_thread_id=body.source_thread_id, project_id=project_id, task=body.task, k=body.k, run_context=body.context, policy_projects=policies)
+        started = await service.start(
+            runs,
+            user_id=user_id,
+            source_thread_id=body.source_thread_id,
+            project_id=project_id,
+            task=body.task,
+            k=body.k,
+            run_context=body.context,
+            policy_projects=policies,
+            confirm_tasks=body.confirm_tasks,
+            run_store=getattr(request.app.state, "run_store", None),
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SeedTooLargeError as exc:

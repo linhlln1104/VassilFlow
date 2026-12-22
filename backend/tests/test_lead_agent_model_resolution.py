@@ -10,6 +10,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, create_autospec
 import pytest
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import HumanMessage
+from langchain_core.tools import StructuredTool
 
 from vassilflow.agents.lead_agent import agent as lead_agent_module
 from vassilflow.agents.middlewares import summarization_middleware as summarization_middleware_module
@@ -400,6 +401,46 @@ def test_make_lead_agent_attaches_tracing_callbacks_at_graph_root(monkeypatch):
     # tracing to avoid duplicate spans.
     assert seen_attach_tracing, "_make_lead_agent did not call create_chat_model"
     assert all(flag is False for flag in seen_attach_tracing), f"in-graph create_chat_model must pass attach_tracing=False; got {seen_attach_tracing}"
+
+
+@pytest.mark.parametrize(
+    ("section", "role", "missing"),
+    [
+        ("context", None, set()),
+        ("context", "work", {"present_files", "list_uploaded_files"}),
+        ("context", "read", {"present_files", "list_uploaded_files", "write_file", "str_replace", "ask_clarification"}),
+        ("context", "unknown", set()),
+        # Only the pinned runtime context counts, never checkpoint-configurable data.
+        ("configurable", "read", set()),
+    ],
+)
+def test_a_step_role_drops_the_tools_the_step_has_no_use_for(monkeypatch, section, role, missing):
+    import vassilflow.tools as tools_module
+    from vassilflow.runtime.context_keys import STEP_ROLE_CONTEXT_KEY
+
+    names = {"read_file", "grep", "present_files", "list_uploaded_files", "write_file", "str_replace", "ask_clarification", "web_search"}
+    tools = [StructuredTool.from_function(lambda: "ok", name=name, description=name) for name in sorted(names)]
+    prompt = MagicMock(return_value="system prompt")
+    skill_setup = MagicMock(return_value=SimpleNamespace(describe_skill_tool=None, skill_names=frozenset()))
+    monkeypatch.setattr(tools_module, "get_available_tools", lambda **kwargs: list(tools))
+    monkeypatch.setattr("vassilflow.skills.describe.build_skill_search_setup", skill_setup)
+    monkeypatch.setattr(lead_agent_module, "_load_enabled_available_skills", lambda *args, **kwargs: [])
+    monkeypatch.setattr(lead_agent_module, "build_middlewares", lambda *args, **kwargs: [])
+    monkeypatch.setattr(lead_agent_module, "append_task_continuity_tools", lambda *args, **kwargs: None)
+    monkeypatch.setattr(lead_agent_module, "apply_prompt_template", prompt)
+    monkeypatch.setattr(lead_agent_module, "create_chat_model", lambda **kwargs: object())
+    monkeypatch.setattr(lead_agent_module, "create_agent", lambda **kwargs: kwargs)
+    monkeypatch.setattr(lead_agent_module, "build_tracing_callbacks", lambda: [])
+
+    config = {"context": {}, section: {STEP_ROLE_CONTEXT_KEY: role} if role else {}}
+    result = lead_agent_module._make_lead_agent(config, app_config=_make_app_config([_make_model("safe-model", supports_thinking=False)]))
+
+    active = bool(missing)
+    assert {tool.name for tool in result["tools"]} == names - missing
+    assert prompt.call_args.kwargs["step_role"] == (role if active else None)
+    assert prompt.call_args.kwargs["interaction_policy"].allows_clarification is (role != "read" or not active)
+    # A step sees skill names and loads what it needs, whatever the chat setting is.
+    assert skill_setup.call_args.kwargs["enabled"] is active
 
 
 def test_internal_make_lead_agent_uses_explicit_app_config(monkeypatch):

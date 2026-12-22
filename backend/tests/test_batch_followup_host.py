@@ -113,6 +113,14 @@ async def batch_host(runtime, repo, monkeypatch, request):
         await state.run_manager.shutdown()
 
 
+async def dispatch_when_committed(controller, batch):
+    """``wait`` can answer before the run's end is committed; the poller tries again on None, and so does this."""
+    async with asyncio.timeout(5):
+        while (result := await controller.dispatch(batch)) is None:
+            await asyncio.sleep(0.02)
+    return result
+
+
 @pytest.mark.asyncio
 async def test_followup_runs_once_and_reconciles_an_unknown_admission(batch_host):
     controller, batch, repo, runs, state, _ = batch_host
@@ -359,7 +367,7 @@ async def test_resumed_native_batch_preserves_admitted_scope_in_followup(batch_h
     await repo.finalize_item(item["id"], lease_owner="scoped-worker", succeeded=True, result="Done", result_preview="Done", result_truncated=False, error=None, stop_reason=None, token_usage=None, model_name="fixture", completed_at=now)
     batch = (await repo.claim_continuations(now=datetime.now(UTC), lease_owner="scoped-followup", lease_seconds=120))[0]
     assert batch["continuation"]["knowledge_scope"] == scope
-    launched = await controller.dispatch(batch)
+    launched = await dispatch_when_committed(controller, batch)
     assert (await runs.wait(thread_id=thread, run_id=launched["run_id"], timeout=5)).status == "success"
     assert observed == [scope, scope]
 
@@ -402,7 +410,7 @@ async def test_followup_waits_for_an_actual_answer_without_a_goal(batch_host, mo
     assert extract_unanswered_human_input_request(pending["values"]["messages"]) == question
     answered = await runs.start(thread_id=batch["thread_id"], input={"messages": [{"role": "user", "content": "Use the team inbox"}]})
     assert (await runs.wait(thread_id=batch["thread_id"], run_id=answered.run_id, timeout=5)).status == "success"
-    launched = await controller.dispatch(batch)
+    launched = await dispatch_when_committed(controller, batch)
     assert (await runs.wait(thread_id=batch["thread_id"], run_id=launched["run_id"], timeout=5)).status == "success"
     assert await controller.dispatch(batch) == launched
 

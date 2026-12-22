@@ -29,6 +29,14 @@ HARNESS_OVERLAY_CONTEXT_KEY: Final[str] = "__vassilflow_harness_overlay"
 # operator's grant for that owner and project still decides. Pinned and
 # stripped like the overlay.
 PROJECT_TEST_CONTEXT_KEY: Final[str] = "__vassilflow_project_test_run"
+# True for a run that a host service (the work board, harness search) started on
+# a private copy of the files. The built-in tools that change only that copy then
+# need no tool approval: starting the item or experiment covered them.
+PRIVATE_WORKSPACE_CONTEXT_KEY: Final[str] = "__vassilflow_private_workspace"
+# What a host-started step does with its files, ``work`` or ``read``. The agent
+# then goes without the tools that only a chat, or only a writer, needs
+# (``agents/step_role.py``). Pinned and stripped like the overlay.
+STEP_ROLE_CONTEXT_KEY: Final[str] = "__vassilflow_step_role"
 # The strategy that picks this run's model, with what admission knows about the
 # run. The Gateway pins it; clients ask for one through ``model_strategy``.
 MODEL_ROUTING_CONTEXT_KEY: Final[str] = "__vassilflow_model_routing"

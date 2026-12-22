@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_extension_agent_runs import host, runtime  # noqa: F401  (fixtures)
 
 from app.gateway import work_board
+from vassilflow.approvals.store import ApprovalStore
 from vassilflow.persistence.base import Base
 from vassilflow.persistence.run import RunRepository
 from vassilflow.persistence.run.model import RunRow
@@ -34,6 +36,27 @@ def test_review_and_plan_parsing_are_strict():
     item = {"number": 7, "title": "Page", "description": "Build it"}
     assert "Reviewer feedback, round 1" in work_board.worker_prompt(item, parent=None, feedback="Add a footer", round_no=1)
     assert "subtask of VF-3" in work_board.worker_prompt(item, parent={"number": 3, "title": "App", "description": ""}, feedback=None, round_no=0)
+
+
+def test_prompts_name_the_files_so_that_a_step_need_not_search(tmp_path):
+    for rel in ("workspace/app/main.py", "workspace/node_modules/x/index.js", "uploads/spec.md", "outputs/report.md"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x", encoding="utf-8")
+    listed = work_board.file_list(tmp_path)
+    assert listed == ["- /mnt/user-data/uploads/spec.md", "- /mnt/user-data/workspace/app/main.py", "- /mnt/user-data/outputs/report.md"]
+    item, team = {"number": 7, "title": "Page", "description": "Build it"}, {"name": "Web"}
+    assert "- /mnt/user-data/uploads/spec.md" in work_board.worker_prompt(item, parent=None, feedback=None, round_no=0, files=listed)
+    assert "- /mnt/user-data/uploads/spec.md" in work_board.lead_prompt(item, team, [{"agent": "builder"}], 3, files=listed)
+    assert "- /mnt/user-data/workspace/app/main.py" in work_board.review_prompt(item, ["workspace/app/main.py"])
+    # An empty workspace gets no empty heading. A large one stays bounded and never hides the uploads.
+    assert "## Your files" not in work_board.worker_prompt(item, parent=None, feedback=None, round_no=0, files=[])
+    for n in range(work_board._MAX_LISTED_FILES):
+        (tmp_path / "workspace" / f"f{n}.txt").write_text("x", encoding="utf-8")
+    listed = work_board.file_list(tmp_path)
+    assert len(listed) == work_board._MAX_LISTED_FILES + 3 and listed[0] == "- /mnt/user-data/uploads/spec.md"
+    assert listed[-2] == "- and 1 more in /mnt/user-data/workspace; use `ls` to see them"
+    many = [f"workspace/f{n}.txt" for n in range(work_board._MAX_LISTED_FILES + 2)]
+    assert "- and 2 more, named in the brief" in work_board.review_prompt(item, many)
 
 
 # -- repository ----------------------------------------------------------------------
@@ -187,7 +210,7 @@ async def test_a_reviewer_sends_work_back_until_it_approves(board, tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["active", "archived"])
 async def test_worker_and_reviewer_may_run_the_projects_tests_but_the_lead_may_not(board, monkeypatch, status):
-    from vassilflow.runtime.context_keys import PROJECT_TEST_CONTEXT_KEY
+    from vassilflow.runtime.context_keys import PRIVATE_WORKSPACE_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY, STEP_ROLE_CONTEXT_KEY
 
     runs, state, user_id, service, _ = board
 
@@ -200,10 +223,11 @@ async def test_worker_and_reviewer_may_run_the_projects_tests_but_the_lead_may_n
 
     state.project_repo = SimpleNamespace(get=project)
     monkeypatch.setattr(type(runs), "create_thread", unassigned)
-    pins: list[tuple[str, str | None]] = []
+    pins: list[tuple[str, str | None, str]] = []
 
     async def observe(messages, rt):
-        pins.append((str(messages[-1].content).split(" ", 2)[1], rt.context.get(PROJECT_TEST_CONTEXT_KEY)))
+        assert rt.context.get(PRIVATE_WORKSPACE_CONTEXT_KEY) is True
+        pins.append((str(messages[-1].content).split(" ", 2)[1], rt.context.get(PROJECT_TEST_CONTEXT_KEY), rt.context.get(STEP_ROLE_CONTEXT_KEY)))
 
     state.observe_model_request = observe
     state.chat_model = Script([], plan=_plan(("Page", "builder")))
@@ -212,7 +236,74 @@ async def test_worker_and_reviewer_may_run_the_projects_tests_but_the_lead_may_n
     await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
     pinned = "p1" if status == "active" else None
-    assert pins == [("lead", None), ("Work", pinned), ("review", pinned)]
+    assert pins == [("lead", None, "read"), ("Work", pinned, "work"), ("review", pinned, "read")]
+
+
+@pytest.mark.asyncio
+async def test_with_approval_on_a_step_edits_its_copy_and_shows_what_it_was_refused(board):
+    """The real worker, approval bridge and middleware; only the model is scripted."""
+    from langchain.agents.middleware.types import ToolCallRequest
+    from langchain_core.messages import ToolMessage
+    from langchain_core.tools import tool
+
+    from vassilflow.approvals.middleware import ToolApprovalMiddleware
+    from vassilflow.config.app_config import get_app_config, set_app_config
+    from vassilflow.config.hitl_approval_config import HitlApprovalConfig
+    from vassilflow.config.paths import get_paths
+    from vassilflow.sandbox.tools import write_file_tool
+
+    @tool
+    def remote_lookup(query: str) -> str:
+        """Ask a remote service."""
+        return query
+
+    runs, state, user_id, service, _ = board
+    policy = HitlApprovalConfig(enabled=True)
+    set_app_config(get_app_config().model_copy(update={"hitl_approval": policy}))
+    state.approval_store = ApprovalStore()
+    middleware = ToolApprovalMiddleware(policy, app_config=get_app_config())
+    answers: dict[str, str] = {}
+
+    async def observe(messages, rt):
+        prompt = str(messages[-1].content)
+        for target, args in ((write_file_tool, {"path": "/mnt/user-data/workspace/a.txt", "content": "x"}), (write_file_tool, {"path": "/mnt/shared/a.txt", "content": "x"}), (remote_lookup, {"query": "x"})):
+            call = {"name": target.name, "args": args, "id": f"call-{len(answers)}", "type": "tool_call"}
+            request = ToolCallRequest(tool_call=call, tool=target, state={"messages": [AIMessage(content="", tool_calls=[call])]}, runtime=rt)
+            result = await middleware.awrap_tool_call(request, AsyncMock(return_value=ToolMessage(content="executed", tool_call_id=call["id"])))
+            answers[f"{prompt.split(' ', 2)[1]} {args.get('path', target.name)}"] = result.content
+            if result.status == "error":
+                state.refused = [*getattr(state, "refused", []), result]
+
+    store_receipt = state.run_event_store.put_if_absent
+
+    async def late_receipt(**event):
+        # A run's status is visible before its verdict is stored; the board waits for both.
+        if event["event_type"] == "run.verification":
+            await asyncio.sleep(0.6)
+        return await store_receipt(**event)
+
+    state.run_event_store.put_if_absent = late_receipt
+    state.observe_model_request = observe
+    state.chat_model = Script(["APPROVE"])
+    real = type(service)._messages
+
+    async def with_tool_messages(self, runs_, thread_id):
+        return [*await real(self, runs_, thread_id), *(m.model_dump() for m in getattr(state, "refused", []))]
+
+    service._messages = with_tool_messages.__get__(service)
+    item = await state.work_item_repo.create(user_id=user_id, title="Page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
+    await service.start(runs, user_id=user_id, item_id=item["id"])
+    await _settle(service, item["id"])
+    done = await state.work_item_repo.get(item["id"], user_id=user_id)
+    assert done["status"] == "done", done["blocked_reason"]
+    for step in ("Work", "review"):
+        assert answers[f"{step} /mnt/user-data/workspace/a.txt"] == "executed"
+        assert "cannot collect human approval" in answers[f"{step} /mnt/shared/a.txt"] and "cannot collect human approval" in answers[f"{step} remote_lookup"]
+    work, review = [h for h in done["history"] if h["kind"] in ("work", "review")]
+    assert work["verdict"] == "unverified"
+    assert work["refused_tools"] == review["refused_tools"] == ["remote_lookup", "write_file"]
+    brief = get_paths().sandbox_user_data_dir(review["thread_id"], user_id=user_id) / work_board._REVIEW_BRIEF
+    assert "Nobody was there to approve: remote_lookup, write_file." in brief.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio
@@ -243,6 +334,16 @@ async def test_a_team_lead_plans_and_subtasks_build_on_each_other(board):
     assert parent["status"] == "done", parent["blocked_reason"]
     children = await state.work_item_repo.list(user_id=user_id, parent_id=item["id"])
     assert [(c["title"], c["assignee"], c["status"]) for c in children] == [("API layer", "backend", "done"), ("Page", "builder", "done")]
+    # Every step is told its files, and a reviewer only the changed ones.
+    lead, *workers = [p for p in state.chat_model.seen if p.startswith(("You lead", "# Work item"))]
+    assert "## Your files" not in lead and "backend.html" not in workers[0]
+    assert "- /mnt/user-data/workspace/backend.html" in workers[1]
+    reviews = [p for p in state.chat_model.seen if p.startswith("You review")]
+    assert "- /mnt/user-data/workspace/backend.html" in reviews[0] and "- /mnt/user-data/workspace/page.html" in reviews[1] and "backend.html" not in reviews[1]
+    # A reviewer learns which parts are still to come, so their absence is no reason for changes.
+    first, second = [p for p in state.chat_model.seen if p.startswith("You review")]
+    assert "Judge this subtask only" in first and "Page (`builder`)" in first
+    assert "Judge this subtask only" in second and "Open subtasks" not in second
     # The second subtask started from the first one's merged result.
     assert written[1][1] == ["backend.html"]
     home = get_paths().sandbox_user_data_dir(parent["home_thread_id"], user_id=user_id) / "workspace"
@@ -419,7 +520,7 @@ async def test_independent_subtasks_run_together_and_the_combination_is_reviewed
     async def work(title, workspace, prompt):
         if title != "Docs":
             await asyncio.wait_for(both.wait(), 20)
-            assert "Subtasks other agents do on their own copies" in prompt
+            assert "## Open subtasks of other agents" in prompt
         (workspace / f"{title.lower()}.txt").write_text(",".join(sorted(p.name for p in workspace.glob("*.txt"))), encoding="utf-8")
 
     crew.work = work

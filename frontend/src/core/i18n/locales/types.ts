@@ -2869,6 +2869,7 @@ export interface WorkBoardTranslations {
     runStatus: (status: string) => string;
     verdict: (verdict: string) => string;
     changedFiles: (count: number) => string;
+    refusedTools: (tools: string) => string;
     approved: string;
     changesRequested: string;
     noDecision: string;

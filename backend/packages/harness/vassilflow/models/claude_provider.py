@@ -24,9 +24,11 @@ import socket
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from functools import cached_property
 from typing import Any
 
 import anthropic
+import httpx
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage
@@ -35,6 +37,7 @@ from langchain_core.tools import BaseTool
 from pydantic import PrivateAttr
 
 from vassilflow.models.credential_loader import OAUTH_ANTHROPIC_BETAS
+from vassilflow.models.loop_local_client import loop_local_client
 from vassilflow.utils.retry_after import retry_after_hint_ms
 
 logger = logging.getLogger(__name__)
@@ -88,8 +91,17 @@ def _sanitize_anthropic_tools(tools: list[Any]) -> list[Any]:
     return sanitized if changed else tools
 
 
+def _anthropic_http_client(proxy: str | None) -> httpx.AsyncClient:
+    return anthropic.DefaultAsyncHttpxClient(**({"proxy": proxy} if proxy is not None else {}))
+
+
 class GuardedChatAnthropic(ChatAnthropic):
     """ChatAnthropic wrapper that normalizes root-level tool input schemas."""
+
+    @cached_property
+    def _async_client(self) -> anthropic.AsyncClient:
+        # The library's cached client is shared by the loops of the lead agent and its subagents.
+        return super()._async_client.copy(http_client=loop_local_client(_anthropic_http_client, self.anthropic_proxy))
 
     def bind_tools(
         self,

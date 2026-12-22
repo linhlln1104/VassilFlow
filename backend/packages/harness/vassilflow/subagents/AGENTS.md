@@ -80,9 +80,9 @@ from `vassilflow.utils.messages`. Keep delayed Steer reports as sanitized histor
   that subagent's processes.
 - **Retain loop/thread ownership until subagents stop; a bounded join is insufficient.**
   See [checkpoint lifetimes](../../../../../docs/guide/subagents.md#checkpoint-resource-ownership).
-- **Delegation is not the default.** The routing policy permits `task` only when
-  parallel latency, a specialist skill or context isolation clearly outweighs the
-  startup cost and the duplicated discovery.
+- **Delegation is not the default.** The policy permits `task` only when parallel
+  latency, a specialist or context isolation clearly outweighs its cost. One `task`
+  per response is slower than direct work (same guide).
 
 ## Evidence and acceptance
 

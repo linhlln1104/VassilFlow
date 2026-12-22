@@ -105,7 +105,16 @@ from vassilflow.runtime.checkpoint_mode import (
 )
 from vassilflow.runtime.checkpoint_state import graph_state_schema
 from vassilflow.runtime.client_context import sanitize_client_context
-from vassilflow.runtime.context_keys import AGENT_AUTH_CONTEXT_KEY, HARNESS_OVERLAY_CONTEXT_KEY, MCP_BROWSER_USER_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY, PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
+from vassilflow.runtime.context_keys import (
+    AGENT_AUTH_CONTEXT_KEY,
+    HARNESS_OVERLAY_CONTEXT_KEY,
+    MCP_BROWSER_USER_CONTEXT_KEY,
+    MODEL_ROUTING_CONTEXT_KEY,
+    PRIVATE_WORKSPACE_CONTEXT_KEY,
+    PROJECT_CONTEXT_KEY,
+    PROJECT_TEST_CONTEXT_KEY,
+    STEP_ROLE_CONTEXT_KEY,
+)
 from vassilflow.runtime.events.message_identity import MESSAGE_SEQ_KEY
 from vassilflow.runtime.goal import goal_thread_lock
 from vassilflow.runtime.journal import build_checkpoint_history_seed_events
@@ -1305,6 +1314,8 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: frozenset[str] = (
             # never survive in either run-config section.
             PROJECT_CONTEXT_KEY,
             PROJECT_TEST_CONTEXT_KEY,
+            PRIVATE_WORKSPACE_CONTEXT_KEY,
+            STEP_ROLE_CONTEXT_KEY,
             HARNESS_OVERLAY_CONTEXT_KEY,
             MODEL_ROUTING_CONTEXT_KEY,
             COORDINATION_WORKER_CONTEXT_KEY,
@@ -3198,6 +3209,11 @@ async def start_run_reporting_reuse(
         project_tests = getattr(request.state, "project_test_run", None)
         if project_tests is not None:
             config["context"][PROJECT_TEST_CONTEXT_KEY] = project_tests
+        if getattr(request.state, "private_workspace", False) is True:
+            config["context"][PRIVATE_WORKSPACE_CONTEXT_KEY] = True
+        role = getattr(request.state, "step_role", None)
+        if role is not None:
+            config["context"][STEP_ROLE_CONTEXT_KEY] = role
         if model_strategy is not None:
             config["context"][MODEL_ROUTING_CONTEXT_KEY] = await model_routing(request, thread_id, model_strategy, body_context, graph_input)
 

@@ -175,6 +175,9 @@ function HistoryEntryView({
       card.tokens(formatTokens(entry.total_tokens, locale)),
     );
   }
+  const refused = Array.isArray(entry.refused_tools)
+    ? entry.refused_tools.map(String).join(", ")
+    : "";
   const text =
     entry.kind === "work"
       ? entry.reply
@@ -213,6 +216,11 @@ function HistoryEntryView({
       </div>
       {meta.length > 0 && (
         <p className="text-muted-foreground text-xs">{meta.join(" · ")}</p>
+      )}
+      {refused && (
+        <p className="text-foreground text-xs break-words">
+          {h.refusedTools(refused)}
+        </p>
       )}
       {text && (
         <p className="text-muted-foreground text-xs break-words whitespace-pre-wrap">

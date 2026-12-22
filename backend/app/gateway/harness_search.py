@@ -88,17 +88,28 @@ async def approved_overlay_for_run(user_id: str | None, project_context: Mapping
 class AgentRunsDriver:
     """Runs rollouts and sessions as the requesting user's own runs."""
 
-    def __init__(self, runs: Any, *, user_id: str, experiment_id: str, seed_dir: Path, task: str, settings: Any, run_context: Mapping[str, Any] | None = None, project_id: str | None = None, policy_projects: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        runs: Any,
+        *,
+        user_id: str,
+        experiment_id: str,
+        seed_dir: Path,
+        settings: Any,
+        run_context: Mapping[str, Any] | None = None,
+        project_id: str | None = None,
+        policy_projects: list[str] | None = None,
+        run_store: Any = None,
+    ) -> None:
         self._runs = runs
+        self._run_store = run_store
         self._user_id = user_id
         self._experiment_id = experiment_id
         self._seed_dir = seed_dir
-        self._task = task
         self._settings = settings
         self._context = dict(run_context or {})
         self._project_id = project_id
         self._policy_projects = policy_projects or []
-        self.active: tuple[str, str] | None = None
 
     def _user_data(self, thread_id: str) -> Path:
         return get_paths().sandbox_user_data_dir(thread_id, user_id=self._user_id)
@@ -108,7 +119,6 @@ class AgentRunsDriver:
 
     async def _wait(self, thread_id: str, run_id: str) -> tuple[str, str | None]:
         deadline = time.monotonic() + self._settings.rollout_timeout_seconds
-        self.active = (thread_id, run_id)
         try:
             while True:
                 remaining = deadline - time.monotonic()
@@ -122,8 +132,13 @@ class AgentRunsDriver:
                     continue
                 if run.status in _TERMINAL:
                     return run.status, run.stop_reason
-        finally:
-            self.active = None
+        except asyncio.CancelledError:
+            # The experiment was cancelled; its run would go on and spend tokens.
+            try:
+                await self._runs.cancel(thread_id=thread_id, run_id=run_id)
+            except AgentRunError:
+                logger.warning("Could not cancel harness search run %s", run_id)
+            raise
 
     async def _messages(self, thread_id: str) -> list[dict[str, Any]]:
         try:
@@ -133,7 +148,14 @@ class AgentRunsDriver:
         messages = (state.get("values") or {}).get("messages") or []
         return [m for m in messages if isinstance(m, dict)]
 
-    async def rollout(self, label: str, tree: surface.Tree) -> Rollout:
+    async def _tokens(self, thread_id: str, run_id: str) -> int:
+        """The finished run's token total, or 0 when this deployment keeps none."""
+        if not hasattr(self._run_store, "thread_usage"):
+            return 0
+        usage = await self._run_store.thread_usage([thread_id], user_id=self._user_id)
+        return next((int(run["total_tokens"]) for run in usage.get(thread_id, ()) if run["run_id"] == run_id), 0)
+
+    async def rollout(self, label: str, tree: surface.Tree, task: str) -> Rollout:
         thread_id = await self._thread("rollout", label)
         user_data = self._user_data(thread_id)
         await asyncio.to_thread(evidence.seed_thread, self._seed_dir, user_data, tree)
@@ -141,7 +163,7 @@ class AgentRunsDriver:
         try:
             run = await self._runs.start_harness_run(
                 thread_id=thread_id,
-                input=_user_message(self._task),
+                input=_user_message(task),
                 harness_overlay=overlay.build_payload(tree, label=f"{self._experiment_id}:{label}"),
                 context=self._context,
                 recursion_limit=self._settings.rollout_recursion_limit,
@@ -150,7 +172,9 @@ class AgentRunsDriver:
             )
             view.run_id = run.run_id
             view.status, view.stop_reason = await self._wait(thread_id, run.run_id)
+            await self._runs.settle(thread_id=thread_id, run_id=run.run_id)
             view.verification = await self._runs.run_verification(thread_id=thread_id, run_id=run.run_id)
+            view.tokens = await self._tokens(thread_id, run.run_id)
         except AgentRunError as exc:
             view.status, view.error = "error", f"{exc.status_code}: {exc}"
         messages = await self._messages(thread_id)
@@ -191,14 +215,6 @@ class AgentRunsDriver:
         thread_id, attempt = handle
         return await self._session_run(thread_id, message, attempt + 1)
 
-    async def cancel_active(self) -> None:
-        if self.active is not None:
-            thread_id, run_id = self.active
-            try:
-                await self._runs.cancel(thread_id=thread_id, run_id=run_id)
-            except AgentRunError:
-                logger.warning("Could not cancel harness search run %s", run_id)
-
 
 class HarnessSearchService:
     """One experiment at a time per Gateway process: rollouts share the model servers."""
@@ -207,7 +223,6 @@ class HarnessSearchService:
         self.store = store or HarnessSearchStore()
         self._task: asyncio.Task | None = None
         self._current: tuple[str, str] | None = None
-        self._driver: AgentRunsDriver | None = None
         self._swept: set[str] = set()
 
     def _sweep(self, user_id: str) -> None:
@@ -228,7 +243,20 @@ class HarnessSearchService:
     def busy(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    async def start(self, runs: Any, *, user_id: str, source_thread_id: str, project_id: str | None, task: str, k: int, run_context: Mapping[str, Any] | None = None, policy_projects: list[str] | None = None) -> dict[str, Any]:
+    async def start(
+        self,
+        runs: Any,
+        *,
+        user_id: str,
+        source_thread_id: str,
+        project_id: str | None,
+        task: str,
+        k: int,
+        run_context: Mapping[str, Any] | None = None,
+        policy_projects: list[str] | None = None,
+        confirm_tasks: list[str] | None = None,
+        run_store: Any = None,
+    ) -> dict[str, Any]:
         self._sweep(user_id)
         if self.busy:
             raise RuntimeError("Another harness search experiment is running; wait for it or cancel it")
@@ -246,13 +274,15 @@ class HarnessSearchService:
             "project_id": project_id,
             "task": task,
             "k": k,
+            "confirm_rollouts": settings.confirm_rollouts,
+            "confirm_tasks": list(confirm_tasks or []),
             "run_context": dict(run_context or {}),
             "seed": seed,
             "base_lesson_id": base["lesson_id"] if base else None,
             "created_at": now(),
         }
         self.store.save_experiment(user_id, record)
-        driver = AgentRunsDriver(runs, user_id=user_id, experiment_id=experiment_id, seed_dir=seed_dir, task=task, settings=settings, run_context=run_context, project_id=project_id, policy_projects=policy_projects)
+        driver = AgentRunsDriver(runs, user_id=user_id, experiment_id=experiment_id, seed_dir=seed_dir, settings=settings, run_context=run_context, project_id=project_id, policy_projects=policy_projects, run_store=run_store)
         library = [{key: entry[key] for key in ("lesson_id", "harness", "experience", "diff")} for entry in self.store.lessons(user_id, project_id=project_id) if entry.get("status") == "approved"]
         experiment = Experiment(
             driver=driver,
@@ -262,10 +292,11 @@ class HarnessSearchService:
             base_tree=base["harness"] if base else {},
             seed_dir=seed_dir,
             library=library,
+            confirm_rollouts=settings.confirm_rollouts,
+            confirm_tasks=confirm_tasks or (),
             deadline=time.monotonic() + settings.max_experiment_seconds,
             on_progress=lambda result: self._save_progress(user_id, experiment_id, result),
         )
-        self._driver = driver
         self._current = (user_id, experiment_id)
         self._task = asyncio.create_task(self._run(user_id, experiment_id, experiment), name=f"harness-search-{experiment_id}")
         return record
@@ -292,12 +323,15 @@ class HarnessSearchService:
                     harness=result["chosen_harness"],
                     base_harness=experiment.base_tree,
                     experience=reflection.get("experience") or {},
-                    evidence={"chosen": result["chosen"], "selection": result.get("selection"), "edits": reflection.get("edits", "")},
+                    evidence={
+                        "chosen": result["chosen"],
+                        "selection": result.get("selection"),
+                        "edits": reflection.get("edits", ""),
+                        "names_rollout_files": result["stages"][result["chosen"]]["names_rollout_files"],
+                    },
                 )
                 record["lesson_id"] = entry["lesson_id"]
         except asyncio.CancelledError:
-            if self._driver is not None:
-                await self._driver.cancel_active()
             record = self.store.get_experiment(user_id, experiment_id) or record
             record.update(state="cancelled", finished_at=now())
             raise
@@ -308,7 +342,6 @@ class HarnessSearchService:
         finally:
             self.store.save_experiment(user_id, record)
             self._current = None
-            self._driver = None
 
     async def cancel(self, user_id: str, experiment_id: str) -> bool:
         if self._current != (user_id, experiment_id) or self._task is None or self._task.done():

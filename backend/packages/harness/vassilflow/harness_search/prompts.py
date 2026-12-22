@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 from vassilflow.harness_search import surface
 
-VERSION = "vassilflow-harness2-1"
+VERSION = "vassilflow-harness2-2"
 CONTEXT_DIR = "/mnt/user-data/workspace/context"
 
 
@@ -94,6 +94,7 @@ The harness is a small tree of instruction files. Each has a different runtime c
 
 | path | what it is | when it is in context |
 |---|---|---|
+| `scope.md` | one or two sentences: the kind of request this harness is for | ALWAYS ON -- at most {surface.SCOPE_MAX} characters |
 | `guidance.md` | procedure and standing rules | ALWAYS ON -- every token competes with the agent's own budget |
 | `memory.md` | short facts true for every task of this kind | ALWAYS ON -- same cost |
 | `skills/<name>/SKILL.md` | a reusable workflow | read ON DEMAND, only when its situation arises |
@@ -113,7 +114,7 @@ So prefer, in this order:
   - ALWAYS-ON TEXT last, and only for a short rule that genuinely applies to every run. If you
     add always-on text, cut something else to pay for it.
 
-THREE RULES THAT DISCARD THE WHOLE PROPOSAL. Validation runs before any rollout, and a harness
+FOUR RULES THAT DISCARD THE WHOLE PROPOSAL. Validation runs before any rollout, and a harness
 that fails it is thrown away entire.
 
 1. EVERY SKILL NEEDS A TRIGGER LINE. If you create or keep `skills/<name>/SKILL.md`, its
@@ -126,9 +127,16 @@ that fails it is thrown away entire.
 
 3. NO `{surface.OVERLAY_TAG}` TAG anywhere. The host wraps the harness in that tag.
 
+4. A CHANGED HARNESS NEEDS `scope.md`. Name the kind of request in general terms, including its
+   size ("one new page that calls the existing API"), so an agent with a different request can
+   tell that the harness is not for it. Do not name this task's subject as the scope.
+
 THE DELIVERABLE'S SHAPE BELONGS TO THE REQUEST, NOT TO YOU. A harness changes HOW the agent
-works; it must never change WHAT it delivers. Where the request names files, pages, fields,
-sections or an order, that shape is part of what was asked for.
+works; it must never change WHAT it delivers. A later request in this project may be much
+smaller than this one, and its agent will try to satisfy every list it is given. So never write
+down how many files, pages or parts a finished job has, and never name a file that a rollout
+created: a later task does not start with it. The host checks for such names and sends the
+proposal back.
 
 # HOW TO MAKE A CHANGE
 
@@ -147,7 +155,8 @@ trajectory that motivated it. The notes are read by a person, not applied by a m
 GENERALIZE = """\
 # GROUND IT IN THIS WORKSPACE, SHAPE IT FOR THE {DOMAIN_WORD_UPPER}
 
-The harness you produce runs on THIS task. VERIFIED FACTS ABOUT THIS WORKSPACE ARE THE MOST
+The harness you produce runs on THIS task first, and then on other requests of the kind that
+`scope.md` names. VERIFIED FACTS ABOUT THIS WORKSPACE ARE THE MOST
 VALUABLE THING YOU CAN ENCODE -- they are what the base rollouts paid to discover, and what a
 solver most often gets wrong on its own. When the evidence establishes which backend route a
 page must call, which file defines a shared layout, or which of several look-alike names is the
@@ -191,6 +200,10 @@ earliest observed divergence, and match each failure to the cheapest effective c
 Define "enough evidence", reserve room for every {deliverable}, and reopen or check what was
 written; a successful write call does not establish that it works.
 
+`outcome.json` records what each run cost in `tokens`. Every model call pays for the whole
+conversation so far, so the cheapest gains are a large file nobody needed to read and a check
+that was repeated.
+
 Do not add professional rules, required domain sections or matter facts. A parallel candidate
 owns them; stay focused on how the agent works."""
 
@@ -198,14 +211,14 @@ _DOM = """\
 # YOUR DIMENSION: DOM -- what a PRACTITIONER knows
 
 You own the practitioner model the agent lacks: the {deliverable}, its audience, the controlling
-sources, required structure, consistency relationships, and expert omissions.
+sources, consistency relationships, and expert omissions.
 
 Turn it into checkable rules:
 
 - ANALYTIC MOVE: name the operation -- compare, reconcile, trace, draft or check -- its inputs
   and required result.
-- ARTIFACT CONTRACT: name required parts, their dependencies, and checks for consistency and
-  practical use.
+- CONSISTENCY RELATION: name what must agree between the parts the request asks for, and how to
+  check it. Never list the parts themselves: the request decides which exist.
 - DECISION RULE: state the trigger, supporting evidence, conflicts to resolve, and uncertainty
   that must remain explicit.
 - ENCODING: a skill is the default home for knowledge with a recognisable trigger, named in
@@ -373,8 +386,8 @@ def experience(tp: TaskPrompts) -> str:
                 "before it makes its own edits. A person reviews the entry before anything uses it.",
                 _work(tp),
                 "# THE ADOPTED CANDIDATE IS NOT THE ONLY EVIDENCE\n\n"
-                "Selection compared OUTPUTS with the harnesses hidden, so the choice says which output read "
-                "best -- not which edit worked. Treat every candidate as evidence. Read the trajectories, "
+                "Selection compared RESULTS and their cost, so the choice says which harness did best as a "
+                "whole -- not which edit worked. Treat every candidate as evidence. Read the trajectories, "
                 "not the verdict.",
                 "# WHAT EACH EDIT DID\n\n"
                 "Diff every candidate harness against `context/base_harness/`. For each component any "

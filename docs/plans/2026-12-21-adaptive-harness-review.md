@@ -290,7 +290,7 @@ Giới hạn đã biết: lượt chạy giữ chính sách lúc nó được nh
 
 Lỗi "chưa nhả thread" cũng có thể gặp ở cuối một lượt bình thường và ở phiên nối tiếp của Harness², nên được sửa ở chỗ dùng chung (`start_when_free`). Khi một lượt hết thời gian, máy chủ chờ lượt đó ngừng ghi (tối đa 30 giây) rồi mới đọc tệp. Bản sửa này đã nạp vào cổng 2026 lúc 21:37 ngày 22/12/2026, khi người dùng yêu cầu khởi động lại; số dòng của mọi bảng dữ liệu không đổi.
 
-**Ba lỗi ở nút Dừng và Bắt đầu của bảng công việc, sửa sau lần khởi động lại 21:37 (chưa có trên cổng 2026).** Cả ba tìm thấy khi đọc mã và được tái hiện bằng test trước khi sửa:
+**Ba lỗi ở nút Dừng và Bắt đầu của bảng công việc, sửa sau lần khởi động lại 21:37 (có trên cổng 2026 từ 23:00 ngày 22/12/2026).** Cả ba tìm thấy khi đọc mã và được tái hiện bằng test trước khi sửa:
 
 - Ghi cơ sở dữ liệu thất bại đúng lúc dừng thì thẻ ghi "đang làm" mãi, và nút Dừng luôn bị từ chối. Nay bấm Dừng lần nữa sẽ đưa hạng mục và các việc con dở về "cần làm".
 - Hai yêu cầu Bắt đầu gần như cùng lúc có thể tạo hai lượt chạy cho một hạng mục. Nay chỉ một yêu cầu được nhận.
@@ -300,7 +300,83 @@ Lỗi "chưa nhả thread" cũng có thể gặp ở cuối một lượt bình 
 
 **Bộ test lần trước đó.** Backend chạy đủ 8 nhánh: 45.846 đạt, 6 hỏng; bộ chặn I/O: 576 đạt. Bốn ca hỏng do pytest con quét thư mục Temp của Windows, một ca do hàm trợ giúp test mới không chờ lượt trước đóng hẳn (cả hai đã sửa trong test), một ca hết hạn chờ một giây lúc máy quá tải. Chạy riêng lại thì cả sáu đều đạt. Frontend: 4.762 đạt.
 
-**Cổng 2026** đã cập nhật ngày 22/12/2026: migration `0070` và `0071` đã chạy, số dòng mọi bảng giữ nguyên. Cờ mới trong cấu hình thật: `subagents.auto_delegate`, `work_board.max_parallel_subtasks: 2` (Qwen có hai khe), `model_policy.routing.enabled`, `locality: local` cho `qwen4-local`. Mục chọn chiến lược chỉ hiện khi có từ hai model trở lên, nên hiện chưa thấy trên cổng này. Các phần này chưa được thử với Qwen vì máy chủ model đang tắt.
+**Cổng 2026** đã cập nhật ngày 22/12/2026: migration `0070` và `0071` đã chạy, số dòng mọi bảng giữ nguyên. Cờ mới trong cấu hình thật: `subagents.auto_delegate`, `work_board.max_parallel_subtasks: 2` (Qwen có hai khe), `model_policy.routing.enabled`, `locality: local` cho `qwen4-local`. Mục chọn chiến lược chỉ hiện khi có từ hai model trở lên, nên hiện chưa thấy trên cổng này. Kết quả thử với Qwen ở mục 6.9.
+
+### 6.9 Xử lý phần tồn đọng và cải thiện (đêm 22 rạng 23/12/2026)
+
+**Tồn đọng.** Dữ liệu thật đã chuyển từ thư mục Temp sang `VassilFlow-data` trong thư mục người dùng, có bản sao lưu. Mã đã được commit trên máy, chưa đẩy lên. Phê duyệt lệnh gọi công cụ đã bật ở cổng 2026.
+
+**Phê duyệt trong việc nền.** Bước của bảng công việc và lượt thử Harness² làm trên bản sao riêng, không có ai ngồi trả lời. Ở đó sửa tệp dưới `/mnt/user-data/` và chạy test của dự án không cần thẻ phê duyệt. Mọi công cụ khác cần phê duyệt thì bị từ chối, và thẻ công việc ghi rõ công cụ nào. Một lượt soát mã độc lập tìm ra ba lỗi trong bản đầu, đều đã sửa và có test: miễn phê duyệt áp dụng cả cho thư mục máy thật được gắn vào sandbox; công cụ bị từ chối mà không báo cho người dùng; agent không mở được mô tả kỹ năng.
+
+**Bảng công việc tốn token.** Mỗi lời gọi model gửi lại khoảng 11.300 token cố định, và agent mất nhiều lượt để tìm tệp. Nay mỗi bước chỉ có công cụ nó cần, kỹ năng hiện dưới dạng danh mục, và lời nhắc kê sẵn tệp. Agent duyệt được biết việc con nào còn dang dở, và lỗi có từ trước không còn làm việc bị trả lại. Cùng một hạng mục ba việc con, `gpt-6-luna`, ba lần mỗi bản:
+
+| Bản | Token trung bình | Từng lần |
+| --- | --- | --- |
+| Trước | khoảng 702.000 | 652.049; 698.751; 756.639 |
+| Sau | khoảng 196.000 (−72%) | 188.140; 195.623; 205.358 |
+
+Mọi lần đều qua hết kiểm tra ẩn. Khi yêu cầu không đòi chia nhỏ, trưởng nhóm chia hai việc con ở cả ba lần, tốn 148.000–172.000 token. Để biết agent duyệt có kém đi không, một agent được dặn cố ý cài lỗi: cả 8 lần lỗi có thật trong bản nộp (so sánh sai ngưỡng, không sắp xếp) đều bị trả lại với đúng lý do. Hai loại lỗi khác không kết luận được, vì agent không chịu cài.
+
+**Harness², lần đo thứ ba: không đạt, 0/2.** Đọc lại 36 lượt đã lưu cho thấy nguyên nhân gây hại ở 6.5: skill ghi "hợp đồng 16 tệp", nên 6/9 lượt C dựng cả ứng dụng dù chỉ được yêu cầu một màn hình (trung bình 2,39 triệu token; B 1,68 triệu; 3 lượt C còn lại 1,45 triệu). Mục 6.5 ghi "đọc và đối chiếu nhiều hơn" là chưa đủ. Bản thân harness chỉ chiếm 0,5–0,8% token.
+
+- *Đã sửa:* harness phải nêu loại yêu cầu áp dụng (`scope.md`, nằm trong hash duyệt); chỉ yêu cầu của người dùng quyết định sản phẩm; harness mới phải qua ba cặp lượt chạy lại, có thể trên yêu cầu khác (`confirm_tasks`), không kém hơn và tốt hơn hoặc rẻ hơn ít nhất 10%. Sửa thêm hai lỗi: đọc kết quả kiểm chứng và token quá sớm; hủy thí nghiệm nhưng lượt đang chạy vẫn tiếp tục.
+- *Đo lại* (`gpt-6-luna`, việc nhỏ "viết một mô-đun API", quy tắc ghi trước): công thức token +13%, lần gọi +59%; phân loại token −17%, lần gọi +8%. Gộp sáu cặp: token −2%, chất lượng ngang nhau. Lỗi đọc sớm làm vòng tìm đề cử `agg1` thay vì `inv1`, nên lần này không chứng minh được bước đề cử.
+- *Kết luận:* đã xử lý nguyên nhân gây hại tìm được, chưa chứng minh được lợi ích. Mặc định trong mã vẫn tắt. Kết quả không thay 6.5 và 6.6, vì khác model và khác cỡ việc.
+
+**Tự giao việc: hai lời nhắc mới đều không đạt, giữ lời nhắc cũ.** Quy tắc ghi trước, `gpt-6-luna`, chế độ Suy nghĩ, 1–2 lượt mỗi ô:
+
+| Việc | Tự làm | Yêu cầu giao, các agent con chạy cùng lúc |
+| --- | --- | --- |
+| Ba bài hướng dẫn, mỗi bài khoảng 3.000 từ | 107–124 giây | 78 và 102 giây, điểm như nhau |
+| Dò ba tệp log | 18–21 giây | nhanh nhất 45 giây |
+| Bốn mô-đun kèm test | 60 giây | 104 giây |
+
+Giao việc chỉ có lợi khi mỗi phần cần viết nhiều nội dung mới, nên ở ba việc thử của mục 6.8 model tự làm là đúng. Khi bị lời nhắc thúc giao, model gọi agent con lần lượt từng cái và chậm hơn tự làm (185 giây). `auto_delegate` vì vậy nên hiểu là "giao khi người dùng yêu cầu trong chat". Muốn model tự giao có lợi thì cần đổi cơ chế, ví dụ một lần gọi `task` nhận nhiều phần và chạy chúng cùng lúc; ý này chưa làm và chưa đo.
+
+**Hai lỗi của sản phẩm tìm thấy khi đo, đều đã sửa và có test:**
+
+- *Agent con có thể treo.* Thư viện OpenAI và Anthropic giữ một nhóm kết nối chung cho cả tiến trình, còn agent chính và agent con chạy trên hai vòng lặp sự kiện. Lời gọi lấy nhầm kết nối của vòng lặp kia bị lỗi rồi thử lại, hoặc đứng im tới khi hết giờ (một lượt thử bị treo hơn 13 phút). Nay mỗi vòng lặp có nhóm kết nối riêng. Thử lại với ba agent con cùng lúc: không còn lần thử lại nào.
+- *Lượt thử Harness² bị cắt sớm.* Khi cấu hình không đặt `rollout_recursion_limit`, lượt thử nhận mặc định 100 bước của Gateway, chỉ đủ 5 lần gọi model với các lớp trung gian đang bật. Cấu hình thật thuộc trường hợp này. Các lần đo trước đều đặt giới hạn riêng nên không thấy. Mặc định nay là 1.000, như chat và bảng công việc.
+
+**Thử với Qwen** (bản sao cấu hình thật, dữ liệu tự bịa):
+
+| Phần | Kết quả |
+| --- | --- |
+| Bảng công việc, ba việc con, hai việc song song | Bốn lần đều xong và qua hết kiểm tra ẩn, 308.000–515.000 token |
+| Dự án chỉ dùng model cục bộ, tự chọn model, phê duyệt trong chat | Đúng như thiết kế; tệp không đổi trong lúc chờ phê duyệt |
+| Harness², k = 1, ba cặp xác nhận | Khoảng 11 phút, 10/10 lượt thử thành công. Harness mới rẻ hơn 27% token nhưng có một lượt kém hơn ở kết quả test, nên vòng xác nhận giữ bản gốc |
+| Giao việc | Tự quyết thì không giao; yêu cầu thì giao cả ba cùng lúc, nhưng chậm hơn tự làm (162 so với 97 giây, một lượt mỗi kiểu) vì Qwen chỉ có hai khe |
+
+**Kiểm thử của vòng này** (Windows, 23/12/2026): toàn bộ test backend 45.898 qua, 2.622 bỏ qua, 2 lỗi. Lỗi thứ nhất là tệp hướng dẫn `models/AGENTS.md` dài quá giới hạn 7 byte, đã rút gọn. Lỗi thứ hai là một bài test của việc chạy theo lô không chờ lượt chạy ghi xong khi máy tải nặng; bài test nay thử lại như bộ thăm dò thật. Hai bài đó chạy lại đều qua. Bộ test I/O chặn: 576 qua, 3 bỏ qua.
+
+### 6.10 So sánh Harness² gốc với bản của ta (23/12/2026)
+
+Đọc lại mã gốc (`google-research/harness2@6868817`), bài báo arXiv 2610.14224 và 8 thí nghiệm đã hoàn tất của ta. Chưa sửa mã.
+
+**Khác biệt lớn nhất là mục đích.** Bản gốc cải thiện chính yêu cầu đang làm: chạy thử, sửa harness, chạy lại và giao kết quả của lượt cuối. Yêu cầu sau lại bắt đầu từ harness gốc; harness và bài học cũ chỉ là tài liệu cho phiên đề xuất đọc. Bản của ta bỏ kết quả các lượt thử, chỉ giữ harness, rồi áp nó cho yêu cầu khác sau khi duyệt. Bài báo không đo việc dùng lại nguyên một harness cho nhiệm vụ khác, và nói rõ là không bảo đảm chuyển được. Cả ba lần nghiệm thu (6.5, 6.6, 6.9) đều chỉ đo việc dùng lại đó, nên chúng không bác bỏ mà cũng không kiểm chứng phương pháp gốc.
+
+| Điểm | Bản gốc | Bản của ta | Loại |
+| --- | --- | --- | --- |
+| Thước đo | chất lượng bài làm; chi phí không tham gia chọn | token và số lần gọi, vì chất lượng luôn bằng nhau | cách đo |
+| Độ khó của việc thử | điểm gốc khoảng 21–80 trên 100, còn nhiều chỗ để tốt lên | ở cả 8 thí nghiệm, lượt gốc đầu tiên đã ở mức kiểm chứng cao nhất trong nhóm | cách đo |
+| Kết quả công cụ đưa cho phiên đề xuất | 50.000 ký tự mỗi kết quả; dưới 10.000 thì từ chối chạy, vì làm model "thấy" lỗi không có thật | 1.500 ký tự | lỗi khi chuyển mã |
+| Tệp nguồn của nhiệm vụ | có trong `context/source/` | không có | lỗi khi chuyển mã |
+| Tệp mà lượt thử tạo ra | đầy đủ | diff cắt ở 12.000 ký tự mỗi tệp | lỗi khi chuyển mã |
+| Thành phần được sửa | có cả script, agent con, plugin | chỉ lời nhắc và skill | chủ ý, vì an toàn |
+| Thư viện bài học | tự thêm sau mỗi nhiệm vụ | chỉ mục đã được duyệt | chủ ý, vì an toàn |
+| Model sửa harness | Claude Opus 4.8 trong các bảng chính | cùng model với agent | tài nguyên |
+| k | 1 đến 5, có chế độ nối tiếp | mới chạy k = 1, chỉ có chế độ song song | phạm vi |
+
+Mức thiếu bằng chứng, đếm trên bốn thí nghiệm LoGachERP: 56/71 lần đọc tệp và 31/92 diff tới phiên đề xuất đã bị cắt.
+
+Số liệu của bài báo để so sánh: với k = 1, WorkBuddy-Bench tăng từ 72,4 lên 77,5 (Gemini 3.5 Flash) và từ 64,2 lên 75,7 (GLM-5). Bỏ thư viện thì còn 74,4; bản k = 5 bỏ skill còn 75,5 và bỏ script còn 77,1, so với 80,8 khi đủ. Phần chữ của bài không so với cách chạy lại bản gốc nhiều lần ở cùng chi phí, nên khi đo lại ta cần thêm nhánh đó.
+
+**Hướng sửa đề xuất**, theo thứ tự:
+
+1. Cho phiên đề xuất đủ bằng chứng như bản gốc.
+2. Thêm chế độ "làm tốt yêu cầu này": giao kết quả của lượt cuối để người dùng xem và nhận vào hội thoại; mỗi yêu cầu bắt đầu từ harness gốc.
+3. Đo chất lượng trên việc mà lượt gốc hay làm sai, có kiểm tra ẩn, và so với bốn lượt gốc chọn lượt tốt nhất.
+4. Script và agent con để sau, vì cần một quyết định riêng về an toàn. Hiện agent cũng chưa được chạy lệnh trên máy (`allow_host_bash: false`).
 
 ### 6.4 Sửa lỗi phát hiện trong lúc đo
 

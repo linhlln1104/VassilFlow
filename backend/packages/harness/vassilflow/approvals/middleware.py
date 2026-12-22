@@ -18,7 +18,7 @@ from langgraph.types import interrupt
 
 from vassilflow.agents.interaction_policy import resolve_run_interaction_policy
 from vassilflow.agents.middlewares.tool_call_metadata import clone_ai_message_with_tool_calls
-from vassilflow.approvals.policy import action_fingerprint, canonical_json, digest, effective_outcome, is_routine_tool, permits_thread_grant, resolve_mode, tool_descriptor
+from vassilflow.approvals.policy import action_fingerprint, canonical_json, changes_only_the_workspace, digest, effective_outcome, is_routine_tool, permits_thread_grant, resolve_mode, tool_descriptor
 from vassilflow.approvals.reviewer import REVIEW_POLICY_VERSION, review_operation
 from vassilflow.runtime.run_origin import origin_kind_of
 from vassilflow.utils.messages import get_original_user_content_text
@@ -37,6 +37,10 @@ def user_instructions(messages) -> list[str]:
         for message in messages
         if isinstance(message, HumanMessage) and not message.additional_kwargs.get("vassilflow_producer_kind") and not message.additional_kwargs.get("untrusted_input")
     ]
+
+
+# Also read by the work board, which shows the user what an unattended step went without.
+UNATTENDED_REFUSAL = "This run cannot collect human approval."
 
 
 def denial(request, reason: str) -> ToolMessage:
@@ -142,6 +146,8 @@ class ToolApprovalMiddleware(AgentMiddleware):
             return {**plan, "outcome": "allow", "reason": "Allowed by the selected permission mode or operator rule."}
         if name not in self.policy.tools and is_routine_tool(descriptor, request.tool):
             return {**plan, "outcome": "allow", "reason": "Trusted host read or navigation tool."}
+        if name not in self.policy.tools and getattr(bridge, "private_workspace", False) is True and changes_only_the_workspace(descriptor, request.tool, args):
+            return {**plan, "outcome": "allow", "reason": "The owner started this work on a private copy of the files."}
         if not self.policy.review_unknown_tools and name not in self.policy.tools:
             return {**plan, "outcome": "allow", "reason": "The operator limits review to explicitly selected tools."}
         if bridge is not None and await bridge.has_grant(fingerprint):
@@ -228,7 +234,7 @@ class ToolApprovalMiddleware(AgentMiddleware):
             return denial(request, "The complete approval card exceeds the size limit.")
         interactive = resolve_run_interaction_policy({"context": context}).allows_clarification
         if not interactive or origin_kind_of(get_config().get("metadata") or {}) is not None:
-            return denial(request, "This run cannot collect human approval.")
+            return denial(request, UNATTENDED_REFUSAL)
         if context.get("is_subagent"):
             if bridge is None or not bridge.interactive:
                 return denial(request, "No parent approval channel is available.")
@@ -250,7 +256,22 @@ class ToolApprovalMiddleware(AgentMiddleware):
         # it evaluates the edited arguments as well as the original ones.
         return request.override(tool_call={**request.tool_call, "args": args})
 
+    @staticmethod
+    def _missing(request) -> ToolMessage | None:
+        """Answer a call to a tool this run lacks, such as one that only an earlier turn had.
+
+        It never reaches the handler, because an inner middleware could still
+        supply a tool that nobody reviewed.
+        """
+        if request.tool is not None:
+            return None
+        name = request.tool_call["name"]
+        return ToolMessage(content=f"Error: {name} is not available in this run. Go on with the tools you have.", name=name, tool_call_id=request.tool_call["id"], status="error")
+
     async def awrap_tool_call(self, request, handler):
+        if (missing := self._missing(request)) is not None:
+            return missing
+
         @task(name="prepare_tool_approval")
         async def prepare():
             return await self._prepare(request)
@@ -265,6 +286,9 @@ class ToolApprovalMiddleware(AgentMiddleware):
         return decision if isinstance(decision, ToolMessage) else await handler(decision)
 
     def wrap_tool_call(self, request, handler):
+        if (missing := self._missing(request)) is not None:
+            return missing
+
         @task(name="prepare_tool_approval")
         def prepare():
             return asyncio.run(self._prepare(request))

@@ -15,8 +15,9 @@
 # Modified for VassilFlow from harness2/core/recursion.py (run_parallel and
 # _run_stage) and harness2/core/selection.py (selection and reflection): the
 # stages run one after another on one GPU, rollouts and sessions are VassilFlow
-# runs behind a driver, the base rollout stays in the selection pool, and the
-# host's verification ranks the pool before a blind model choice.
+# runs behind a driver, the base rollout stays in the selection pool, the
+# host's verification ranks the pool, and an adapted harness must confirm its
+# result on fresh rollouts before it is adopted.
 
 """One harness-search experiment: Propose, Probe, Compose, Evaluate.
 
@@ -27,9 +28,14 @@
 3. Probe: roll each candidate once.
 4. Compose: ``k`` aggregation sessions read every candidate and its rollout and
    compose one final harness each; roll each final once.
-5. Evaluate: rank base and finals by the host's own verification. A single
-   winner is chosen outright; a tie goes to an anonymous selector session that
-   may pick the base. A failure of the selector keeps the base.
+5. Evaluate: rank every rollout by the host's own verification and nominate the
+   cheapest adapted harness of the best tier. Then roll the base and the
+   nominee ``confirm_rollouts`` times each, on the confirmation requests when
+   the caller gave some. The nominee is adopted when its results are no worse
+   and it is better or clearly cheaper; otherwise the base stays.
+   With ``confirm_rollouts=0`` the finals compete on their one rollout: a single
+   winner is chosen outright, and a tie goes to an anonymous selector session
+   that may pick the base. A failure of the selector keeps the base.
 6. If a non-base harness was chosen, a reflection session writes the edit
    record and at most one transferable lesson for a person to review.
 """
@@ -73,7 +79,7 @@ class SessionReply:
 class Driver(Protocol):
     """How the loop reaches real runs. The Gateway implements it with AgentRuns."""
 
-    async def rollout(self, label: str, tree: surface.Tree) -> Rollout: ...
+    async def rollout(self, label: str, tree: surface.Tree, task: str) -> Rollout: ...
 
     async def session(self, label: str, message: str, context_root: Path) -> SessionReply: ...
 
@@ -92,6 +98,8 @@ class Stage:
     notes: str = ""
     seconds: float = 0.0
     thread_id: str = ""
+    # Files this harness names although only a rollout created them.
+    names_rollout_files: list[str] = field(default_factory=list)
 
     def to_dict(self, base_tree: surface.Tree) -> dict[str, Any]:
         return {
@@ -104,6 +112,7 @@ class Stage:
             "notes": self.notes[:4000],
             "seconds": round(self.seconds, 3),
             "thread_id": self.thread_id,
+            "names_rollout_files": self.names_rollout_files,
             "diff": surface.diff_summary(base_tree, self.tree),
             "harness": self.tree,
         }
@@ -122,6 +131,8 @@ class Experiment:
         library: Sequence[Mapping[str, Any]] = (),
         task_prompts: prompts.TaskPrompts | None = None,
         deadline: float | None = None,
+        confirm_rollouts: int = 0,
+        confirm_tasks: Sequence[str] = (),
         on_progress: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> None:
         surface.validate(base_tree)
@@ -134,6 +145,8 @@ class Experiment:
         self.library = list(library)
         self.tp = task_prompts or prompts.TaskPrompts(work=task)
         self.deadline = deadline
+        self.confirm_rollouts = int(confirm_rollouts)
+        self.confirm_tasks = list(confirm_tasks)
         self.on_progress = on_progress
         self.ledger = Ledger(k=self.k)
         self.rollouts: dict[str, Rollout] = {}
@@ -167,15 +180,22 @@ class Experiment:
 
     # -- steps -------------------------------------------------------------------
 
-    async def _roll(self, label: str, tree: surface.Tree) -> None:
+    async def _roll(self, label: str, tree: surface.Tree, *, confirm_task: str | None = None) -> None:
         self._check_budget(f"rollout {label}")
         started = time.monotonic()
-        rollout = await self.driver.rollout(label, tree)
+        rollout = await self.driver.rollout(label, tree, confirm_task or self.task)
         rollout.view.label = label
         rollout.view.seconds = round(time.monotonic() - started, 3)
         self.rollouts[label] = rollout
-        self.ledger.rollout(label, rollout.view.seconds)
+        (self.ledger.rollout if confirm_task is None else self.ledger.extra)(label, rollout.view.seconds)
         await self._progress(f"rolled {label}")
+
+    def _rollout_files(self, tree: surface.Tree, labels: Sequence[str]) -> list[str]:
+        """Files the tree names that no later task starts with: only these rollouts created them."""
+        existing = [path.relative_to(self.seed_dir).as_posix() for path in evidence.iter_files(self.seed_dir)]
+        created = {rel for label in labels for rel in self.rollouts[label].view.changed} - set(existing)
+        inherited = set(surface.files_named(self.base_tree, created, existing))
+        return [rel for rel in surface.files_named(tree, created, existing) if rel not in inherited]
 
     async def _run_stage(self, label: str, dim: str, job: str, *, pool: Sequence[str] = ()) -> Stage:
         """Build evidence, let a session edit the harness, retry an invalid proposal once."""
@@ -195,7 +215,7 @@ class Experiment:
         err = ""
         stage = Stage(label=label, dim=dim, tree=dict(self.base_tree))
         handle = None
-        for _ in range(STAGE_ATTEMPTS):
+        for attempt in range(1, STAGE_ATTEMPTS + 1):
             if handle is None:
                 reply = await self.driver.session(label, message, root)
             else:
@@ -225,10 +245,24 @@ class Experiment:
             except ValueError as exc:
                 err = str(exc)
                 continue
+            kept_base = surface.is_unchanged(self.base_tree, new)
+            if not kept_base and not surface.scope_text(new):
+                err = f"`context/harness/{surface.SCOPE}` is missing: write one or two sentences that name the kind of request this harness is for"
+                continue
+            named = self._rollout_files(new, [*base_labels, *pool])
             stage.tree = new
-            stage.kept_base = surface.is_unchanged(self.base_tree, new)
+            stage.kept_base = kept_base
             stage.notes = selection.parse_notes(reply.text)
-            stage.error = ""
+            stage.names_rollout_files = named
+            if not named or attempt == STAGE_ATTEMPTS:
+                return stage
+            err = (
+                "the harness names files that only a rollout of this one task created: "
+                + ", ".join(named[:12])
+                + ". A later task does not start with them and may not want them. Remove every list of files or parts to deliver; keep only facts about files that existed before the rollouts, and checks for whatever the request asks for."
+            )
+        if stage.tree != self.base_tree:
+            # The first answer was valid; only the retry for its file names failed.
             return stage
         stage.tree = dict(self.base_tree)
         stage.fell_back = True
@@ -259,6 +293,28 @@ class Experiment:
         else:
             fallback = base_in_tier[0] if base_in_tier else sorted(tier_labels)[0]
             record.update(chosen=fallback, method="fallback", why=f"The selector gave no usable choice ({reply.error or 'no choice block'}); kept {fallback}.")
+        return record
+
+    async def _confirm(self) -> dict[str, Any]:
+        """Nominate one adapted harness, then judge it on rollouts it was not picked for."""
+        views = [rollout.view for rollout in self.rollouts.values()]
+        tier = selection.top_tier(views)
+        record: dict[str, Any] = {"pool": [view.label for view in views], "tier": [view.label for view in tier], "keys": {view.label: list(selection.objective_key(view)) for view in views}}
+        adapted = [view for view in tier if view.label in self.stages and not surface.is_unchanged(self.base_tree, self.stages[view.label].tree)]
+        if not adapted:
+            record.update(chosen="base1", method="host_evidence", why="No adapted harness reached the best host verification.")
+            return record
+        nominee = selection.nominate(adapted)
+        tasks = self.confirm_tasks or [self.task]
+        pairs: list[tuple[str, selection.RunView, selection.RunView]] = []
+        for i in range(self.confirm_rollouts):
+            task = tasks[i % len(tasks)]
+            labels = (f"confirm{i + 1}-base", f"confirm{i + 1}-{nominee}")
+            await self._roll(labels[0], self.base_tree, confirm_task=task)
+            await self._roll(labels[1], self.stages[nominee].tree, confirm_task=task)
+            pairs.append((task, self.rollouts[labels[0]].view, self.rollouts[labels[1]].view))
+        verdict = {"nominee": nominee, "other_requests": bool(self.confirm_tasks), **selection.confirm(pairs)}
+        record.update(chosen=nominee if verdict["confirmed"] else "base1", method="confirmation", why=verdict["why"], confirmation=verdict)
         return record
 
     async def _reflect(self, chosen: str, why: str) -> dict[str, Any]:
@@ -308,7 +364,7 @@ class Experiment:
                 await self._roll(f"agg{i}", self.stages[f"agg{i}"].tree)
             self.ledger.assert_identity()
             self.result["diversity"] = surface.diversity({label: stage.tree for label, stage in self.stages.items() if label.startswith("agg")})
-            chosen = await self._select()
+            chosen = await (self._confirm() if self.confirm_rollouts else self._select())
             self.result["selection"] = chosen
             label = chosen["chosen"]
             self.result["chosen"] = label

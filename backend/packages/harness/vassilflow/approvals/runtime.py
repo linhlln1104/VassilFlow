@@ -11,7 +11,7 @@ from vassilflow.approvals.store import ApprovalConflict
 
 
 class ApprovalRuntime:
-    def __init__(self, store, *, scope, run_id, mode, timeout, record, journal=None, interactive=True):
+    def __init__(self, store, *, scope, run_id, mode, timeout, record, journal=None, interactive=True, private_workspace=False):
         self.store = store
         self.scope = scope
         self.run_id = run_id
@@ -23,6 +23,7 @@ class ApprovalRuntime:
         self.user_messages = []
         self.closed = False
         self.interactive = interactive
+        self.private_workspace = private_workspace
 
     def set_user_messages(self, messages):
         self.user_messages = list(messages)
@@ -142,6 +143,7 @@ class ApprovalRuntimeProxy:
         self.mode = mode
         self.user_messages = list(user_messages)
         self.interactive = parent.interactive
+        self.private_workspace = parent.private_workspace
 
     async def _call(self, method, *args, **kwargs):
         parent = self._parent

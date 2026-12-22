@@ -3181,6 +3181,22 @@ human wait. The legacy `non_interactive: allow` explicitly bypasses Ask for thos
 root runs; it never overrides mandatory deny/ask rules, Auto uncertainty, or an
 unresumable child.
 
+Work board steps and Harness² rollouts run on a private copy of the files, which
+nobody watches. There the built-in `write_file` and `str_replace` on paths below
+`/mnt/user-data/`, and `run_project_tests`, run without a card, because starting
+the item or the experiment covers them. A path on a host mount is not covered.
+The Gateway sets this for its own runs; a client cannot ask for it. `deny_tools`,
+`always_ask_tools` and `tools` still apply.
+
+These runs cannot wait for an answer. Every other reviewed tool is refused there,
+and the agent goes on without it. The work board shows which tools a step was
+refused. List a tool in `allow_tools` to let these runs use it.
+`non_interactive: allow` lifts the review for every tool in them.
+
+Built-in tools that only keep the run's own notes, such as `write_todos` and
+`task_note`, are reviewed too. List them in `allow_tools` to avoid a card for
+every to-do update.
+
 Approval permits an execution attempt. Guardrails, read-before-write rules,
 sandbox restrictions and tool-account authorization still run afterward.
 

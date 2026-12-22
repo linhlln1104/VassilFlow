@@ -39,7 +39,7 @@ from vassilflow.agents.agent_policy import (
     inject_agent_runtime_policy,
     resolve_agent_runtime_policy,
 )
-from vassilflow.agents.interaction_policy import resolve_run_interaction_policy
+from vassilflow.agents.interaction_policy import RunInteractionMode, RunInteractionPolicy, resolve_run_interaction_policy
 from vassilflow.agents.lead_agent.prompt import apply_prompt_template, has_bash_tool
 from vassilflow.agents.middlewares.clarification_middleware import ClarificationMiddleware
 from vassilflow.agents.middlewares.configured_extensions import load_configured_extension_middlewares
@@ -58,6 +58,7 @@ from vassilflow.agents.middlewares.token_usage_middleware import CompletedSubage
 from vassilflow.agents.middlewares.tool_declarations import layer_one_outcome, narrow_declared_tools, verify_declared_tool_view
 from vassilflow.agents.middlewares.tool_error_handling_middleware import build_lead_runtime_middlewares
 from vassilflow.agents.middlewares.view_image_middleware import ViewImageMiddleware
+from vassilflow.agents.step_role import READ_STEP, step_role, tools_for_step
 from vassilflow.agents.task_continuity.tools import append_task_continuity_tools
 from vassilflow.agents.thread_state import get_thread_state_schema, normalize_middleware_state_schemas
 from vassilflow.authz.principal import build_principal_from_context
@@ -1407,7 +1408,8 @@ def _assemble_lead_agent(
     # Controlled by skills.deferred_discovery — independent from tool_search.enabled.
     from vassilflow.skills.describe import build_skill_search_setup
 
-    skill_search_enabled = resolved_app_config.skills.deferred_discovery
+    role = step_role(runtime_context) if not is_bootstrap else None
+    skill_search_enabled = resolved_app_config.skills.deferred_discovery or role is not None
     container_base_path = resolved_app_config.skills.container_path
 
     if is_bootstrap:
@@ -1624,7 +1626,7 @@ def _assemble_lead_agent(
         _append_memory_tools_without_name_conflicts(authorization_candidates)
     _append_project_document_tools_if_pinned(authorization_candidates, cfg)
     append_task_continuity_tools(authorization_candidates, resolved_app_config)
-    authorization_candidates = filter_tools_by_agent_policy(authorization_candidates, agent_policy)
+    authorization_candidates = tools_for_step(filter_tools_by_agent_policy(authorization_candidates, agent_policy), role)
     configured_tool_ids = {id(tool) for tool in configured_tools}
     authorized_tools, _authz_provider = apply_tool_authorization(
         authorization_candidates,
@@ -1689,12 +1691,14 @@ def _assemble_lead_agent(
         skill_names=skill_setup.skill_names or None,
         allowed_subagents=allowed_subagents,
         subagent_execution_capacity=subagent_execution_capacity,
-        interaction_policy=interaction_policy,
+        # The board has no answer for a lead or a reviewer that asks.
+        interaction_policy=RunInteractionPolicy(RunInteractionMode.AUTONOMOUS) if role == READ_STEP else interaction_policy,
         memory_enabled=memory_enabled,
         bash_available=has_bash_tool(authorized_tools),
         background_task_available=any(tool.name == "start_background_task" for tool in authorized_tools),
         project_capabilities=frozenset(candidate.name for candidate in project_candidates if any(candidate is allowed for allowed in authorized_tools)),
         harness_overlay=cfg.get(HARNESS_OVERLAY_CONTEXT_KEY),
+        step_role=role,
         **batch_options,
     )
     bound_middlewares = normalize_middleware_state_schemas(middlewares, mode)

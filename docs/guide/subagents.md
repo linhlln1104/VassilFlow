@@ -106,10 +106,24 @@ and subagent tool restrictions on the final instances before creating the graph.
 ## Delegation behavior
 
 Ultra mode asks the lead agent to delegate. With `subagents.auto_delegate: true`
-the lead may also delegate in Thinking and Pro, when it judges that parallel
-parts, a specialist or a large side investigation make it worthwhile. Flash
-always answers directly. A client that sets `subagent_enabled` itself keeps its
-choice.
+the lead may also delegate in Thinking and Pro. Flash always answers directly. A
+client that sets `subagent_enabled` itself keeps its choice.
+
+Treat `auto_delegate` as "delegate when I ask in the chat". In a small check with
+one model (GPT-6 Luna, Thinking mode), the lead did not delegate on its own in
+either run of a task where delegation was faster. What the check showed:
+
+- **Delegation helps when each part needs long new text.** Three independent
+  guides of about 3,000 words each took 78 and 102 seconds with three subagents
+  that ran together, against 107 to 124 seconds when the lead wrote them. The
+  results scored the same, and tokens were in a similar range.
+- **Reading and short output are faster directly.** Judging three logs of 400
+  lines took about 20 seconds, and three short notes 17 to 25 seconds. The
+  fastest completed run with subagents took 45 seconds.
+- **The subagents must start together.** A lead that starts one `task`, waits and
+  starts the next took 185 seconds for the same three guides. Say so in the
+  request, for example "give each part to a subagent and call all of them in the
+  same turn". "Run them in parallel" alone led to one call after another.
 
 Web chats accept direct model choices such as “ask MODEL to handle this”, “use MODEL for this turn”, and “from now on use MODEL”; Chinese equivalents are supported too. A child choice leaves the main model unchanged, a one-turn choice leaves defaults unchanged, and a conversation choice uses the existing browser-local thread override without changing account preferences. Choices resolve against available configurations and optional `models[].aliases`; ambiguous names or scopes show a selection card before execution, while delegation still requires enabled subagents (Ultra mode, or `auto_delegate`).
 

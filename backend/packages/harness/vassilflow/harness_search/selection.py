@@ -13,10 +13,11 @@
 # limitations under the License.
 #
 # Modified for VassilFlow from harness2/core/selection.py: the anonymous ids
-# and reply parsers are kept; the pool always contains the base rollout, and
-# the host's own verification ranks the pool before any model is asked.
+# and reply parsers are kept; the pool always contains the base rollout, the
+# host's own verification ranks the pool before any model is asked, and an
+# adapted harness must confirm its result on fresh paired rollouts.
 
-"""Choose one rollout: host evidence first, then a blind model choice on a tie."""
+"""Choose one harness: host evidence first, then fresh rollouts or a blind model choice."""
 
 from __future__ import annotations
 
@@ -32,6 +33,11 @@ _WHY = re.compile(r"<why>(.*?)</why>", re.S)
 _EXP = re.compile(r"<experience>(.*?)</experience>", re.S)
 _EDITS = re.compile(r"<edits>(.*?)</edits>", re.S)
 _NOTES = re.compile(r"<notes>(.*?)</notes>", re.S)
+
+# The least a confirmed harness must save when its results are not better. Two
+# samples of the same harness often differ by more than this, so the saving is
+# taken over all confirmation pairs together.
+MIN_SAVING = 0.10
 
 _VERDICT_RANK = {"success": 5, "unverified": 4, "partial": 3, "waiting": 2, "failed": 1, "interrupted": 0}
 
@@ -50,6 +56,8 @@ class RunView:
     final_text: str = ""
     error: str = ""
     seconds: float = 0.0
+    # Every model token of the run; 0 when the host has no usage for it.
+    tokens: int = 0
 
     @property
     def delivered(self) -> bool:
@@ -89,6 +97,39 @@ def top_tier(views: Sequence[RunView]) -> list[RunView]:
         return []
     best = max(objective_key(view) for view in views)
     return [view for view in views if objective_key(view) == best]
+
+
+def nominate(views: Sequence[RunView]) -> str:
+    """The cheapest of the best-verified adapted rollouts; the last one on a tie or without usage."""
+    return min(reversed(list(views)), key=lambda view: view.tokens or float("inf")).label
+
+
+def confirm(pairs: Sequence[tuple[str, RunView, RunView]]) -> dict[str, Any]:
+    """Judge ``(task, base run, adapted run)`` triples made after the nomination.
+
+    The adapted harness is confirmed when no adapted run has worse host evidence
+    than the worst base run of the same task, and it either beats the base run
+    in every pair or costs at least ``MIN_SAVING`` fewer tokens over all pairs.
+    """
+    base_tokens, tokens = sum(b.tokens for _, b, _ in pairs), sum(a.tokens for _, _, a in pairs)
+    known = all(b.tokens and a.tokens for _, b, a in pairs)
+    saving = round(1 - tokens / base_tokens, 4) if known and base_tokens else None
+    floor: dict[str, tuple[int, ...]] = {}
+    for task, base, _ in pairs:
+        floor[task] = min(floor.get(task, objective_key(base)), objective_key(base))
+    worse = [adapted.label for task, _, adapted in pairs if objective_key(adapted) < floor[task]]
+    better = bool(pairs) and all(objective_key(adapted) > objective_key(base) for _, base, adapted in pairs)
+    if worse:
+        confirmed, why = False, f"Its host evidence was worse than the base harness in {len(worse)} of {len(pairs)} fresh rollouts."
+    elif better:
+        confirmed, why = True, "Its host evidence was better than the base harness in every fresh pair."
+    elif saving is None:
+        confirmed, why = False, "Its results were not better, and the host has no token usage to compare the cost."
+    elif saving >= MIN_SAVING:
+        confirmed, why = True, f"Its results were no worse and it used {saving:.0%} fewer tokens over {len(pairs)} fresh pairs."
+    else:
+        confirmed, why = False, f"Its results were not better and its token saving was {saving:.0%} over {len(pairs)} fresh pairs; at least {MIN_SAVING:.0%} is needed."
+    return {"confirmed": confirmed, "why": why, "pairs": len(pairs), "base_tokens": base_tokens, "adapted_tokens": tokens, "saving": saving, "worse": worse}
 
 
 def assign_ids(labels: Sequence[str], *, seed_text: str) -> dict[str, str]:

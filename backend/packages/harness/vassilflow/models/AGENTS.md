@@ -2,9 +2,8 @@
 
 The model factory, the reasoning capability contract, request admission, and the
 provider adapters (Claude, Codex, vLLM, MindIE, OpenAI-compatible). The managed
-shared-model catalog lives in `config/managed_models.py`. Model fields and their
-defaults are in the config models and `config.example.yaml`; see
-[the config guide](../config/AGENTS.md).
+shared-model catalog lives in `config/managed_models.py`. For fields and
+defaults see [the config guide](../config/AGENTS.md).
 
 ## Verify
 
@@ -15,7 +14,7 @@ make test-blocking-io
 ```
 
 Provider tests drive the public sync and async calls through an offline HTTP
-transport, so they check the payload that VassilFlow sends.
+transport and check the payload.
 
 ## Factory and reasoning
 
@@ -32,7 +31,9 @@ transport, so they check the payload that VassilFlow sends.
 - **`aliases` is presentation metadata.** It is stripped before provider kwargs
   are built. An explicit user model choice is authorized as given and is not
   replaced by the default when it is denied.
-- **A missing provider module raises an install hint**, not a bare import error.
+- **A missing provider module raises an install hint.**
+- **Each event loop has its own HTTP connections** (`loop_local_client.py`),
+  because a request on another loop's connection hangs.
 
 ## Request admission and retries
 
@@ -40,7 +41,7 @@ transport, so they check the payload that VassilFlow sends.
   loops.** Taking a free permit and joining the wait queue are one decision under
   one lock. If they are split, a new caller overtakes an older one.
 - **The wait cap is an upper bound.** It must not become a minimum poll interval,
-  which would limit throughput at a high request rate.
+  which would limit throughput.
 - **A local `AdmissionError` is never retried**, whatever its message says.
 - **A paced model retries in one layer only.** With request admission, the Claude
   and Codex wrappers and the SDK make a single attempt, and middleware retries

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from langchain.chat_models import BaseChatModel
@@ -3123,3 +3127,67 @@ def test_local_only_does_not_infer_locality_from_a_loopback_endpoint():
     cfg = AppConfig(models=[undeclared], sandbox=SandboxConfig(use="test"), model_policy=ModelPolicyConfig(data_policy="local_only"))
     with pytest.raises(ModelDataPolicyError):
         factory_module.create_chat_model(name=None, app_config=cfg, attach_tracing=False)
+
+
+# ---------------------------------------------------------------------------
+# Connections per event loop
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def model_server():
+    """A keep-alive HTTP server that answers like the OpenAI and Anthropic APIs."""
+    connections: list[tuple[str, int]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            connections.append(self.client_address)
+            usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2, "input_tokens": 1, "output_tokens": 1}
+            if self.path.endswith("/chat/completions"):
+                reply = {"id": "c", "object": "chat.completion", "created": 0, "model": "m", "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}], "usage": usage}
+            else:
+                reply = {"id": "m", "type": "message", "role": "assistant", "model": "m", "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn", "stop_sequence": None, "usage": usage}
+            body = json.dumps(reply).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", connections
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("use", ["langchain_openai:ChatOpenAI", "langchain_anthropic:ChatAnthropic"])
+def test_the_lead_agent_and_its_subagents_do_not_share_connections(use, model_server):
+    """They run on different event loops, and a connection works only on the loop that opened it."""
+    url, connections = model_server
+    base = {"base_url": f"{url}/v1"} if "openai" in use else {"base_url": url}
+    config = _make_app_config([ModelConfig(name="m", display_name="m", description=None, use=use, model="m", api_key="test", max_retries=0, **base)])
+    loops = [asyncio.new_event_loop() for _ in range(2)]
+    for loop in loops:
+        threading.Thread(target=loop.run_forever, daemon=True).start()
+
+    def ask(loop):
+        # Each run builds its own model, as the lead agent and a subagent do.
+        model = factory_module.create_chat_model("m", app_config=config, attach_tracing=False)
+        return asyncio.run_coroutine_threadsafe(model.ainvoke("hi"), loop).result(30).content
+
+    try:
+        # Without retries a request on a foreign connection fails at once.
+        assert [ask(loops[i]) for i in (0, 1, 0, 1)] == ["ok"] * 4
+        # A later run on the same loop still reuses the open connection.
+        assert connections[0] == connections[2] and connections[1] == connections[3] and connections[0] != connections[1]
+    finally:
+        for loop in loops:
+            loop.call_soon_threadsafe(loop.stop)

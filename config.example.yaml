@@ -1832,8 +1832,13 @@ harness_search:
   max_k: 2
   rollout_timeout_seconds: 3600
   max_experiment_seconds: 43200
-  # rollout_recursion_limit: 1000   # default: the Gateway's run default
+  rollout_recursion_limit: 1000
   session_recursion_limit: 400
+  # Before an adapted harness is proposed, it and the base harness run this many
+  # times each on fresh copies (0-6). It must not be worse, and must be better or
+  # clearly cheaper. Name other requests in the experiment's confirm_tasks to
+  # test reuse. 0 compares one rollout each and lets a selector session decide.
+  confirm_rollouts: 3
   # Apply a project's approved harness to that project's ordinary runs.
   apply_approved: false
 
@@ -2445,10 +2450,11 @@ subagent_runtime:
 #   # `max_total_subagents`, clamped to the same 1-50 range.
 #   max_total_per_run: 6
 #
-#   # Let the lead agent decide by itself whether to delegate in the Thinking
-#   # and Pro chat modes, not only in Ultra. It delegates when that clearly pays
-#   # off (independent parallel parts, a specialist, or a context-heavy side
-#   # investigation) and works directly otherwise. Flash stays direct.
+#   # Give the lead agent the `task` tool in the Thinking and Pro chat modes,
+#   # not only in Ultra, so that it can delegate when the user asks for it. The
+#   # lead may also decide by itself, but it mostly works directly. Delegation
+#   # helps when several independent parts each need long new text. See "Delegation
+#   # behavior" in docs/guide/subagents.md. Flash stays direct.
 #   # auto_delegate: false
 #
 #   # Per-run token ceiling for subagents (#3875 Phase 2). A backstop against a

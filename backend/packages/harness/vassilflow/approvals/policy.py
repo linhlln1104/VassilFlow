@@ -13,6 +13,7 @@ from types import CodeType
 from typing import Any
 
 from vassilflow.config.hitl_approval_config import HitlApprovalConfig
+from vassilflow.config.paths import VIRTUAL_PATH_PREFIX
 
 
 def canonical_json(value: Any) -> str:
@@ -112,12 +113,12 @@ def is_routine_tool(descriptor: dict, tool: Any) -> bool:
     }
     function = getattr(tool, "func", None) or getattr(tool, "coroutine", None)
     if implementation in trusted:
-        module_name, symbol = implementation.split(":")
-        # The defining module is already loaded when its tool is bound. Compare
-        # the actual callable, never a claimed name/module/provenance label.
-        original = getattr(sys.modules.get(module_name), symbol, None)
-        original = getattr(original, "func", None) or original
-        return original is not None and function is original
+        return _is_host_implementation(implementation, function)
+    if implementation == "vassilflow.skills.describe:build_describe_skill_tool.<locals>.describe_skill":
+        # Reads the metadata of installed skills. Both execution paths must be the host's.
+        builder = getattr(sys.modules.get("vassilflow.skills.describe"), "build_describe_skill_tool", None)
+        inner = [code for code in getattr(getattr(builder, "__code__", None), "co_consts", ()) if isinstance(code, CodeType)]
+        return all(any(code is getattr(getattr(tool, path, None), "__code__", None) for code in inner) for path in ("func", "coroutine"))
     if implementation == "vassilflow.tools.builtins.tool_search:build_tool_search_tool.<locals>.tool_search":
         builder = getattr(sys.modules.get("vassilflow.tools.builtins.tool_search"), "build_tool_search_tool", None)
         code = getattr(builder, "__code__", None)
@@ -136,6 +137,37 @@ def is_routine_tool(descriptor: dict, tool: Any) -> bool:
             and any(isinstance(inner, CodeType) and inner.co_name == "computer_request_takeover_tool" and inner is getattr(function, "__code__", None) for inner in code.co_consts)
         )
     return False
+
+
+def _is_host_implementation(implementation: str, function: Any) -> bool:
+    module_name, symbol = implementation.split(":")
+    # The defining module is already loaded when its tool is bound. Compare
+    # the actual callable, never a claimed name/module/provenance label.
+    original = getattr(sys.modules.get(module_name), symbol, None)
+    original = getattr(original, "func", None) or getattr(original, "coroutine", None) or original
+    return original is not None and function is original
+
+
+_FILE_EDIT_TOOLS = frozenset({"vassilflow.sandbox.tools:write_file_tool", "vassilflow.sandbox.tools:str_replace_tool"})
+_OFFLINE_TEST_TOOL = "vassilflow.sandbox.project_tools:run_project_tests"
+
+
+def changes_only_the_workspace(descriptor: dict, tool: Any, arguments: Mapping[str, Any]) -> bool:
+    """Whether this call can change nothing but the run's own thread files.
+
+    The file tools also accept writable host mounts, so the path decides. The
+    test runner works on a throwaway copy. A shell or a remote tool never counts.
+    """
+    if descriptor["source"].get("mcp_server") or descriptor["source"].get("namespace"):
+        return False
+    implementation = descriptor["implementation"]
+    if implementation in _FILE_EDIT_TOOLS:
+        path = arguments.get("path")
+        if not isinstance(path, str) or "\\" in path or not path.startswith(f"{VIRTUAL_PATH_PREFIX}/") or ".." in path.split("/"):
+            return False
+    elif implementation != _OFFLINE_TEST_TOOL:
+        return False
+    return _is_host_implementation(implementation, getattr(tool, "func", None) or getattr(tool, "coroutine", None))
 
 
 def permits_thread_grant(descriptor: dict) -> bool:

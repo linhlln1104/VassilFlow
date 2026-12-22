@@ -51,7 +51,8 @@ succeeds, unless the host's syntax checks failed.
 A team has a lead, an optional reviewer, and members with a role each. A team
 item's home thread is bound to the lead. Starting it runs the lead once to
 split the item into at most `work_board.max_subtasks` subtasks, each given to
-a member. A plan that is not a valid `subtasks` block gets one retry.
+a member. Every subtask costs a work run and a review, so the lead is asked to
+use as few as the item needs. A plan that is not a valid `subtasks` block gets one retry.
 
 By default the subtasks run one after another. Each starts from a copy of the
 parent's files at that moment, goes through the work and review loop above, and
@@ -119,6 +120,31 @@ run.
 A run counts for the model it was started with. If its subagents used another
 model, their tokens are in that same row.
 
+### What a step costs
+
+Every model call of a step sends the agent's prompt and the schemas of its
+tools again, so the number of calls and the size of that fixed part decide the
+cost. The board therefore runs its agents in a reduced form:
+
+- Worker steps go without the tools that only a chat needs, such as
+  `present_files`. Lead and reviewer steps also go without `write_file`,
+  `str_replace`, `image_search` and `ask_clarification`: they read, run the
+  project's tests, and answer. A lead that needs the user says so in its plan.
+- Agents see the names of their skills and load a description when they need it,
+  whatever `skills.deferred_discovery` says.
+- The prompts list the agent's files, up to 80 of the workspace and 20 each of
+  the uploads and outputs. The reviewer's prompt lists the changed files, so that an agent opens what it needs in its first turn.
+- Workers change project files in place. The board takes over every change, so
+  a copy in `outputs` is not needed.
+- The worker and the reviewer of a subtask see which subtasks are still open. A
+  test that fails only because another subtask is missing does not send the work
+  back. The review of the last open subtask, or of the combined result, sees
+  everything together.
+- A test that failed before the work, and that the task does not ask to fix, does
+  not send the work back either. The reviewer names it in its notes.
+
+A chat that you open on a board thread has the agent's normal tools.
+
 ## Agents and inbox
 
 `GET /api/work/agents` lists the user's custom agents with their run count,
@@ -159,12 +185,19 @@ The board refreshes every five seconds while any item is running.
 - When the database rejects the last write of a step, the card still says that it
   runs although nothing drives it. **Stop** puts such an item and its open
   subtasks back to To do.
+- With [tool approval](CONFIGURATION.md#hitl-tool-approval) on, agents edit their
+  private copy and run the project's tests without asking. A step cannot wait for
+  an answer, so any other reviewed tool, such as a web search, an MCP tool or a
+  write to a host mount, is refused and the agent goes on without it. The item's
+  history names the refused tools, and the reviewer sees those of the worker. List
+  a tool in `hitl_approval.allow_tools` to let agents use it unattended.
 - A stopped run can need a moment to end, for example while a command finishes.
   An item that is started again waits up to one minute for that run to release its
   thread, and is blocked only after that. Files the old run still writes stay in
   the same private copy, so the next review sees them.
 - A started item keeps its assignee, because its workspace is bound to that
   agent. Create a new item to reassign the work.
+- A reviewer cannot write a test of its own. It can run the project's tests.
 - Every step is an ordinary run of the owner with the owner's permissions and
   the deployment's `model_policy`. A review round costs one more run of the
   reviewer, and a new plan costs one more run of the lead plus the new subtasks.

@@ -51,6 +51,8 @@ def _view(response) -> AgentRun:
 
 # How long a host service waits for the thread's previous run to let go of it.
 _BUSY_THREAD_SECONDS = 60
+# How long ``settle`` waits for a finished run to store its closing records.
+_SETTLE_SECONDS = 120
 
 
 async def start_when_free(start: Callable[[], Awaitable[AgentRun]]) -> AgentRun:
@@ -424,16 +426,27 @@ class _BoundAgentRuns:
         can carry one.
         """
         return await self.start_host_run(
-            thread_id=thread_id, input=input, harness_overlay=harness_overlay, context=context, recursion_limit=recursion_limit, idempotency_key=idempotency_key, idempotency_prefix="harness-search", project_tests=project_tests
+            thread_id=thread_id,
+            input=input,
+            harness_overlay=harness_overlay,
+            context=context,
+            recursion_limit=recursion_limit,
+            idempotency_key=idempotency_key,
+            idempotency_prefix="harness-search",
+            project_tests=project_tests,
+            private_workspace=True,
         )
 
-    async def start_host_run(self, *, thread_id, input, context=None, recursion_limit=None, idempotency_key=None, idempotency_prefix="host", harness_overlay=None, project_tests=None) -> AgentRun:
+    async def start_host_run(self, *, thread_id, input, context=None, recursion_limit=None, idempotency_key=None, idempotency_prefix="host", harness_overlay=None, project_tests=None, private_workspace=False, step_role=None) -> AgentRun:
         """Host-only: start a run with a step budget, for host services such as the work board.
 
-        Plugins cannot reach it: it is not part of the ``AgentRuns`` protocol.
+        It is not part of the ``AgentRuns`` protocol that plugins are given.
         ``project_tests`` names the project whose offline test runner this run
         may use. The operator's grant for this owner and project still decides,
-        and a deleted or archived project gives nothing.
+        and a deleted or archived project gives nothing. ``private_workspace``
+        says that the thread holds a copy made for this work, so tools that
+        change only its files run without a tool approval. ``step_role``
+        (``work`` or ``read``) leaves out the tools such a step has no use for.
         """
         from app.gateway.routers.thread_runs import create_run
         from app.gateway.run_models import RunCreateRequest
@@ -446,6 +459,10 @@ class _BoundAgentRuns:
         async with self._request("runs:create", thread_id) as request:
             if harness_overlay is not None:
                 request.state.harness_overlay = copy.deepcopy(harness_overlay)
+            if private_workspace:
+                request.state.private_workspace = True
+            if step_role is not None:
+                request.state.step_role = step_role
             if project_tests is not None:
                 projects = getattr(self._host.app.state, "project_repo", None)
                 project = await projects.get(project_tests, user_id=self._user_id) if projects is not None else None
@@ -455,6 +472,18 @@ class _BoundAgentRuns:
             body = RunCreateRequest(assistant_id=assistant_id, input=run_input, context=run_context, config={"recursion_limit": recursion_limit} if recursion_limit else None, on_disconnect="continue")
             response = await create_run(thread_id, body, request, idempotency_key=f"{idempotency_prefix}:{idempotency_key}" if idempotency_key is not None else None)
             return _view(response)
+
+    async def settle(self, *, thread_id, run_id) -> None:
+        """Wait until a finished run of this Gateway has stored its verdict and final usage.
+
+        Its status is visible before them, so reading at once can find neither.
+        """
+        from app.gateway.deps import get_run_manager
+
+        async with self._request("runs:read", thread_id) as request:
+            record = await get_run_manager(request).get(run_id, user_id=self._user_id)
+        if record is not None and record.thread_id == thread_id and record.task is not None:
+            await asyncio.wait({record.task}, timeout=_SETTLE_SECONDS)
 
     async def run_verification(self, *, thread_id, run_id):
         """Return the run's stored ``run.verification`` payload, or None."""

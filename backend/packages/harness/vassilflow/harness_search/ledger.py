@@ -20,8 +20,8 @@
 
 ``k`` base rollouts, ``2k`` candidate rollouts (INV and DOM) and ``k`` final
 rollouts make ``R = 4k``. ``k`` INV, ``k`` DOM and ``k`` aggregation sessions
-make ``P = 3k``. Selection and reflection are recorded outside this identity,
-as in the reference method. Retries of a session count as attempts of the same
+make ``P = 3k``. Selection, confirmation rollouts and reflection are recorded
+outside this identity. Retries of a session count as attempts of the same
 entry, never as new entries.
 """
 
@@ -66,7 +66,7 @@ class Ledger:
         self.entries.append(Entry("session", label, round(seconds, 3), attempts=attempts))
 
     def extra(self, label: str, seconds: float = 0.0) -> None:
-        """Selection and reflection: spent, but outside the R/P identity."""
+        """Selection, confirmation and reflection: spent, but outside the R/P identity."""
         self.entries.append(Entry("extra", label, round(seconds, 3)))
 
     @property

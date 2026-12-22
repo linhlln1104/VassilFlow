@@ -3532,6 +3532,7 @@ export const viVN: Translations = {
       runStatus: (status) => `Lượt chạy: ${status}`,
       verdict: (verdict) => `Kiểm tra: ${verdict}`,
       changedFiles: (count) => `${count} tệp đã thay đổi`,
+      refusedTools: (tools) => `Không chạy vì cần bạn phê duyệt: ${tools}`,
       approved: "Đã phê duyệt",
       changesRequested: "Yêu cầu chỉnh sửa",
       noDecision: "Chưa có quyết định",

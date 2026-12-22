@@ -48,6 +48,8 @@ export interface WorkHistoryEntry {
   decision?: string | null;
   notes?: string | null;
   changed?: unknown;
+  /** Tools the step called that needed an approval nobody could give. */
+  refused_tools?: unknown;
   reply?: string | null;
   reason?: string | null;
   resume?: boolean;

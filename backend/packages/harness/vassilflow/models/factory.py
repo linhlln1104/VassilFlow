@@ -11,6 +11,7 @@ from vassilflow.config import get_app_config
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.managed_model_providers import OPENAI_GPT6_MODELS, get_managed_model_provider
 from vassilflow.models.data_policy import enforce_model_data_policy
+from vassilflow.models.loop_local_client import use_loop_local_connections
 from vassilflow.models.openai_response import GuardedChatOpenAI
 from vassilflow.models.reasoning import ReasoningContract, ReasoningPolicyError, resolve_reasoning_contract, resolve_reasoning_request
 from vassilflow.reflection import resolve_class
@@ -835,6 +836,7 @@ def create_chat_model(name: str | None = None, thinking_enabled: bool = False, *
         for key in ("temperature", "top_p", "top_logprobs"):
             effective_model_settings.pop(key, None)
     model_instance = model_class(**effective_model_settings)
+    use_loop_local_connections(model_instance)
 
     if translate_context_window:
         # Applied *after* construction and merged into the provider's inferred

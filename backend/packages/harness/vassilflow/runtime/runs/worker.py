@@ -71,8 +71,10 @@ from vassilflow.runtime.context_keys import (
     HARNESS_OVERLAY_CONTEXT_KEY,
     MCP_BROWSER_USER_CONTEXT_KEY,
     MODEL_ROUTING_CONTEXT_KEY,
+    PRIVATE_WORKSPACE_CONTEXT_KEY,
     PROJECT_CONTEXT_KEY,
     PROJECT_TEST_CONTEXT_KEY,
+    STEP_ROLE_CONTEXT_KEY,
     checkpoint_agent_binding_metadata,
 )
 from vassilflow.runtime.events.message_identity import attach_message_seq, message_identity
@@ -785,6 +787,8 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: Final[frozenset[str]] = (
             # ``config['context']`` must never be merged (§12).
             PROJECT_CONTEXT_KEY,
             PROJECT_TEST_CONTEXT_KEY,
+            PRIVATE_WORKSPACE_CONTEXT_KEY,
+            STEP_ROLE_CONTEXT_KEY,
             HARNESS_OVERLAY_CONTEXT_KEY,
             MODEL_ROUTING_CONTEXT_KEY,
             KNOWLEDGE_SCOPE_RUNTIME_KEY,
@@ -872,8 +876,8 @@ def _pin_admission_project_context(config: dict, runtime_context: dict[str, Any]
     exactly the snapshot admission pinned.
     """
     caller_context = config.get("context")
-    # The harness overlay, the project test pin and the model strategy travel the same way.
-    for key in (PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY, HARNESS_OVERLAY_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY):
+    # The harness overlay, the host-run settings and the model strategy travel the same way.
+    for key in (PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY, PRIVATE_WORKSPACE_CONTEXT_KEY, STEP_ROLE_CONTEXT_KEY, HARNESS_OVERLAY_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY):
         if isinstance(caller_context, dict) and key in caller_context:
             runtime_context[key] = caller_context[key]
 
@@ -1701,6 +1705,7 @@ async def run_agent(
                 record=record,
                 journal=journal,
                 interactive=resolve_run_interaction_policy({"context": runtime_ctx}).allows_clarification and origin_kind_of(record.metadata) is None,
+                private_workspace=runtime_ctx.get(PRIVATE_WORKSPACE_CONTEXT_KEY) is True,
             )
             runtime_ctx["__tool_approval_runtime"] = approval_runtime
         _install_runtime_context(config, runtime_ctx)

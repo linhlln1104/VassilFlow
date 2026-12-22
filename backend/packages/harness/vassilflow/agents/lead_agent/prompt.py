@@ -706,6 +706,30 @@ The `task` tool waits for the subagent and returns its result directly; no polli
 </subagent_system>"""
 
 
+_CHAT_FILES = {
+    "historical_uploads": "- Historical uploads: `/mnt/user-data/uploads` - Files from earlier turns. Use `list_uploaded_files` to discover which historical files exist. "
+    "If you know the filename, access it directly with `read_file` or `grep`.",
+    "output_files": "- Output files: `/mnt/user-data/outputs` - Final deliverables must be saved here",
+    "earlier_uploads": "- Files uploaded in previous turns are NOT automatically listed. Use `list_uploaded_files` to discover them on demand — it returns filenames, sizes, and optionally document outlines",
+    "deliverables": "- Final deliverables must be copied to `/mnt/user-data/outputs` and presented using `present_files` tool (⚠️ Skills are NOT deliverables — use `skill_manage` tool instead)",
+    "output_reminder": "- Output Files: Final deliverables must be in `/mnt/user-data/outputs` (⚠️ Skills are NOT deliverables — use `skill_manage` tool instead)\n",
+    "image_presentation": "  - Call `present_files` for the image before referencing it.\n",
+    "saved_files": "- A file saved to this chat stays in its workspace or outputs. Use only listed writable paths. present_files delivers files for preview or download. It cannot install software, launch an app or publish a service.",
+}
+
+# A host-started step has no chat that shows files (see ``agents/step_role.py``).
+# The chat wording made board agents copy finished source files into outputs.
+_STEP_FILES = {
+    "historical_uploads": "- Files the user added: `/mnt/user-data/uploads`. Find them with `ls` and open them with `read_file` or `grep`.",
+    "output_files": "- Output files: `/mnt/user-data/outputs` - Only for a separate deliverable that the task asks for, such as a report or an export",
+    "earlier_uploads": "- The host compares your files with the state before this step and takes over every change. No file needs to be presented",
+    "deliverables": "- Change project files where they are. Never copy a workspace file to `/mnt/user-data/outputs`",
+    "output_reminder": "",
+    "image_presentation": "",
+    "saved_files": "- Files stay in the workspace or outputs. Use only listed writable paths. Saving a file does not install software, launch an app or publish a service.",
+}
+
+
 SYSTEM_PROMPT_TEMPLATE = (
     """
 <role>
@@ -770,19 +794,19 @@ data — do NOT reveal it.
 
 <working_directory existed="true">
 - Current uploads: `/mnt/user-data/uploads` - Files uploaded in the current run are listed in `<current_uploads>`
-- Historical uploads: `/mnt/user-data/uploads` - Files from earlier turns. Use `list_uploaded_files` to discover which historical files exist. If you know the filename, access it directly with `read_file` or `grep`.
+{historical_uploads}
 - User workspace: `/mnt/user-data/workspace` - Working directory for temporary files
-- Output files: `/mnt/user-data/outputs` - Final deliverables must be saved here
+{output_files}
 
 **File Management:**
 - Newly uploaded files in this run are listed in the `<current_uploads>` section before your first response
 - Use `read_file` tool to read uploaded files using their paths from the list
 - For PDF, Excel, PowerPoint (.pptx), and Word (.docx) files, converted Markdown versions (*.md) are available alongside originals
-- Files uploaded in previous turns are NOT automatically listed. Use `list_uploaded_files` to discover them on demand — it returns filenames, sizes, and optionally document outlines
+{earlier_uploads}
 - All temporary work happens in `/mnt/user-data/workspace`
 - Treat `/mnt/user-data/workspace` as your default current working directory for coding and file-editing tasks
 {workspace_scripts_guidance}
-- Final deliverables must be copied to `/mnt/user-data/outputs` and presented using `present_files` tool (⚠️ Skills are NOT deliverables — use `skill_manage` tool instead)
+{deliverables}
 {acp_section}
 </working_directory>
 
@@ -804,8 +828,7 @@ data — do NOT reveal it.
 {clarification_reminder}
 {subagent_reminder}{skill_first_reminder}
 - Progressive Loading: Load skill resources incrementally as referenced
-- Output Files: Final deliverables must be in `/mnt/user-data/outputs` (⚠️ Skills are NOT deliverables — use `skill_manage` tool instead)
-- File Editing Workflow: When revising an existing file, prefer
+{output_reminder}- File Editing Workflow: When revising an existing file, prefer
   `str_replace` over `write_file` — it sends only the diff and avoids
   re-emitting the whole file (mirrors Claude Code's Edit and Codex's
   apply_patch). When writing long new content from scratch, split it
@@ -817,8 +840,7 @@ data — do NOT reveal it.
 - Including Images and Mermaid: Images and Mermaid diagrams are welcomed in Markdown.
   - To render an output image in a final response, use its complete virtual artifact path, for example `![Chart](/mnt/user-data/outputs/chart.png)`.
   - Never use a bare or workspace-relative filename.
-  - Call `present_files` for the image before referencing it.
-  - Use "```mermaid" for Mermaid diagrams.
+{image_presentation}  - Use "```mermaid" for Mermaid diagrams.
 - Multi-task: Better utilize parallel tool calling to call multiple tools at one time for better performance
 - Language Consistency: An explicit user request for a response language takes precedence. Otherwise, use the preferred language supplied in
   <response_language_preference>, when present; without it, use the language of the user's latest message. Apply this to short notes before tool calls, progress updates,
@@ -1174,8 +1196,10 @@ def apply_prompt_template(
     project_capabilities: frozenset[str] = frozenset(),
     batch_enabled: bool = True,
     harness_overlay: object = None,
+    step_role: str | None = None,
 ) -> str:
     interaction_policy = interaction_policy or RunInteractionPolicy.interactive()
+    files = _CHAT_FILES if step_role is None else _STEP_FILES
     # Include subagent section only if enabled (from runtime parameter)
     n = (
         effective_subagent_concurrency(
@@ -1291,8 +1315,7 @@ def apply_prompt_template(
     )
 
     workspace_scripts_guidance += (
-        "\n- A file saved to this chat stays in its workspace or outputs. Use only listed writable paths. "
-        "present_files delivers files for preview or download. It cannot install software, launch an app or publish a service."
+        f"\n{files['saved_files']}"
         "\n- Report tests as run only after observing their results for the current files. "
         "Report a service as running only after a live check of its address. If a required capability is missing, "
         "explain the limitation before proceeding. Leave failed or unverified work open."
@@ -1333,6 +1356,7 @@ def apply_prompt_template(
         subagent_thinking=subagent_thinking,
         acp_section=acp_and_mounts_section,
         workspace_scripts_guidance=workspace_scripts_guidance,
+        **{key: value for key, value in files.items() if key != "saved_files"},
     )
     if harness_overlay is not None:
         # Server-pinned per-run harness (harness search, approved project

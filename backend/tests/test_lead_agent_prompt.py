@@ -9,6 +9,7 @@ import pytest
 from vassilflow.agents.interaction_policy import RunInteractionMode, RunInteractionPolicy
 from vassilflow.agents.lead_agent import prompt as prompt_module
 from vassilflow.config.app_config import AppConfig
+from vassilflow.config.sandbox_config import SandboxConfig
 from vassilflow.config.shared_reset_marker import SharedResetMarkerTracker
 from vassilflow.config.subagents_config import CustomSubagentConfig, SubagentsAppConfig
 from vassilflow.skills.types import Skill, SkillCategory
@@ -736,12 +737,23 @@ def test_system_prompt_template_contains_file_editing_workflow_rule():
     assert "append=True" in template
 
 
-def test_system_prompt_template_requires_virtual_paths_for_output_images():
-    template = prompt_module.SYSTEM_PROMPT_TEMPLATE
+def test_system_prompt_requires_virtual_paths_for_output_images():
+    prompt = prompt_module.apply_prompt_template(app_config=AppConfig(sandbox=SandboxConfig(use="test")), available_skills=set())
 
-    assert "![Chart](/mnt/user-data/outputs/chart.png)" in template
-    assert "Never use a bare or workspace-relative filename" in template
-    assert "Call `present_files` for the image before referencing it" in template
+    assert "![Chart](/mnt/user-data/outputs/chart.png)" in prompt
+    assert "Never use a bare or workspace-relative filename" in prompt
+    assert "Call `present_files` for the image before referencing it" in prompt
+
+
+@pytest.mark.parametrize("role", ["work", "read"])
+def test_a_host_started_step_is_not_told_to_present_or_copy_files(role):
+    config = AppConfig(sandbox=SandboxConfig(use="test"))
+    policy = RunInteractionPolicy(RunInteractionMode.AUTONOMOUS) if role == "read" else None
+    prompt = prompt_module.apply_prompt_template(app_config=config, available_skills=set(), step_role=role, interaction_policy=policy)
+
+    assert "Never copy a workspace file to `/mnt/user-data/outputs`" in prompt
+    dropped = ("present_files", "list_uploaded_files", "Final deliverables must", *(("ask_clarification",) if role == "read" else ()))
+    assert [name for name in dropped if name in prompt] == []
 
 
 def test_system_prompt_language_rule_covers_scheduled_runs_and_stored_text():

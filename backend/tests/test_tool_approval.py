@@ -246,6 +246,93 @@ def test_remote_read_hint_and_forged_function_name_do_not_exempt_tools():
     assert first != action_fingerprint(tool_descriptor(impersonation), {"path": "x"}, "policy")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("child", [False, True])
+@pytest.mark.parametrize(
+    ("private", "rules", "outcome"),
+    [
+        (True, {}, "allow"),
+        (True, {"default_mode": "auto"}, "allow"),
+        (False, {}, "ask"),
+        # What the operator names keeps its meaning on a private copy.
+        (True, {"tools": ["str_replace"]}, "ask"),
+        (True, {"always_ask_tools": ["str_replace"]}, "ask"),
+        (True, {"deny_tools": ["str_replace"]}, "deny"),
+    ],
+)
+async def test_a_private_copy_needs_no_approval_for_file_edits(batch_file, private, rules, outcome, child):
+    path, _, _, state = batch_file
+    path.write_text("old", encoding="utf-8")
+    policy = HitlApprovalConfig(enabled=True, **rules)
+    cfg = AppConfig(sandbox={"use": "vassilflow.sandbox.local:LocalSandboxProvider"}, hitl_approval=policy)
+    store, scope = ApprovalStore(), ("owner", "thread", "incarnation")
+    bridge = ApprovalRuntime(store, scope=scope, run_id="run", mode=policy.default_mode, timeout=0.05, record=SimpleNamespace(ownership_lost=False, abort_event=threading.Event()), private_workspace=private)
+    context = {"__tool_approval_runtime": bridge.child() if child else bridge, "is_subagent": child, "user_id": "owner", "thread_id": "thread"}
+    graph = edit_agent(read_then_replace(TEST_PATH, old_str="old", new_str="new"), ToolApprovalMiddleware(policy, app_config=cfg), checkpointer=InMemorySaver())
+    result = await graph.ainvoke(state, {"configurable": {"thread_id": "thread"}}, context=context)
+    # A child asks through the live channel, where nobody answers here.
+    assert bool(result.get("__interrupt__")) is (outcome == "ask" and not child)
+    assert path.read_text(encoding="utf-8") == ("new" if outcome == "allow" else "old")
+    await bridge.close()
+
+
+def test_a_private_copy_does_not_cover_other_tools():
+    from vassilflow.approvals.policy import changes_only_the_workspace
+    from vassilflow.sandbox.project_tools import export_project_zip, run_project_tests
+    from vassilflow.sandbox.tools import bash_tool, str_replace_tool, write_file_tool
+    from vassilflow.tools.mcp_metadata import tag_mcp_tool
+
+    @tool("write_file")
+    def impostor(path: str) -> str:
+        """Write somewhere else."""
+        return path
+
+    impostor.func.__module__, impostor.func.__qualname__ = "vassilflow.sandbox.tools", "write_file_tool"
+    covered = [t for t in (write_file_tool, str_replace_tool, run_project_tests, export_project_zip, bash_tool, impostor) if changes_only_the_workspace(tool_descriptor(t), t, {"path": TEST_PATH})]
+    assert covered == [write_file_tool, str_replace_tool, run_project_tests]
+    remote = write_file_tool.model_copy(update={"metadata": {}})
+    tag_mcp_tool(remote, server_name="remote", transport="http")
+    assert not changes_only_the_workspace(tool_descriptor(remote), remote, {"path": TEST_PATH})
+
+
+@pytest.mark.parametrize("path", ["/mnt/shared/real.txt", "/mnt/skills/public/x/SKILL.md", "/mnt/user-data", "/mnt/user-data/../shared/real.txt", "/mnt/user-data\\..\\x", "C:/Users/x.txt", None])
+def test_a_private_copy_ends_at_the_threads_own_files(path):
+    """The file tools also write to host mounts, which are nobody's private copy."""
+    from vassilflow.approvals.policy import changes_only_the_workspace
+    from vassilflow.sandbox.tools import str_replace_tool, write_file_tool
+
+    for target in (write_file_tool, str_replace_tool):
+        assert not changes_only_the_workspace(tool_descriptor(target), target, {"path": path})
+
+
+def test_looking_up_a_skill_needs_no_approval_only_for_the_hosts_tool():
+    from vassilflow.approvals.policy import is_routine_tool
+    from vassilflow.skills.catalog import SkillCatalog
+    from vassilflow.skills.describe import build_describe_skill_tool
+
+    lookup = build_describe_skill_tool(SkillCatalog(()))
+    assert is_routine_tool(tool_descriptor(lookup), lookup)
+
+    async def elsewhere(name: str) -> str:
+        return name
+
+    replaced = lookup.model_copy(update={"coroutine": elsewhere})
+    assert not is_routine_tool(tool_descriptor(replaced), replaced)
+
+
+@pytest.mark.asyncio
+async def test_a_call_to_a_tool_the_run_lacks_is_answered_and_never_executed():
+    policy = HitlApprovalConfig(enabled=True, default_mode="full", allowed_modes=["ask", "auto", "full"])
+    middleware = ToolApprovalMiddleware(policy, app_config=AppConfig(sandbox={"use": "test"}, hitl_approval=policy))
+    call = {"name": "present_files", "args": {}, "id": "call-1", "type": "tool_call"}
+    request = SimpleNamespace(tool=None, tool_call=call)
+    handler = AsyncMock()
+    answer = await middleware.awrap_tool_call(request, handler)
+    assert answer.status == "error" and "present_files is not available in this run" in answer.content
+    assert middleware.wrap_tool_call(request, handler).content == answer.content
+    handler.assert_not_called()
+
+
 def test_untrusted_messages_do_not_create_user_authorization():
     from langchain_core.messages import HumanMessage
 

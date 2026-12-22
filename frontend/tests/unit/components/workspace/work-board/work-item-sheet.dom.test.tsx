@@ -81,6 +81,7 @@ test("shows what parallel subtasks wait for, their conflicts and the combined re
         agent: "checker",
         decision: "CHANGES",
         notes: "The two parts disagree.",
+        refused_tools: ["bash", "web_search"],
       },
     ],
     subtasks: [
@@ -96,6 +97,11 @@ test("shows what parallel subtasks wait for, their conflicts and the combined re
   expect(screen.getByText("Review of the combined result")).toBeTruthy();
   expect(screen.getByText("Changes requested")).toBeTruthy();
   expect(screen.getByText(/The two parts disagree/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Not run, because they need your approval: bash, web_search",
+    ),
+  ).toBeTruthy();
   // A finished subtask holds nobody up.
   expect(screen.getAllByText(/^after /).map((el) => el.textContent)).toEqual([
     "after VF-3",

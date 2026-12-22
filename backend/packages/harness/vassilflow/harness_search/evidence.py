@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
 import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -30,16 +31,15 @@ class SeedTooLargeError(ValueError):
     """The source thread holds more than an experiment copies per rollout."""
 
 
-def _files(root: Path) -> Iterable[Path]:
+def iter_files(root: Path) -> Iterable[Path]:
     if not root.is_dir():
         return
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        rel = path.relative_to(root)
-        if _SKIP_DIRS.intersection(rel.parts):
-            continue
-        yield path
+    found: list[Path] = []
+    for folder, folders, names in os.walk(root):
+        # An installed package tree can hold far more files than the work itself.
+        folders[:] = [name for name in folders if name not in _SKIP_DIRS]
+        found += [Path(folder, name) for name in names if name not in _SKIP_DIRS]
+    yield from (path for path in sorted(found) if path.is_file() and not path.is_symlink())
 
 
 def snapshot_seed(user_data_dir: Path, dest: Path) -> dict[str, int]:
@@ -48,7 +48,7 @@ def snapshot_seed(user_data_dir: Path, dest: Path) -> dict[str, int]:
     plan: list[tuple[Path, Path]] = []
     for section in SEED_SECTIONS:
         root = user_data_dir / section
-        for path in _files(root):
+        for path in iter_files(root):
             rel = path.relative_to(root)
             if section == "uploads" and rel.parts and rel.parts[0] == overlay.SKILLS_UPLOAD_SUBDIR:
                 continue
@@ -88,8 +88,8 @@ def changed_files(seed_dir: Path, user_data_dir: Path) -> list[str]:
     """Paths (``workspace/...`` or ``outputs/...``) that differ from the freeze, deletions included."""
     out: list[str] = []
     for section in ("workspace", "outputs"):
-        before = {p.relative_to(seed_dir / section).as_posix(): p for p in _files(seed_dir / section)}
-        after = {p.relative_to(user_data_dir / section).as_posix(): p for p in _files(user_data_dir / section)}
+        before = {p.relative_to(seed_dir / section).as_posix(): p for p in iter_files(seed_dir / section)}
+        after = {p.relative_to(user_data_dir / section).as_posix(): p for p in iter_files(user_data_dir / section)}
         for rel in sorted(set(before) | set(after)):
             a, b = before.get(rel), after.get(rel)
             if a is None or b is None or a.stat().st_size != b.stat().st_size or _digest(a) != _digest(b):
