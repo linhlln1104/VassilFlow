@@ -84,6 +84,16 @@ export const enUS: Translations = {
     date: "Date",
     model: "Model",
     noModels: "No model usage recorded in this period.",
+    outcomes: "Pass rate by model",
+    outcomesHint:
+      "From VassilFlow's own checks, not from what the model reported. A run passes only when tests passed after its last change, and it can fail without tests, so the rate covers checked runs only. Compare models on similar work. Reviews come from the work board.",
+    noOutcomes: "No finished runs in this period.",
+    passRate: "Pass rate",
+    passed: "Passed",
+    failed: "Failed",
+    incomplete: "Incomplete",
+    unchecked: "Not checked",
+    approvalRate: "Reviews approved",
     noRuns: "No runs match this filter.",
     recentRuns: "Recent runs",
     recentRunsHint:
@@ -579,6 +589,70 @@ export const enUS: Translations = {
     noModels: "No models available",
     favoriteModel: (displayName, name) => `Favorite ${displayName} (${name})`,
     sessionOnly: "Favorites are stored for this session only.",
+    localModelsOnly: (hidden) =>
+      hidden === 0
+        ? "This project allows local models only."
+        : `This project allows local models only. ${hidden === 1 ? "1 model is" : `${hidden} models are`} hidden. You can change this in the project's settings.`,
+    automatic: "Automatic",
+    strategies: {
+      auto: {
+        label: "Auto",
+        help: "Follows the chat mode, and moves up after a failed run",
+      },
+      economy: { label: "Economy", help: "The cheapest suitable model" },
+      balanced: {
+        label: "Balanced",
+        help: "The cheapest model that is good enough",
+      },
+      performance: {
+        label: "Performance",
+        help: "The model with the highest quality rating",
+      },
+      local_only: {
+        label: "Local only",
+        help: "The best local model; nothing goes to a cloud model",
+      },
+      custom: { label: "Custom order", help: "The order your operator set" },
+    },
+    choice: {
+      lastRun: (model) => `Last run used ${model}. Why?`,
+      local: "local",
+      quality: (level) => `quality ${level}/5`,
+      price: (amount, currency) => `${amount} ${currency} per 1M tokens`,
+      reasons: {
+        auto_plan: "Auto: a planning mode uses the strongest model.",
+        auto_thinking:
+          "Auto: a thinking mode uses the cheapest model that is good enough.",
+        auto_direct: "Auto: a direct answer uses the cheapest model.",
+        auto_after_failure:
+          "Auto: the previous run failed its checks, so this one moved up a level.",
+        economy: "Economy: the cheapest suitable model.",
+        balanced: "Balanced: the cheapest model that is good enough.",
+        performance: "Performance: the highest quality rating.",
+        local_only: "Local only: the best local model.",
+        custom: "Custom order: the first usable model in the list.",
+        preferred:
+          "The model that was asked for was available, so it was used.",
+      },
+      notes: {
+        no_vision_model:
+          "No model can read images, so the image was not a reason to exclude any.",
+        below_balanced_quality:
+          "No model reaches the balanced quality level, so the strongest was used.",
+        prices_not_comparable:
+          "Prices are in different currencies, so they were not compared.",
+        no_prices: "No model has a price, so price did not decide.",
+        no_quality: "No model has a quality rating, so quality did not decide.",
+        preferred_unavailable:
+          "The model that was asked for was not available.",
+      },
+      excluded: {
+        not_local: "not local",
+        no_tool_calling: "cannot call tools",
+        no_vision: "cannot read images",
+        not_in_custom_order: "not in the custom order",
+      },
+    },
   },
 
   // Citations
@@ -901,6 +975,8 @@ export const enUS: Translations = {
     demoChats: "Demo chats",
     agents: "Agents",
     scheduledTasks: "Scheduled tasks",
+    work: "Work",
+    inbox: "Inbox",
     featureDisabledTooltip: "Feature not enabled",
     more: "More",
     customize: "Customize menu",
@@ -1033,6 +1109,10 @@ export const enUS: Translations = {
     untitled: "Untitled",
     settings: "Settings",
     notFound: "Project not found or deleted.",
+    localModelsOnly: "Local models only",
+    localModelsOnlyHint:
+      "Chats in this project use only models that the operator declared local. This includes subagents, summaries and memory. Tools that call an online service themselves are not covered.",
+    localModelsOnlyFailed: "Couldn't change the model policy",
     projectUnavailable:
       "Couldn't link the chat to the project. Your message was not sent — try again.",
     documents: "Documents",
@@ -1755,6 +1835,7 @@ export const enUS: Translations = {
   agents: {
     title: "Agents",
     description: "Discover and manage specialized agents for repeatable work.",
+    catalogDescription: "Browse the agents available on this server.",
     newAgent: "New Agent",
     importAgent: "Import Agent",
     importTitle: "Import custom agent",
@@ -1932,6 +2013,35 @@ export const enUS: Translations = {
     branchFailed: "Failed to branch conversation.",
     streamReplayGap:
       "Some live updates expired. The conversation was restored from saved state.",
+    progressGuard: {
+      wrapUp: (remainingModelCalls) =>
+        `This run is close to its step limit (about ${remainingModelCalls} model ${remainingModelCalls === 1 ? "call" : "calls"} left). The agent was asked to wrap up and report.`,
+      finalReport:
+        "This run reached its step budget. The agent is writing a final report of what is done and what remains; send a message to continue.",
+      researchStall: (streak, unchangedRereads) =>
+        unchangedRereads > 0
+          ? `The agent read or searched ${streak} times in a row, ${unchangedRereads} of them unchanged content. It was asked to act or report.`
+          : `The agent read or searched ${streak} times in a row without a change. It was asked to act or report.`,
+      researchStallEscalated: (streak) =>
+        `The agent has explored for ${streak} calls without a change. It was asked to stop exploring and act or report a blocker.`,
+      argumentRepetition: (tool) =>
+        `A ${tool} call was rejected because its content repeated in a loop. The agent will regenerate it.`,
+    },
+    runVerification: {
+      success: "Run check: tests passed after the last change.",
+      syntaxErrors: (count, files) =>
+        `Run check: ${count} written ${count === 1 ? "file does" : "files do"} not parse${files ? ` (${files})` : ""}. The work is not done, whatever the report says.`,
+      missingReferences: (count, files) =>
+        `Run check: written pages refer to ${count} ${count === 1 ? "file that does" : "files that do"} not exist${files ? ` (${files})` : ""}. The work is not done, whatever the report says.`,
+      apiMismatches: (count, files) =>
+        `Run check: ${count} API ${count === 1 ? "call has" : "calls have"} no matching route in the backend${files ? ` (${files})` : ""}. The work is not done, whatever the report says.`,
+      testsFailed:
+        "Run check: the last test run after the changes failed. The work is not done, whatever the report says.",
+      partial: (filesWritten) =>
+        `Run check: the run stopped early after changing ${filesWritten} ${filesWritten === 1 ? "file" : "files"}. The work is partial; send a message to continue.`,
+      untested: (filesWritten) =>
+        `Run check: ${filesWritten} ${filesWritten === 1 ? "file" : "files"} changed and parse, but no test ran after the last change.`,
+    },
     sandboxBusy:
       "Sandboxes are temporarily unavailable. Please try again shortly.",
     streamServerError: (status) =>
@@ -2582,7 +2692,41 @@ export const enUS: Translations = {
       memory: "Memory",
       subagents: "Subagents",
       notification: "Notification",
+      harness: "Harness",
       about: "About",
+    },
+    harness: {
+      title: "Harness",
+      description:
+        "How runs are guarded and checked on this server. The operator sets these in config.yaml.",
+      readOnly:
+        "Read-only. To change a value, edit config.yaml and restart the Gateway.",
+      loadFailed: "Could not load the harness settings.",
+      retry: "Retry",
+      unavailable: "This server does not report harness settings.",
+      on: "On",
+      off: "Off",
+      rows: {
+        progressGuard: "Progress guard",
+        stepBudget: "Step budget with a final report",
+        compactionRearm: "Compaction re-arm",
+        handoffSections: "Hand-off sections in summaries",
+        writeCheck: "Syntax check after each write",
+        runVerdict: "Run verdict",
+        judge: "Judge for subagent reports",
+        dataPolicy: "Model data policy",
+        harnessSearch: "Harness search",
+        harnessApplyApproved: "Apply approved harnesses to runs",
+        modelRouting: "Automatic model choice",
+        autoDelegate: "Delegation outside Ultra mode",
+        parallelSubtasks: "Parallel subtasks on the work board",
+      },
+      parallelSubtasksOff: "One at a time",
+      parallelSubtasksValue: (count: number) => `Up to ${count} at a time`,
+      rearmOff: "Off (compaction runs at every trigger)",
+      rearmValue: (percent: number) => `After the history grows by ${percent}%`,
+      dataPolicyAny: "Any configured model",
+      dataPolicyLocalOnly: "Local models only",
     },
     memory: {
       title: "Memory",
@@ -3177,6 +3321,277 @@ export const enUS: Translations = {
       password_too_short: "Password must be at least 6 characters.",
       registration_password_too_short:
         "Password must be at least 8 characters.",
+    },
+  },
+  workBoard: {
+    description:
+      "Hand work to your agents and teams. A reviewer agent checks each result before it counts as done.",
+    disabledTitle: "The work board is off",
+    disabledDescription:
+      "An administrator turns it on with work_board.enabled in config.yaml. It needs a database and the local sandbox.",
+    loadFailed: "Could not load the work board.",
+    retry: "Retry",
+    sections: {
+      label: "Work sections",
+      board: "Board",
+      agents: "Agents",
+      teams: "Teams",
+      inbox: "Inbox",
+    },
+    columns: {
+      backlog: "Backlog",
+      todo: "To do",
+      in_progress: "In progress",
+      in_review: "In review",
+      blocked: "Blocked",
+      done: "Done",
+      cancelled: "Cancelled",
+    },
+    priorities: {
+      urgent: "Urgent",
+      high: "High",
+      medium: "Medium",
+      low: "Low",
+    },
+    filters: {
+      label: "Filter by assignee",
+      all: "All",
+      agents: "Agents",
+      teams: "Teams",
+      mine: "Mine",
+    },
+    projectFilter: "Project",
+    allProjects: "All projects",
+    noProject: "No project",
+    agentsWorking: (count) =>
+      count === 1 ? "1 agent working" : `${count} agents working`,
+    showCancelled: "Show cancelled",
+    hideCancelled: "Hide cancelled",
+    newItem: "New item",
+    emptyColumn: "Nothing here",
+    dropHere: "Drop here",
+    emptyTitle: "No work items yet",
+    emptyDescription:
+      "Create an item, assign it to an agent or a team, and start it. The card moves across the board as the work and the review go on.",
+    moveFailed: "Could not move the item",
+    moveNotAllowed:
+      "Only Backlog, To do, Done and Cancelled accept a card. The board moves the others.",
+    boardLabel: "Work board",
+    columnLabel: (column, count) => `${column}, ${count} items`,
+    dragInstructions:
+      "To move a card, press the space bar, use the arrow keys to reach a column, then press the space bar again. Press escape to cancel.",
+    card: {
+      waitingForYou: "Waiting for you",
+      updated: (time) => `Updated ${time}`,
+      subtasks: (done, total) => `${done}/${total} subtasks`,
+      tokens: (count) => `${count} tokens`,
+      unknownModel: "Unknown model",
+      unassigned: "Unassigned",
+      assignedToAgent: (name) => `Agent: ${name}`,
+      assignedToTeam: (name) => `Team: ${name}`,
+      assignedToYou: "You",
+      priority: (priority) => `Priority: ${priority}`,
+      open: (key, title) => `Open ${key}: ${title}`,
+    },
+    dialog: {
+      title: "New work item",
+      description:
+        "Describe the work. Starting the item runs the assignee on its own thread.",
+      titleLabel: "Title",
+      titlePlaceholder: "What should be done?",
+      descriptionLabel: "Description",
+      descriptionPlaceholder: "Details, acceptance criteria, files to look at…",
+      project: "Project",
+      priority: "Priority",
+      status: "Column",
+      assignee: "Assignee",
+      assigneeNone: "Nobody yet",
+      assigneeMe: "Me",
+      agentsGroup: "Agents",
+      teamsGroup: "Teams",
+      reviewer: "Reviewer agent",
+      reviewerNone: "No reviewer",
+      reviewerHint:
+        "The reviewer reads every result and approves it or sends it back with notes.",
+      sourceThread: "Source thread ID (optional)",
+      sourceThreadPlaceholder: "Thread whose files the work starts from",
+      sourceThreadHint:
+        "The thread's files are copied into the item's workspace. The thread itself is never written.",
+      create: "Create item",
+      creating: "Creating…",
+      created: "Item created",
+      createFailed: "Could not create the item",
+      noAgents:
+        "You have no custom agents yet. Create one under Agents to assign work to it.",
+    },
+    sheet: {
+      loading: "Loading item…",
+      notFound: "This item no longer exists.",
+      description: "Description",
+      noDescription: "No description.",
+      assignee: "Assignee",
+      reviewer: "Reviewer",
+      noReviewer: "None",
+      project: "Project",
+      priority: "Priority",
+      status: "Status",
+      phase: "Phase",
+      start: "Start",
+      resume: "Start again",
+      stop: "Stop",
+      starting: "Starting…",
+      stopping: "Stopping…",
+      started: "Item started",
+      stopped: "Item stopped and moved to To do",
+      startFailed: "Could not start the item",
+      stopFailed: "Could not stop the item",
+      startNeedsAssignee:
+        "Assign an agent or a team before you start the item.",
+      blockedReason: "Why it is blocked",
+      waitingForYou:
+        "The item waits for you. Answer in its thread if the agent asked something, then start it again.",
+      subtasks: "Subtasks",
+      noSubtasks: "No subtasks.",
+      history: "History",
+      noHistory: "Nothing has happened yet.",
+      openThread: "Open thread",
+      homeThread: "Home thread",
+      sourceThread: "Source thread",
+      usage: "Model usage",
+      usageRow: (model, tokens, runs) =>
+        `${model}: ${tokens} tokens, ${runs === 1 ? "1 run" : `${runs} runs`}`,
+      delete: "Delete",
+      deleting: "Deleting…",
+      deleteTitle: (key) => `Delete ${key}?`,
+      deleteBody:
+        "The item and its subtasks are removed from the board. Their threads stay.",
+      deleted: "Item deleted",
+      deleteFailed: "Could not delete the item",
+      stopBeforeDelete: "Stop the item before deleting it.",
+    },
+    history: {
+      started: "Started",
+      resumed: "Started again",
+      work: (round) => `Work round ${round}`,
+      review: (round) => `Review of round ${round}`,
+      done: "Done",
+      blocked: "Blocked",
+      planned: (count) =>
+        count === 1 ? "Planned 1 subtask" : `Planned ${count} subtasks`,
+      planRejected: (attempt) => `Plan attempt ${attempt} was not usable`,
+      replanned: (key, count) =>
+        `Planned again after ${key}: ${count === 1 ? "1 subtask" : `${count} subtasks`}`,
+      needsUser: "The lead asks you",
+      replaced: "Replaced by a new plan",
+      merged: (key) => `Merged ${key}`,
+      mergeConflict: "Two subtasks changed the same file",
+      combinedReview: "Review of the combined result",
+      after: (keys) => `after ${keys}`,
+      stopped: "Stopped",
+      interrupted: "Interrupted by a restart",
+      unknown: (kind) => kind,
+      by: (agent) => `by ${agent}`,
+      runStatus: (status) => `Run: ${status}`,
+      verdict: (verdict) => `Checks: ${verdict}`,
+      changedFiles: (count) =>
+        count === 1 ? "1 file changed" : `${count} files changed`,
+      approved: "Approved",
+      changesRequested: "Changes requested",
+      noDecision: "No decision",
+      reply: "Reply",
+      notes: "Notes",
+    },
+    roster: {
+      description:
+        "Your custom agents, what they work on now and how much they have run.",
+      search: "Search agents",
+      sortLabel: "Sort agents",
+      sortLastActivity: "Last activity",
+      sortRuns: "Runs",
+      tableLabel: "Agents",
+      columns: {
+        agent: "Agent",
+        state: "State",
+        model: "Model",
+        teams: "Teams",
+        current: "Current work",
+        runs: "Runs",
+        failed: "Failed",
+        lastActivity: "Last activity",
+        tokens: "Tokens",
+      },
+      working: "Working",
+      idle: "Idle",
+      never: "Never",
+      defaultModel: "Default",
+      none: "—",
+      emptyTitle: "No custom agents yet",
+      emptyDescription:
+        "Create a custom agent to give it work items and add it to teams.",
+      createAgent: "Create an agent",
+      noMatches: "No agent matches the search.",
+      openAgent: (name) => `Chat with ${name}`,
+      teamRole: (team, role) => `${team} · ${role}`,
+    },
+    teams: {
+      description:
+        "A team has a lead who splits an item into subtasks, members who do them, and an optional reviewer.",
+      newTeam: "New team",
+      emptyTitle: "No teams yet",
+      emptyDescription:
+        "Create a team to give larger items to a lead agent and its members.",
+      lead: "Lead",
+      reviewer: "Reviewer",
+      noReviewer: "None",
+      members: "Members",
+      noMembers: "No members yet.",
+      memberCount: (count) => (count === 1 ? "1 member" : `${count} members`),
+      edit: (name) => `Edit ${name}`,
+      delete: (name) => `Delete ${name}`,
+      deleteTitle: (name) => `Delete the team ${name}?`,
+      deleteBody:
+        "The team is removed. A team with open work items cannot be deleted.",
+      deleting: "Deleting…",
+      deleted: "Team deleted",
+      deleteFailed: "Could not delete the team",
+      saved: "Team saved",
+      saveFailed: "Could not save the team",
+      createTitle: "New team",
+      editTitle: "Edit team",
+      dialogDescription:
+        "The lead plans the subtasks and gives each to a member. The reviewer checks every result.",
+      name: "Name",
+      namePlaceholder: "Web team",
+      descriptionLabel: "Description",
+      descriptionPlaceholder: "What this team works on",
+      leadPlaceholder: "Choose the lead agent",
+      memberAgent: "Member agent",
+      memberRole: "Role",
+      rolePlaceholder: "Frontend, tests, docs…",
+      addMember: "Add member",
+      removeMember: (index) => `Remove member ${index}`,
+      save: "Save team",
+      saving: "Saving…",
+      needAgents:
+        "A team is made of your custom agents. Create an agent under Agents first.",
+    },
+    inbox: {
+      description:
+        "What waits on you: blocked work items, chats paused for an answer and proposals to approve.",
+      emptyTitle: "Nothing waits on you",
+      emptyDescription:
+        "Blocked items and chats that ask you something appear here.",
+      kinds: {
+        work_item: "Work item",
+        thread: "Chat",
+        lesson: "Harness proposal",
+      },
+      waitingForInput: "Waiting for your answer",
+      approval: "Waiting for your approval",
+      openItem: "Open item",
+      openThread: "Open chat",
+      lessonHint: "Review this proposal where harness search is managed.",
+      waitingForYou: "Waiting for you",
     },
   },
 };

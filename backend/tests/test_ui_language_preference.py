@@ -127,7 +127,7 @@ def test_memory_capture_carries_language_through_filtering_and_incremental_tail(
     updater = MemoryUpdater(DeerMemConfig(), storage)
     system_prompts = []
 
-    for locale, language in (("zh-CN", "Simplified Chinese"), ("en-US", "English")):
+    for locale, language in (("zh-CN", "Simplified Chinese"), ("en-US", "English"), ("vi-VN", "Vietnamese")):
         queued = _capture_memory(monkeypatch, entry, messages, locale)
         filtered = filter_messages_for_memory(queued)
         assert len(filtered) == 2

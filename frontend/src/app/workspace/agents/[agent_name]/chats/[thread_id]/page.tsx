@@ -70,6 +70,7 @@ import {
 } from "@/core/messages/human-input";
 import { isHiddenFromUIMessage } from "@/core/messages/utils";
 import { modelTaskInput } from "@/core/models/control";
+import { modelControlCopy } from "@/core/models/control-copy";
 import { useModels } from "@/core/models/hooks";
 import { useModelControl } from "@/core/models/use-model-control";
 import { notificationBody } from "@/core/notification/body";
@@ -361,11 +362,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
       if (choice?.model_name) {
         if (choice.scope === "task") {
           if (settings.context.mode !== "ultra") {
-            toast.error(
-              locale.startsWith("zh")
-                ? "当前未启用子任务，请先启用 Ultra 模式。"
-                : "Subtasks are disabled. Enable Ultra mode first.",
-            );
+            toast.error(modelControlCopy(locale).subtasksDisabled);
             throw new Error("subtasks-disabled");
           }
           runContext.subagent_model_name = choice.model_name;
@@ -377,11 +374,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
           try {
             selectThreadModel(threadId, choice.model_name);
           } catch (error) {
-            toast.error(
-              locale.startsWith("zh")
-                ? "无法在浏览器保存本对话的默认模型，请检查存储权限。"
-                : "Unable to save this conversation's default model. Check browser storage permissions.",
-            );
+            toast.error(modelControlCopy(locale).saveDefaultFailed);
             throw error;
           }
       }
@@ -399,11 +392,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
         !modelInput.text &&
         message.files.length === 0
       ) {
-        toast.info(
-          locale.startsWith("zh")
-            ? "请补充这次需要处理的任务。"
-            : "Please include the task to run with this model.",
-        );
+        toast.info(modelControlCopy(locale).taskMissing);
         throw new Error("model-task-missing");
       }
       if (
@@ -417,11 +406,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
           setIsNewThread(false);
         }
         options?.onSent?.();
-        toast.success(
-          locale.startsWith("zh")
-            ? "已设置本对话的默认模型。"
-            : "Conversation default model saved.",
-        );
+        toast.success(modelControlCopy(locale).defaultSaved);
         return;
       }
       const executionOptions = {
@@ -580,20 +565,28 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
     <ThreadContext.Provider value={{ thread, isMock }}>
       <SidecarProvider
         parentThreadId={threadId}
+        projectId={
+          !isNewThread && threadMetadata.data
+            ? projectIdOfThread(threadMetadata.data)
+            : null
+        }
         context={{ ...settings.context, agent_name }}
         isMock={isMock}
       >
         <ChatBox threadId={threadId} browserEnabled={browserEnabled}>
-          <div className="relative flex size-full min-h-0 justify-between">
+          <div className="@container/chat relative flex size-full min-h-0 flex-col">
             <header
               className={cn(
-                "absolute top-0 right-0 left-0 flex h-12 shrink-0 items-center gap-2 px-2 sm:px-4",
+                "relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-2 sm:px-4 @2xl/chat:absolute @2xl/chat:inset-x-0 @2xl/chat:top-0 @2xl/chat:h-12 @2xl/chat:flex-nowrap",
                 isWelcomeMode
                   ? "bg-background/0 z-40 backdrop-blur-none"
                   : "bg-background/80 z-30 shadow-xs backdrop-blur",
               )}
             >
-              <WorkspaceSidebarTrigger className="md:hidden" />
+              <WorkspaceSidebarTrigger
+                hideWhenRailVisible
+                className="size-11 md:hidden"
+              />
               {/* Agent badge */}
               <div className="flex min-w-0 shrink-0 items-center gap-1.5 rounded-md border px-2 py-1">
                 <AgentIcon className="text-primary h-3.5 w-3.5" />
@@ -602,7 +595,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
                 </span>
               </div>
 
-              <div className="flex min-w-0 flex-1 items-center text-sm font-medium">
+              <div className="flex min-w-0 flex-1 items-center text-sm font-medium @max-xs/chat:min-w-20">
                 <ThreadTitle
                   threadId={threadId}
                   thread={thread}
@@ -617,7 +610,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
                     />
                   )}
               </div>
-              <div className="flex shrink-0 items-center sm:mr-4">
+              <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end sm:mr-4 max-md:[&>button]:min-h-11">
                 {!isNewThread &&
                   !isMock &&
                   env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY !== "true" && (
@@ -659,13 +652,16 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
                 )}
                 <SidecarTrigger />
                 {browserEnabled && <BrowserTrigger />}
-                <ExportTrigger threadId={threadId} />
+                <ExportTrigger
+                  threadId={threadId}
+                  createdAt={threadMetadata.data?.created_at}
+                />
                 <ThreadExtensionActions threadId={threadId} />
                 <ArtifactTrigger />
               </div>
             </header>
 
-            <main className="flex min-h-0 max-w-full grow flex-col">
+            <main className="flex min-h-0 max-w-full flex-1 flex-col">
               <div className="flex min-h-0 flex-1 justify-center">
                 <MessageList
                   activeRunId={activeRunId}
@@ -673,7 +669,10 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
                   archiveDownloadsEnabled={
                     isNewThread || isMock || threadMetadata.data != null
                   }
-                  className={cn("size-full", !isWelcomeMode && "pt-10")}
+                  className={cn(
+                    "size-full",
+                    !isWelcomeMode && "@2xl/chat:pt-10",
+                  )}
                   testId="main-message-list"
                   threadId={threadId}
                   thread={thread}

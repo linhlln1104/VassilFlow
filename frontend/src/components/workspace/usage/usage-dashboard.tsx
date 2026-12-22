@@ -9,9 +9,10 @@ import { useAuth } from "@/core/auth/AuthProvider";
 import { hasPermission, PERMISSIONS } from "@/core/auth/permissions";
 import { useI18n } from "@/core/i18n/hooks";
 import { isStaticWebsiteOnly } from "@/core/static-mode";
-import { useUsage, useUsageRuns } from "@/core/usage/hooks";
+import { useModelOutcomes, useUsage, useUsageRuns } from "@/core/usage/hooks";
 import type { UsagePeriod, UsageRunFilter } from "@/core/usage/types";
 
+import { ModelOutcomes } from "./model-outcomes";
 import { UsageQueryError } from "./query-error";
 import { UsageOverview } from "./usage-overview";
 import { UsageRuns } from "./usage-runs";
@@ -38,8 +39,14 @@ export function UsageDashboard() {
   const allowed = !!user && hasPermission(user, PERMISSIONS.RUNS_READ);
   const staticMode = isStaticWebsiteOnly();
   const usage = useUsage(user?.id, period, timezone, allowed && !staticMode);
+  const outcomes = useModelOutcomes(
+    user?.id,
+    period,
+    timezone,
+    allowed && !staticMode,
+  );
   const runs = useUsageRuns(user?.id, page, status, allowed && !staticMode);
-  const busy = usage.isFetching || runs.isFetching;
+  const busy = usage.isFetching || outcomes.isFetching || runs.isFetching;
 
   if (staticMode)
     return (
@@ -71,6 +78,7 @@ export function UsageDashboard() {
           disabled={busy}
           onClick={() => {
             void usage.refetch();
+            void outcomes.refetch();
             void runs.refetch();
           }}
         >
@@ -108,6 +116,30 @@ export function UsageDashboard() {
           <Loading label={text.loading} />
         )}
       </section>
+
+      <Card>
+        <CardHeader>
+          <h2 className="font-semibold">{text.outcomes}</h2>
+          <p className="text-muted-foreground text-sm">{text.outcomesHint}</p>
+        </CardHeader>
+        <CardContent aria-busy={outcomes.isFetching}>
+          {outcomes.isError ? (
+            <UsageQueryError
+              error={outcomes.error}
+              retry={() => void outcomes.refetch()}
+              text={text}
+            />
+          ) : outcomes.data ? (
+            <ModelOutcomes
+              outcomes={outcomes.data}
+              locale={locale}
+              text={text}
+            />
+          ) : (
+            <Loading label={text.loading} />
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="gap-3">

@@ -21,6 +21,7 @@ import {
   onceRunAtInstant,
   pad2,
   parseCron,
+  scheduleLocaleOf,
   secondsToInterval,
   serializeCron,
   utcToZonedLocalInput,
@@ -103,7 +104,7 @@ export function ScheduledTaskScheduleInput({
   minIntervalSeconds?: number;
 }) {
   const { t, locale } = useI18n();
-  const schedLocale: ScheduleLocale = locale.startsWith("zh") ? "zh" : "en";
+  const schedLocale: ScheduleLocale = scheduleLocaleOf(locale);
   const labels = t.scheduledTasks;
 
   const [scheduleType, setScheduleType] = useState<ScheduleType>(

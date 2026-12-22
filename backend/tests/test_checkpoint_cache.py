@@ -747,10 +747,11 @@ async def test_adelete_thread_outage_degrades_without_raising(monkeypatch: pytes
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("key_prefix", ["", "tenant-history"])
-async def test_thread_delete_after_redis_cache_upgrade(monkeypatch: pytest.MonkeyPatch, key_prefix: str) -> None:
+async def test_thread_delete_after_redis_cache_upgrade(monkeypatch: pytest.MonkeyPatch, tmp_path, key_prefix: str) -> None:
     config = _redis_app_config(
         {
             "backend": "sqlite",
+            "sqlite_dir": str(tmp_path),
             "checkpoint_channel_mode": "delta",
             "checkpoint_cache": {"type": "redis", "ttl_seconds": 0, "key_prefix": key_prefix},
         }

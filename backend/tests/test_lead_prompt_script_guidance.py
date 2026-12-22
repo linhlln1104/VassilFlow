@@ -184,3 +184,11 @@ def test_lead_agent_tells_the_prompt_whether_it_binds_bash(monkeypatch, bootstra
 
     assert len(prompt_calls) == 1
     assert prompt_calls[0]["bash_available"] is expected
+
+
+def test_only_granted_project_operations_appear_in_prompt(render):
+    for grants in (frozenset(), frozenset({"run_project_tests"}), frozenset({"export_project_zip"})):
+        prompt = render(bash_available=False, project_capabilities=grants)
+        for name in ("run_project_tests", "export_project_zip"):
+            assert (name in prompt) == (name in grants)
+        assert SCRIPT_GUIDANCE not in prompt

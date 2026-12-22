@@ -210,6 +210,13 @@ uv run pytest tests/test_summarization_middleware.py -q
 - **Description**: Custom prompt template for generating summaries. The prompt should guide the model to extract the most important context.
 - **Template syntax**: The value is a Python `str.format` template with one slot, `{messages}`, which receives the history selected for summarization. Literal braces must be doubled, so a JSON-shaped prompt is written `{{"summary": "..."}}`. Formatting and field-lookup errors skip automatic compaction without changing history or the previous summary. The warning includes `summary_prompt_hash`, matching the middleware's release-policy fingerprint, without logging the template or history. Manual `/compact` reports the existing summary-generation failure instead of treating the attempt as unnecessary compaction; its HTTP error status is unchanged.
 
+#### `handoff_sections`
+- **Type**: Boolean
+- **Default**: `false`
+- **Description**: Adds two sections to the built-in prompt. **WORKING REFERENCE** asks for the exact facts that the next steps depend on, copied verbatim from files and tool output and grouped by source path: identifiers, field names and types, routes and methods, signatures, configuration keys and error messages. **FILES READ** lists each file read with its line range, and says whether the facts the remaining work needs are carried or whether the file must be read again. Ignored when `summary_prompt` is set.
+- **Why**: Run journals show that the re-reads after a compaction are almost all reads of files that did not change, made to recover exact facts that a narrative summary dropped, such as the field names of a schema the next file must call. Very few come from the read-before-write gate. The read mark is deliberately not carried across a compaction, because the gate's guarantee is that the agent can see the content it is changing.
+- **Measured effect**: On one frontend-building task with a local 35B model and a 32,000-token trigger, three runs without the sections re-read files after a compaction 19, 15 and 21 times (99,000 to 127,000 characters). Two runs with them re-read 13 and 13 times (about 57,000 characters each). That is roughly 30% fewer re-reads and half the re-read volume, short of the 50% that would justify turning it on by default. Each summary grows to about 16,000 characters. Facts in WORKING REFERENCE are only as good as the summarizer: in one run, a later summary repeated an API path that the agent had written wrongly. The prompt therefore tells the summarizer to take facts from the source, never from files the agent wrote. The deterministic write check and the run verdict do not check API paths.
+
 #### `skill_file_read_tool_names`
 - **Type**: List of strings
 - **Default**: `["read_file", "read", "view", "cat"]`
@@ -230,7 +237,8 @@ The built-in VassilFlow prompt extends LangChain's prompt and asks the model to:
 ### Summarization Flow
 
 1. **Monitoring**: Before each model call, the middleware counts tokens in the message history plus the existing `summary_text`, because both are projected into the next model request
-2. **Trigger Check**: If any configured threshold is met, summarization is triggered
+2. **Trigger Check**: If any configured threshold is met, summarization is triggered. LangChain also fires the token trigger when the last reply's reported `total_tokens` meets it; that figure includes the system prompt and tool schemas.
+   - **Re-arm hysteresis** (`rearm_growth_fraction`, default `0.5`): after an automatic compaction, the token trigger fires again only once the messages added since that compaction reach this share of the smallest token threshold. Without it, a request whose fixed overhead plus kept tail already sits near the threshold compacts on almost every model call. A run with a 32,000-token trigger on a 262,144-token model once compacted 37 times in 83 model calls and re-read the files each summary dropped. The boundary is remembered per thread in the Gateway process; after a restart the first compaction behaves as before. `window_guard_fraction` (default `0.85`) still compacts when the request reaches that share of the run model's declared `context_window`. Set `rearm_growth_fraction: 0` to restore the immediate re-trigger. A deferral is journaled as `middleware:summarize` with action `compaction_deferred`.
 3. **Message Partitioning**: Messages are split into:
    - Messages to summarize (older messages beyond the `keep` threshold)
    - Messages to preserve (recent messages within the `keep` threshold)

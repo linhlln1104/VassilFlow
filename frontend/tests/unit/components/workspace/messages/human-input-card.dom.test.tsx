@@ -234,6 +234,29 @@ describe("HumanInputCard form validation (DOM)", () => {
 });
 
 describe("ToolApprovalCard", () => {
+  it("shows the Windows destination before a one-time decision", () => {
+    renderApprovalCard({
+      request: {
+        ...approvalRequest,
+        version: 2,
+        transport: "live",
+        actions: [
+          {
+            ...approvalRequest.actions[0]!,
+            source: { kind: "windows_project" },
+            tool_name: "publish_to_desktop",
+            args: { destination: "Desktop/VassilFlow/temp/Projects/demo" },
+          },
+        ],
+        pending_tool_call_ids: ["call-1"],
+      },
+    });
+    expect(screen.getByText(/Desktop\/VassilFlow/)).not.toBeNull();
+    expect(screen.queryByText(/subagent is waiting/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Reject" })).not.toBeNull();
+  });
+
   it("collects every action before one atomic mixed-decision submit", async () => {
     const onSubmit = rs.fn(
       async (

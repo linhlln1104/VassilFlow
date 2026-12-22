@@ -22,3 +22,25 @@ class EmptyModelResponseError(RuntimeError):
     ) -> None:
         super().__init__(message)
         self.response_message = response_message
+
+
+class RunawayToolDescriptionError(RuntimeError):
+    """A tool progress label grew beyond its bounded display purpose."""
+
+    def __init__(self) -> None:
+        super().__init__("Generation stopped because a tool progress description grew too long. No calls from this response were executed.")
+
+
+# Only these built-ins use "description" solely for an optional progress
+# label. A document body, patch or third-party tool can have arbitrary length.
+PROGRESS_TOOLS = frozenset({"ls", "glob", "grep", "read_file", "write_file", "str_replace", "bash"})
+MAX_PROGRESS_LABEL_CHARS = 1024
+
+
+def check_progress_labels(message: AIMessage | None) -> None:
+    """Also protect non-streaming and already-assembled model responses."""
+    for call in getattr(message, "tool_calls", ()) or ():
+        if isinstance(call, dict) and isinstance(call.get("name"), str) and call.get("name") in PROGRESS_TOOLS and isinstance(call.get("args"), dict):
+            label = call["args"].get("description")
+            if isinstance(label, str) and len(label) > MAX_PROGRESS_LABEL_CHARS:
+                raise RunawayToolDescriptionError

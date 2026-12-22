@@ -4793,22 +4793,24 @@ class TestCooperativeCancellation:
         }
 
     def test_authenticated_identity_crosses_isolated_loop_without_user_leakage(self, executor_module):
+        from vassilflow.models.data_policy import local_only_project, project_model_policy
         from vassilflow.runtime.user_context import bind_authenticated_user, get_authenticated_user_id
 
         ready = threading.Event()
 
         async def read_identity():
             await asyncio.to_thread(ready.wait)
-            return get_authenticated_user_id()
+            # The project data policy travels with the identity, also into worker threads.
+            return get_authenticated_user_id(), local_only_project(), await asyncio.to_thread(local_only_project)
 
-        with bind_authenticated_user("alice"):
+        with bind_authenticated_user("alice"), project_model_policy("secret"):
             alice = executor_module._submit_to_isolated_loop_in_context(executor_module._copy_isolated_subagent_context(), read_identity)
         with bind_authenticated_user("bob"):
             bob = executor_module._submit_to_isolated_loop_in_context(executor_module._copy_isolated_subagent_context(), read_identity)
         assert get_authenticated_user_id() is None
         ready.set()
-        assert alice.result(timeout=10) == "alice"
-        assert bob.result(timeout=10) == "bob"
+        assert alice.result(timeout=10) == ("alice", "secret", "secret")
+        assert bob.result(timeout=10) == ("bob", None, None)
 
     def test_isolated_context_filters_callback_manager_without_mutating_parent(self, executor_module):
         from langchain_core.callbacks.manager import AsyncCallbackManager

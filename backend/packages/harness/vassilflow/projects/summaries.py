@@ -38,7 +38,8 @@ from typing import Any
 from vassilflow.agents.middlewares.model_length_termination_detectors import default_detectors
 from vassilflow.config.paths import Paths
 from vassilflow.config.projects_config import ProjectsConfig
-from vassilflow.persistence.projects.sql import ProjectDocumentRepository
+from vassilflow.models.data_policy import LOCAL_ONLY, project_model_policy
+from vassilflow.persistence.projects.sql import ProjectDocumentRepository, ProjectRepository
 from vassilflow.projects.documents import auto_convert_documents_enabled, read_document_text_window, read_text_serving_path
 from vassilflow.runtime.user_context import reset_current_user, set_current_user
 from vassilflow.utils.llm_text import strip_leading_think_blocks
@@ -322,6 +323,11 @@ class SummaryGenerator:
             self._metrics["skipped"] += 1
             return
 
+        # Read now, not at enqueue: the owner may have restricted the project since.
+        project = await ProjectRepository(self._sf).get(project_id, user_id=user_id)
+        if project is None:
+            return
+
         # Bind the job's owner for the invocation: workers run on the
         # lifespan's empty user context, and the one-shot helper resolves its
         # tracing user through the ContextVar — without this every trace and
@@ -331,16 +337,17 @@ class SummaryGenerator:
         # call alive past the timeout, and the worker then awaits it to real
         # completion — the slot stays held, so concurrency counts in-flight
         # provider work, not unexpired waits. A late result is discarded.
-        call = asyncio.create_task(
-            run_oneshot_llm_detailed(
-                system_instruction=_SYSTEM_INSTRUCTION,
-                user_content=window,
-                run_name=_RUN_NAME,
-                app_config=self._config,
-                model_name=self._model_name,
-                model_overrides={"max_tokens": _SUMMARY_MAX_OUTPUT_TOKENS},
+        with project_model_policy(project_id if project.get("data_policy") == LOCAL_ONLY else None):
+            call = asyncio.create_task(
+                run_oneshot_llm_detailed(
+                    system_instruction=_SYSTEM_INSTRUCTION,
+                    user_content=window,
+                    run_name=_RUN_NAME,
+                    app_config=self._config,
+                    model_name=self._model_name,
+                    model_overrides={"max_tokens": _SUMMARY_MAX_OUTPUT_TOKENS},
+                )
             )
-        )
         try:
             try:
                 result = await asyncio.wait_for(asyncio.shield(call), timeout=self._timeout)

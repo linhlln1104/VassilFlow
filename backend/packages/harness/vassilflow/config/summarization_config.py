@@ -93,9 +93,37 @@ class SummarizationConfig(BaseModel):
     def _reject_boolean_trim_tokens(cls, value: object, info: ValidationInfo) -> object:
         return reject_boolean(value, info, kind="an integer")
 
+    rearm_growth_fraction: float | None = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description="After an automatic compaction, the token trigger re-arms only once the history has grown by this share of the "
+        "smallest token threshold. It stops compaction from firing on every model call when the fixed request overhead plus the "
+        "kept tail already sits near the threshold. 0 or null restores the immediate re-trigger. The context-window guard still "
+        "compacts when the request nears the model's window.",
+    )
+    window_guard_fraction: float = Field(
+        default=0.85,
+        gt=0,
+        le=1,
+        description="Share of the run model's declared context window at which compaction always runs, even before the history has grown by rearm_growth_fraction.",
+    )
+
+    @field_validator("rearm_growth_fraction", "window_guard_fraction", mode="before")
+    @classmethod
+    def _reject_boolean_fractions(cls, value: object, info: ValidationInfo) -> object:
+        return reject_boolean(value, info, kind="a number")
+
     summary_prompt: str | None = Field(
         default=None,
         description="Custom prompt template for generating summaries. Null selects VassilFlow's built-in prompt.",
+    )
+    handoff_sections: bool = Field(
+        default=False,
+        description="Add a WORKING REFERENCE section (exact identifiers, fields, routes and signatures that the remaining "
+        "steps need, copied verbatim from files and tool output) and a FILES READ section to the built-in summary prompt, "
+        "so the agent does not re-read unchanged files after a compaction only to recover facts the summary dropped. "
+        "Ignored when summary_prompt is set.",
     )
     skill_file_read_tool_names: list[str] = Field(
         default_factory=lambda: list(DEFAULT_SKILL_FILE_READ_TOOL_NAMES),

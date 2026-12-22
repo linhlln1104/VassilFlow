@@ -11,7 +11,9 @@ from test_builtin_agents import _sample_config
 
 import app.gateway.routers.agents as agents_router
 from vassilflow.config.agents_api_config import AgentsApiConfig, get_agents_api_config, set_agents_api_config
+from vassilflow.config.app_config import AppConfig, reset_app_config, set_app_config
 from vassilflow.config.paths import Paths
+from vassilflow.config.sandbox_config import SandboxConfig
 
 
 @pytest.fixture
@@ -25,12 +27,18 @@ def client(tmp_path):
         patch.object(agents_router, "get_paths", return_value=paths),
         patch.object(agents_router, "get_config", _sample_config),
     ):
+        # Creating an agent resolves the agent store through get_app_config().
+        # In a process that has loaded no config yet, that loads the
+        # repository's config.yaml, whose agents_api section replaces the
+        # setting below, so the result would depend on test order.
+        set_app_config(AppConfig(sandbox=SandboxConfig(use="test")))
         set_agents_api_config(AgentsApiConfig(enabled=True))
         try:
             with TestClient(app) as test_client:
                 yield test_client
         finally:
             set_agents_api_config(previous)
+            reset_app_config()
 
 
 def _catalog(client) -> dict:

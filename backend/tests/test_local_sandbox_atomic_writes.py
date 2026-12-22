@@ -654,3 +654,58 @@ def test_real_tool_entry_preserves_previous_file_on_kernel_failure(tmp_path, ent
         assert outcome["result"] == "OK"
         assert outcome["content"] == "new report\n" * 1000
     assert outcome["files"] == ["report.md"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Real Windows file sharing modes")
+@pytest.mark.parametrize("append", [False, True])
+def test_windows_locked_write_retries_only_open_and_preserves_winerror(tmp_path, sandbox, monkeypatch, append):
+    import _winapi
+
+    target = tmp_path / "locked.txt"
+    target.write_bytes(b"before")
+    virtual = "/mnt/user-data/outputs/locked.txt"
+    handle = _winapi.CreateFile(str(target), _winapi.GENERIC_READ, 1, 0, _winapi.OPEN_EXISTING, 0, 0)
+    waits = []
+
+    def release(delay):
+        nonlocal handle
+        waits.append(delay)
+        if handle is not None:
+            _winapi.CloseHandle(handle)
+            handle = None
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(local.time, "sleep", waits.append)
+            with pytest.raises(PermissionError) as locked:
+                sandbox.write_file(virtual, "value", append=append)
+            assert locked.value.winerror == 32
+            assert locked.value.filename == virtual
+            assert 0 < len(waits) <= 5
+            assert target.read_bytes() == b"before"
+            waits.clear()
+            patch.setattr(local.time, "sleep", release)
+            sandbox.write_file(virtual, "value", append=append)
+            assert len(waits) == 1
+    finally:
+        if handle is not None:
+            _winapi.CloseHandle(handle)
+    assert target.read_bytes() == (b"beforevalue" if append else b"value")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows read-only attribute")
+def test_windows_access_denied_does_not_retry(tmp_path, sandbox, monkeypatch):
+    target = tmp_path / "protected.txt"
+    target.write_bytes(b"before")
+    target.chmod(stat.S_IREAD)
+    try:
+        with monkeypatch.context() as patch:
+            wait = Mock()
+            patch.setattr(local.time, "sleep", wait)
+            with pytest.raises(PermissionError) as denied:
+                sandbox.write_file("/mnt/user-data/outputs/protected.txt", "after")
+            assert denied.value.winerror == 5
+            wait.assert_not_called()
+        assert target.read_bytes() == b"before"
+    finally:
+        target.chmod(stat.S_IWRITE)

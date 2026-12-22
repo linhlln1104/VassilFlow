@@ -1381,7 +1381,8 @@ def _factory_app_config(model_names, *, summary_model_name=None, summarization_k
 @pytest.mark.asyncio
 @pytest.mark.parametrize("manual", [False, True], ids=["automatic", "manual"])
 @pytest.mark.parametrize("custom_prompt", [None, "Operator summary:\n{messages}"], ids=["built-in", "custom"])
-async def test_compaction_requests_use_configured_or_builtin_summary_prompt(monkeypatch, manual, custom_prompt):
+@pytest.mark.parametrize("handoff", [False, True], ids=["plain", "handoff"])
+async def test_compaction_requests_use_configured_or_builtin_summary_prompt(monkeypatch, manual, custom_prompt, handoff):
     model = MagicMock()
     model.invoke.return_value = AIMessage(content="compressed summary")
     model.ainvoke = AsyncMock(return_value=AIMessage(content="compressed summary"))
@@ -1393,6 +1394,7 @@ async def test_compaction_requests_use_configured_or_builtin_summary_prompt(monk
             "trigger": ContextSize(type="messages", value=4),
             "keep": ContextSize(type="messages", value=2),
             "summary_prompt": custom_prompt,
+            "handoff_sections": handoff,
         },
     )
     messages = _messages()
@@ -1417,9 +1419,16 @@ async def test_compaction_requests_use_configured_or_builtin_summary_prompt(monk
         assert "## ACTIVE USER REQUIREMENTS" in prompt
         assert "Preserve the original wording of any literal approval phrase" in prompt
         assert "which action it permits" in prompt
+        # The handoff sections follow the requirements section, inside the instructions.
+        assert ("## WORKING REFERENCE" in prompt) is handoff and ("## FILES READ" in prompt) is handoff
+        if handoff:
+            assert prompt.index("## ACTIVE USER REQUIREMENTS") < prompt.index("## WORKING REFERENCE") < prompt.index("</instructions>")
+            # A fact copied from the agent's own writes can carry its own mistake forward.
+            assert "never from files the agent wrote" in prompt
     else:
+        # An operator template wins; the flag never edits it.
         assert prompt.startswith("Operator summary:\n")
-        assert "## ACTIVE USER REQUIREMENTS" not in prompt
+        assert "## ACTIVE USER REQUIREMENTS" not in prompt and "## WORKING REFERENCE" not in prompt
 
 
 @pytest.fixture
@@ -2188,3 +2197,90 @@ def test_first_turn_long_analysis_preserves_current_request() -> None:
     summarized_ids = [m.id for m in ev.messages_to_summarize]
     assert len(summarized_ids) > 0
     assert "ai1" in summarized_ids
+
+
+def _rearm_middleware(*, rearm_growth_fraction: float | None = 0.5) -> VassilFlowSummarizationMiddleware:
+    model = MagicMock()
+    model.invoke.return_value = SimpleNamespace(text="compressed summary")
+    model.ainvoke = AsyncMock(return_value=SimpleNamespace(text="compressed summary"))
+    model.with_config.return_value = model
+    # token_counter=len: one "token" per message, so growth is a message count.
+    return VassilFlowSummarizationMiddleware(
+        model=model,
+        trigger=("tokens", 4),
+        keep=("messages", 1),
+        token_counter=len,
+        rearm_growth_fraction=rearm_growth_fraction,
+    )
+
+
+def _compacted_tail(result: dict) -> list:
+    return [message for message in result["messages"] if not isinstance(message, RemoveMessage)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_compaction_rearms_only_after_the_history_grew(asynchronous: bool) -> None:
+    """The kept tail plus the summary already meets the trigger; it must not compact on every call."""
+    middleware = _rearm_middleware()
+    runtime = _runtime()
+
+    async def step(state):
+        return await middleware.abefore_model(state, runtime) if asynchronous else middleware.before_model(state, runtime)
+
+    first = await step({"messages": _messages()})
+    assert first is not None
+    tail = _compacted_tail(first)
+    summary = first["summary_text"]
+
+    # One new reply: the kept tail (the rescued request and the last reply), the
+    # summary and the new reply meet the trigger again, but the history grew by
+    # one message and re-arming needs half of 4.
+    grown_once = [*tail, AIMessage(content="assistant-3", id="a3")]
+    assert await step({"messages": grown_once, "summary_text": summary}) is None
+
+    grown_twice = [*grown_once, HumanMessage(content="user-4", id="u4")]
+    second = await step({"messages": grown_twice, "summary_text": summary})
+    assert second is not None
+    assert [message.content for message in _compacted_tail(second)] == ["user-4"]
+
+
+def test_compaction_rearm_is_per_thread() -> None:
+    middleware = _rearm_middleware()
+    first = middleware.before_model({"messages": _messages()}, _runtime("thread-a"))
+    tail = _compacted_tail(first)
+    state = {"messages": [*tail, AIMessage(content="assistant-3", id="a3")], "summary_text": first["summary_text"]}
+
+    assert middleware.before_model(state, _runtime("thread-a")) is None
+    # Another thread has no compaction boundary yet, so its trigger is not deferred.
+    assert middleware.before_model(state, _runtime("thread-b")) is not None
+
+
+def test_compaction_rearm_yields_to_the_context_window_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    middleware = _rearm_middleware()
+    first = middleware.before_model({"messages": _messages()}, _runtime())
+    tail = _compacted_tail(first)
+    monkeypatch.setattr(middleware, "_get_profile_limits", lambda: 4)
+
+    state = {"messages": [*tail, AIMessage(content="assistant-3", id="a3")], "summary_text": first["summary_text"]}
+    assert middleware.before_model(state, _runtime()) is not None
+
+
+def test_compaction_without_rearm_fraction_keeps_the_immediate_retrigger() -> None:
+    middleware = _rearm_middleware(rearm_growth_fraction=None)
+    first = middleware.before_model({"messages": _messages()}, _runtime())
+    tail = _compacted_tail(first)
+    state = {"messages": [*tail, AIMessage(content="assistant-3", id="a3")], "summary_text": first["summary_text"]}
+
+    assert middleware.before_model(state, _runtime()) is not None
+    assert middleware.release_policy_parameters()["rearm_growth_fraction"] is None
+
+
+def test_factory_passes_the_rearm_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = SummarizationConfig(enabled=True, trigger=ContextSize(type="tokens", value=32000), rearm_growth_fraction=0.25, window_guard_fraction=0.9)
+    assert config.model_dump()["rearm_growth_fraction"] == 0.25
+    assert SummarizationConfig().rearm_growth_fraction == 0.5
+    with pytest.raises(ValidationError):
+        SummarizationConfig(rearm_growth_fraction=True)
+    with pytest.raises(ValidationError):
+        SummarizationConfig(rearm_growth_fraction=1.5)

@@ -53,6 +53,7 @@ from vassilflow.skills.security_static_scanner import (
     enforce_static_scan,
 )
 from vassilflow.skills.storage import SkillStorage, get_or_new_user_skill_storage
+from vassilflow.skills.storage.user_scoped_skill_storage import SkillStateUnavailableError
 from vassilflow.skills.types import SKILL_MD_FILE, SkillCategory
 from vassilflow.utils.atomic_write import cleanup_failed_atomic_write
 from vassilflow.utils.file_io import await_drained
@@ -1132,6 +1133,9 @@ async def update_skill(skill_name: str, body: SkillUpdateRequest, request: Reque
 
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Failed to update skill {skill_name}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to update skill: {str(e)}")
+    except SkillStateUnavailableError as exc:
+        logger.exception("Per-user skill settings unavailable")
+        raise HTTPException(status_code=503, detail="Skill settings are unavailable. Try again later.") from exc
+    except Exception as exc:
+        logger.exception("Failed to update skill")
+        raise HTTPException(status_code=500, detail="Failed to update skill: internal server error.") from exc

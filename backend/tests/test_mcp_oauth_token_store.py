@@ -572,14 +572,14 @@ class _SlowStreamingTokenServer:
     keeps trickling in can outlive any fixed lease.
     """
 
-    def __init__(self, *, chunks: int, chunk_delay: float) -> None:
+    def __init__(self) -> None:
         import http.server
         import json as json_module
         import socketserver
-        import time as time_module
 
         self.requests: list[str] = []
         self.started = threading.Event()
+        self.finish_response = threading.Event()
         endpoint = self
         current = {"refresh_token": "refresh-0", "generation": 0}
 
@@ -593,7 +593,6 @@ class _SlowStreamingTokenServer:
                 body = self.rfile.read(int(self.headers["Content-Length"])).decode()
                 submitted = parse_qs(body)["refresh_token"][0]
                 endpoint.requests.append(submitted)
-                endpoint.started.set()
                 if submitted != current["refresh_token"]:
                     payload = json_module.dumps({"error": "invalid_grant"}).encode()
                     self.send_response(400)
@@ -609,12 +608,12 @@ class _SlowStreamingTokenServer:
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Transfer-Encoding", "chunked")
                 self.end_headers()
-                size = -(-len(payload) // chunks)
-                for offset in range(0, len(payload), size):
-                    piece = payload[offset : offset + size]
+                for piece in (payload[:1], payload[1:]):
                     self.wfile.write(f"{len(piece):x}\r\n".encode() + piece + b"\r\n")
                     self.wfile.flush()
-                    time_module.sleep(chunk_delay)
+                    endpoint.started.set()
+                    if not endpoint.finish_response.wait(15):
+                        return
                 self.wfile.write(b"0\r\n\r\n")
 
         self._server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
@@ -627,33 +626,131 @@ class _SlowStreamingTokenServer:
         return self
 
     def __exit__(self, *exc):
+        self.finish_response.set()
         self._server.shutdown()
         self._server.server_close()
 
 
-def test_a_slow_token_response_keeps_its_lease_until_the_token_lands(session_factory, cipher, monkeypatch):
-    """The holder renews its lease while the body streams, so a peer waits instead of resending the consumed token."""
+@pytest.mark.parametrize("blocked_at", ["response", "save", "retry"])
+def test_a_slow_token_response_keeps_its_lease_until_the_token_lands(session_factory, cipher, monkeypatch, blocked_at):
+    """A peer must wait during the response, the initial save and a retry after an outage."""
     for variable in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setattr(oauth_store, "REFRESH_LEASE_SECONDS", 0.6)
     monkeypatch.setattr(oauth_store, "REFRESH_POLL_SECONDS", 0.05)
 
-    # About 1.8 s of streaming: three times the lease.
-    with _SlowStreamingTokenServer(chunks=6, chunk_delay=0.3) as server:
+    # Advance the database clock explicitly. Slow CI scheduling or TLS setup
+    # must not consume an entire lease before the first heartbeat can run.
+    now = 100.0
+    monkeypatch.setattr("vassilflow.persistence.mcp_oauth_tokens.sql.db_now", lambda dialect: sa.literal(now))
+    with _SlowStreamingTokenServer() as server:
         config = _config(token_url=server.url)
         a = _replica(session_factory, cipher, config)
         b = _replica(session_factory, cipher, config)
+        saving = threading.Event()
+        finish_save = threading.Event()
+        renewed = threading.Event()
+        peer_waiting = threading.Event()
+        write = a._token_store._repo.write
+        renew = a._token_store.renew
+        claim = b._token_store.claim
+
+        def held_write(*args, **kwargs):
+            saving.set()
+            assert finish_save.wait(15)
+            return write(*args, **kwargs)
+
+        def observed_renew(*args, **kwargs):
+            started_at = now
+            result = renew(*args, **kwargs)
+            if result and now == started_at:
+                renewed.set()
+            return result
+
+        def observed_claim(*args, **kwargs):
+            result = claim(*args, **kwargs)
+            if result is None:
+                peer_waiting.set()
+            return result
+
+        monkeypatch.setattr(a._token_store._repo, "write", held_write)
+        monkeypatch.setattr(a._token_store, "renew", observed_renew)
+        monkeypatch.setattr(b._token_store, "claim", observed_claim)
+        if blocked_at == "retry":
+            _fail_next_writes(a._token_store, monkeypatch)
+            monkeypatch.setattr("vassilflow.mcp.oauth._UNSAVED_ROTATION_RETRY_SECONDS", 0)
+
+        async def get_token():
+            if blocked_at == "retry":
+                assert await a.get_authorization_header(SERVER) == "Bearer access-1"
+            return await a.get_authorization_header(SERVER)
+
         with ThreadPoolExecutor(max_workers=2) as executor:
-            first = executor.submit(lambda: asyncio.run(a.get_authorization_header(SERVER)))
-            assert server.started.wait(10), "replica A never reached the token endpoint"
-            second = executor.submit(lambda: asyncio.run(b.get_authorization_header(SERVER)))
+            first = executor.submit(lambda: asyncio.run(get_token()))
+            try:
+                assert server.started.wait(10), "replica A never reached the token endpoint"
+                if blocked_at != "response":
+                    server.finish_response.set()
+                    assert saving.wait(10)
+                # Three full leases pass before replica B tries to take over.
+                for _ in range(6):
+                    now += 0.3
+                    renewed.clear()
+                    assert renewed.wait(5), f"lost renewal during {blocked_at}"
+                second = executor.submit(lambda: asyncio.run(b.get_authorization_header(SERVER)))
+                assert peer_waiting.wait(5), "replica B did not observe the extended lease"
+            finally:
+                server.finish_response.set()
+                finish_save.set()
             assert first.result(timeout=20) == "Bearer access-1"
             assert second.result(timeout=20) == "Bearer access-1"
     assert server.requests == ["refresh-0"]
     (row,) = _rows(session_factory)
     assert (row.version, row.refresh_lease_owner) == (1, None)
     assert cipher.decrypt_text(row.refresh_token_enc) == "refresh-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_write", [False, True])
+async def test_cancel_during_rotation_waits_for_storage_and_keeps_the_new_token(session_factory, cipher, endpoint, monkeypatch, fail_write):
+    replica = _replica(session_factory, cipher)
+    repo = replica._token_store._repo
+    write = repo.write
+    saving = asyncio.Event()
+    finish = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def held_write(*args, **kwargs):
+        loop.call_soon_threadsafe(saving.set)
+        assert finish.wait(10)
+        if fail_write:
+            raise sa.exc.OperationalError("UPDATE mcp_oauth_tokens", {}, Exception("database is unavailable"))
+        return write(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "write", held_write)
+        request = asyncio.create_task(replica.get_authorization_header(SERVER))
+        try:
+            await asyncio.wait_for(saving.wait(), 10)
+            for _ in range(2):
+                request.cancel()
+                await asyncio.sleep(0)
+                assert not request.done()
+        finally:
+            finish.set()
+            outcome = await asyncio.gather(request, return_exceptions=True)
+    assert isinstance(outcome[0], asyncio.CancelledError)
+    (row,) = _rows(session_factory)
+    assert row.refresh_lease_owner is None
+    if fail_write:
+        # The next refresh first persists the rotation missed during the outage.
+        _expire_access_tokens()
+        assert await replica.get_authorization_header(SERVER) == "Bearer access-2"
+        assert endpoint.refresh_requests == ["refresh-0", "refresh-1"]
+    else:
+        assert await _replica(session_factory, cipher).get_authorization_header(SERVER) == "Bearer access-1"
+        assert endpoint.refresh_requests == ["refresh-0"]
 
 
 @pytest.mark.asyncio

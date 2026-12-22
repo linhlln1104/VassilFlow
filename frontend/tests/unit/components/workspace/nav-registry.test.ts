@@ -24,6 +24,8 @@ test("registry defines the shipped menu in order", () => {
     "scheduled-tasks",
     "usage",
     "capabilities",
+    "work",
+    "inbox",
   ]);
 });
 
@@ -59,6 +61,8 @@ test("search and the page entries are configurable", () => {
     "scheduled-tasks",
     "usage",
     "capabilities",
+    "work",
+    "inbox",
   ]);
 });
 
@@ -80,6 +84,30 @@ test("usage is enabled only with runs:read outside static mode", () => {
   expect(
     usage?.isEnabled?.(ctx({ user: userWithRuns, staticMode: true })),
   ).toBe(false);
+});
+
+test("work and inbox follow the work board switch outside static mode", () => {
+  for (const key of ["work", "inbox"]) {
+    const entry = NAV_ITEMS.find((item) => item.key === key);
+    expect(entry, key).toBeDefined();
+    expect(entry?.isEnabled?.(ctx()), key).toBe(false);
+    expect(entry?.isEnabled?.(ctx({ workBoard: true })), key).toBe(true);
+    expect(
+      entry?.isEnabled?.(ctx({ workBoard: true, staticMode: true })),
+      key,
+    ).toBe(false);
+  }
+});
+
+test("the work entry is active on board pages but not on the inbox", () => {
+  const work = NAV_ITEMS.find((item) => item.key === "work");
+  const inbox = NAV_ITEMS.find((item) => item.key === "inbox");
+  if (work?.target.kind !== "link" || inbox?.target.kind !== "link") {
+    throw new Error("work and inbox are links");
+  }
+  expect(work.target.matches("/workspace/work/teams")).toBe(true);
+  expect(work.target.matches("/workspace/work/inbox")).toBe(false);
+  expect(inbox.target.matches("/workspace/work/inbox")).toBe(true);
 });
 
 test("agents stays reachable: the catalog works without custom-agent management", () => {

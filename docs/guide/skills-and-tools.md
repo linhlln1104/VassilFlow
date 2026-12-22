@@ -740,8 +740,11 @@ make extension-install SOURCE="$PWD/examples/vassilflow-extension-workflows"
 The [script workflows extension](../../examples/vassilflow-extension-workflows/README.md)
 adds inspectable JavaScript orchestration through full AgentRuns, background launch,
 bounded parallel execution, progress, retained results and cancellation. It is
-disabled by default and requires a POSIX Gateway and operator-authorized Agent
-references. Versioned definitions, retained step outputs, live-process pause/resume
+disabled by default and requires operator-authorized Agent references. The
+Gateway supports Linux, macOS and native Windows. On Windows, use CPython 3.12
+x64 and allow the isolated worker to join a CPU-limited Windows Job Object.
+See [Windows deployment](deployment.md) for the PostgreSQL event loop.
+Versioned definitions, retained step outputs, live-process pause/resume
 and authenticated human checkpoints support staged inspection reports. Confirmation
 binds the exact retained output or captured file version (SHA-256); preview and
 downstream reads use the same immutable bytes. Each child retains host-generated

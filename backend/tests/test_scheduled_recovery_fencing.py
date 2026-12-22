@@ -216,14 +216,20 @@ async def test_scheduled_publication_rejects_changed_lifecycle(recovery_db, path
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing", ["incarnation", "revision", "unclaimed"])
 async def test_strict_takeover_identity_contract(recovery_db, missing):
+    """Only off mode accepts a legacy takeover without an incarnation.
+
+    A supplied incarnation binds the publisher to the retention revision
+    in both modes. A losing claim never grants publication rights.
+    """
     db = recovery_db
-    if db.mode != "strict":
-        pytest.skip("missing identity is only forbidden by the strict protocol")
     _, before = await prepare_recovery(db, "active")
     claimed = await db.runs.claim_for_takeover("run", grace_seconds=0, error="expired")
     assert claimed
+    if missing == "unclaimed":
+        claimed = await db.runs.claim_for_takeover("run", grace_seconds=0, error="second claimant")
+        assert not claimed
     target = db.publisher.authorize_takeover(
-        claimed=claimed if missing != "unclaimed" else False,
+        claimed=claimed,
         thread_id="thread",
         run_id="run",
         user_id="alice",
@@ -235,9 +241,14 @@ async def test_strict_takeover_identity_contract(recovery_db, missing):
         assert target is None
     else:
         assert target is not None
-        assert await db.publisher.publish(target) == TerminalEventConfirmation.UNKNOWN
+        confirmation = await db.publisher.publish(target)
         with pytest.raises(RecoveryTerminalTargetConsumed):
             await db.publisher.publish(target)
+        if db.mode == "off" and missing == "incarnation":
+            assert confirmation == TerminalEventConfirmation.CONFIRMED_NEW
+            await assert_recovered_events(db)
+            return
+        assert confirmation == TerminalEventConfirmation.UNKNOWN
     assert await db.events.list_events("thread", "run", user_id=None) == []
 
 

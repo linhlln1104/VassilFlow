@@ -4165,6 +4165,7 @@ def test_branch_seeds_run_events_with_parent_history(monkeypatch, mode) -> None:
     from vassilflow.runtime.events.store.memory import MemoryRunEventStore
 
     app, _store, checkpointer = _build_thread_app()
+    app.include_router(thread_runs.router)
     custom_factory = _wire_extension_agent(monkeypatch, app, checkpointer, mode)
     event_store = MemoryRunEventStore()
     app.state.run_event_store = event_store
@@ -4185,6 +4186,18 @@ def test_branch_seeds_run_events_with_parent_history(monkeypatch, mode) -> None:
         )
         assert branch_response.status_code == 200, branch_response.text
         branch_thread_id = branch_response.json()["thread_id"]
+
+        # The inherited turn is editable before any run exists in the child.
+        edit = client.post(
+            f"/api/threads/{branch_thread_id}/runs/edit-regenerate/prepare",
+            json={"human_message_id": "h1", "replacement_text": "revised question"},
+        )
+        assert edit.status_code == 200, edit.text
+        prepared = edit.json()
+        assert prepared["target_run_id"] == f"branch-seed-{branch_thread_id}-1"
+        assert prepared["metadata"]["regenerate_from_run_id"] == prepared["target_run_id"]
+        assert prepared["metadata"]["regenerate_from_message_id"] == "a1"
+        assert prepared["input"]["messages"][0]["content"] == [{"type": "text", "text": "revised question"}]
 
     rows = asyncio.run(event_store.list_messages(branch_thread_id, user_id=None))
 

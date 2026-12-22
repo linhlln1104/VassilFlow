@@ -42,6 +42,10 @@ class Recovery:
         from .service import identity
 
         async with self.launch_lock:
+            # Shutdown snapshots workers under this lock. Both session and
+            # unattended recovery can have been waiting behind that snapshot.
+            if not self.available:
+                raise ValueError("Workflow service unavailable or disabled")
             record = await asyncio.to_thread(self.store.get, owner, run_id)
             if run_id in self.entries:
                 return {"run_id": run_id, "status": record["status"]}

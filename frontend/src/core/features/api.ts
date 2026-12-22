@@ -40,6 +40,42 @@ export interface FeaturesResponse {
   thread_activity?: {
     available?: boolean;
   };
+  /** The work board, agent teams, roster and inbox (`/api/work/*`). */
+  work_board?: boolean;
+  /** Read-only view of the harness sections of config.yaml. */
+  harness?: {
+    progress_guard?: boolean;
+    step_budget?: boolean;
+    compaction_rearm_fraction?: number | null;
+    handoff_sections?: boolean;
+    write_check?: boolean;
+    run_verdict?: boolean;
+    judge?: boolean;
+    data_policy?: string;
+    harness_search?: boolean;
+    harness_apply_approved?: boolean;
+    model_routing?: boolean;
+    auto_delegate?: boolean;
+    parallel_subtasks?: number;
+  };
+}
+
+export interface HarnessSettings {
+  progressGuard: boolean;
+  stepBudget: boolean;
+  /** Share of growth before compaction runs again; null when re-arm is off. */
+  compactionRearmFraction: number | null;
+  handoffSections: boolean;
+  writeCheck: boolean;
+  runVerdict: boolean;
+  judge: boolean;
+  dataPolicy: "any" | "local_only";
+  harnessSearch: boolean;
+  harnessApplyApproved: boolean;
+  modelRouting: boolean;
+  autoDelegate: boolean;
+  /** Subtasks of one work item that may run at the same time. */
+  parallelSubtasks: number;
 }
 
 export interface ScheduledTasksFeature {
@@ -184,4 +220,54 @@ export async function fetchThreadActivityFeature(): Promise<ThreadActivityFeatur
     available: features.thread_activity?.available === true,
     sidebarRunStatus: features.sidebar_run_status === true,
   };
+}
+
+/**
+ * The work board (`work_board.enabled` with a database). Off when an older
+ * backend sends no flag, so nothing calls `/api/work/*` there.
+ */
+export function normalizeWorkBoardEnabled(features: FeaturesResponse): boolean {
+  return features.work_board === true;
+}
+
+export async function fetchWorkBoardEnabled(): Promise<boolean> {
+  return normalizeWorkBoardEnabled(await fetchFeatures());
+}
+
+/**
+ * The harness block, or null when the server does not send one (an older
+ * Gateway). Anything that is not exactly `true` reads as off.
+ */
+export function normalizeHarnessSettings(
+  features: FeaturesResponse,
+): HarnessSettings | null {
+  const harness = features.harness;
+  if (!harness || typeof harness !== "object") {
+    return null;
+  }
+  const fraction = harness.compaction_rearm_fraction;
+  const parallel = harness.parallel_subtasks;
+  return {
+    progressGuard: harness.progress_guard === true,
+    stepBudget: harness.step_budget === true,
+    compactionRearmFraction:
+      typeof fraction === "number" && Number.isFinite(fraction) && fraction > 0
+        ? fraction
+        : null,
+    handoffSections: harness.handoff_sections === true,
+    writeCheck: harness.write_check === true,
+    runVerdict: harness.run_verdict === true,
+    judge: harness.judge === true,
+    dataPolicy: harness.data_policy === "local_only" ? "local_only" : "any",
+    harnessSearch: harness.harness_search === true,
+    harnessApplyApproved: harness.harness_apply_approved === true,
+    modelRouting: harness.model_routing === true,
+    autoDelegate: harness.auto_delegate === true,
+    parallelSubtasks:
+      typeof parallel === "number" && parallel > 1 ? parallel : 1,
+  };
+}
+
+export async function fetchHarnessSettings(): Promise<HarnessSettings | null> {
+  return normalizeHarnessSettings(await fetchFeatures());
 }

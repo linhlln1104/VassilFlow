@@ -93,7 +93,6 @@ import {
   isHiddenFromUIMessage,
   type FileInMessage,
 } from "@/core/messages/utils";
-import { useModels } from "@/core/models/hooks";
 import {
   getReasoningEffortOptions,
   getResolvedMode,
@@ -104,6 +103,8 @@ import {
   resolveReasoningEffort,
   supportsThinking as modelSupportsThinking,
 } from "@/core/models/reasoning";
+import { modelChoiceContext } from "@/core/models/strategies";
+import { useModelChoices } from "@/core/models/use-model-choices";
 import { attachProjectDocument } from "@/core/projects/api";
 import {
   retireProjectAttachments,
@@ -228,6 +229,7 @@ import {
   ModelPickerContent,
   ModelPickerTrigger,
 } from "./model-picker-content";
+import { ModelPickerFooter } from "./model-picker-footer";
 import { ReferenceAttachmentSummary, useMaybeSidecar } from "./sidecar";
 import { textOnlyPromptEvents } from "./text-only-prompt-events";
 import { ToolApprovalMode } from "./tool-approval-mode";
@@ -486,7 +488,7 @@ export function InputBox({
   /** Called when the composition popover opens, to refresh the snapshot. */
   onContextUsageOpen?: () => void;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const [selectedRunInputMode, setRunInputMode] =
     useState<RunInputMode>("queue");
   const runInputMode = managedWorkerMode ? "queue" : selectedRunInputMode;
@@ -514,7 +516,8 @@ export function InputBox({
   const mentionInFlight = useRef(false);
   const dismissedMention = useRef<string | null>(null);
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
-  const { models } = useModels();
+  const modelChoices = useModelChoices(projectId);
+  const { choices: models, defaultChoice } = modelChoices;
   const { user } = useAuth();
   const { thread, isMock } = useThread();
   const { attachments, textInput } = usePromptInputController();
@@ -953,13 +956,16 @@ export function InputBox({
       models.find((model) => model.name === threadModelName) ??
       models.find((model) => model.name === savedModelName);
     if (preferred || agentSkillsLoading) return preferred;
-    return models.find((model) => model.name === defaultModelName) ?? models[0];
+    return (
+      models.find((model) => model.name === defaultModelName) ?? defaultChoice
+    );
   }, [
     models,
     threadModelName,
     savedModelName,
     agentSkillsLoading,
     defaultModelName,
+    defaultChoice,
   ]);
   const agentModelUnavailable =
     !managedWorkerMode && isCustomAgentChat && !selectedModel;
@@ -1622,8 +1628,7 @@ export function InputBox({
         signal,
         agentName:
           typeof context.agent_name === "string" ? context.agent_name : null,
-        modelName:
-          typeof context.model_name === "string" ? context.model_name : null,
+        modelName: modelChoiceContext(context.model_name).model_name ?? null,
       });
       if (
         !isCurrentGoalRequest(compactRequestStateRef.current, request, threadId)
@@ -2876,8 +2881,9 @@ export function InputBox({
       const result = await polishInputDraft(
         {
           text: polishTextWithReferences(originalText),
-          locale,
           thread_id: threadId,
+          // A new chat has no thread row that names its project yet.
+          ...(projectId ? { project_id: projectId } : {}),
         },
         { signal: controller.signal },
       );
@@ -2958,7 +2964,7 @@ export function InputBox({
   }, [
     focusSuggestionPlaceholder,
     inputPolishDisabled,
-    locale,
+    projectId,
     setPromptHistoryValue,
     suggestionPlaceholderFor,
     t.inputBox.inputPolishFailed,
@@ -3390,7 +3396,7 @@ export function InputBox({
       body: JSON.stringify({
         messages: recent,
         n: maxFollowupSuggestions,
-        model_name: context.model_name ?? undefined,
+        model_name: modelChoiceContext(context.model_name).model_name,
       }),
       signal: controller.signal,
     })
@@ -4214,7 +4220,7 @@ export function InputBox({
               <ContextUsageRing
                 breakdown={contextUsageBreakdown}
                 contextWindow={selectedModel?.context_window}
-                modelName={selectedModel?.name}
+                modelName={modelChoiceContext(selectedModel?.name).model_name}
                 onOpen={onContextUsageOpen}
               />
             )}
@@ -4246,16 +4252,26 @@ export function InputBox({
                       <span className="flex-1 truncate text-left text-xs font-normal">
                         {agentModelUnavailable
                           ? t.modelPicker.title
-                          : selectedModel?.display_name}
+                          : (selectedModel?.display_name ??
+                            (modelChoices.localModelsOnly
+                              ? t.modelPicker.title
+                              : null))}
                       </span>
                     </div>
                   </PromptInputButton>
                 </ModelPickerTrigger>
                 <ModelPickerContent
                   open={modelDialogOpen}
-                  models={models}
+                  models={modelChoices.models}
+                  strategies={modelChoices.strategies}
                   selectedModelName={selectedModel?.name}
                   onModelSelect={handleModelSelect}
+                  footer={
+                    <ModelPickerFooter
+                      choices={modelChoices}
+                      threadId={isWelcomeMode ? null : threadId}
+                    />
+                  }
                 />
               </ModelPicker>
             )}

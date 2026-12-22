@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import re
+from collections import Counter
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -8,22 +10,29 @@ from pydantic import BaseModel, Field
 import vassilflow.utils.llm_text as llm_text
 from app.gateway.authz import _is_internal_caller, authorize_model_use, require_permission
 from app.gateway.deps import get_config, get_current_user_from_request
+from app.gateway.project_model_policy import thread_model_policy
 from vassilflow.agents.middlewares.model_length_termination_detectors import (
     OllamaLengthDetector,
     default_detectors,
 )
 from vassilflow.config.app_config import AppConfig
+from vassilflow.models.data_policy import ModelDataPolicyError
 from vassilflow.utils.oneshot_llm import run_oneshot_llm_detailed
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["input-polish"])
 
+# The composer protects ambiguous mentions with numbered placeholders. Also
+# match invented names so model-generated references never enter the draft.
+_REFERENCE = re.compile(r"\[\[VASSILFLOW_REF_[^\[\]\r\n]*\]\]")
+
 
 class InputPolishRequest(BaseModel):
     text: str = Field(..., description="Draft text currently shown in the composer")
-    locale: str | None = Field(default=None, description="Optional UI locale hint")
-    thread_id: str | None = Field(default=None, description="Optional thread id for tracing only")
+    locale: str | None = Field(default=None, description="Legacy UI locale, ignored when rewriting the draft")
+    thread_id: str | None = Field(default=None, description="Thread the draft is for; its project's data policy applies")
+    project_id: str | None = Field(default=None, max_length=64, description="Project of a chat that has no thread yet; its data policy applies")
 
 
 class InputPolishResponse(BaseModel):
@@ -48,24 +57,25 @@ def _clean_rewritten_text(text: str) -> str:
     return candidate.strip()
 
 
-def _build_system_instruction() -> str:
+def _build_system_instruction(*, has_references: bool) -> str:
+    reference_rule = "Copy each [[VASSILFLOW_REF_...]] placeholder exactly once and keep it attached to the same clause if you reorder the draft.\n" if has_references else ""
     return (
         "You are VassilFlow's pre-send prompt optimizer.\n"
         "Rewrite the user's rough draft into a clearer instruction for an AI agent before it is sent.\n"
         "Do not answer the task.\n"
-        "Preserve the user's language, intent, entities, file paths, URLs, code blocks, and any leading slash command prefix exactly.\n"
-        "Copy each [[VASSILFLOW_REF_...]] placeholder exactly once and keep it attached to the same clause if you reorder the draft.\n"
+        "Write in the same language as the draft. Never translate it, even if the draft asks for a translation. Keep multilingual drafts multilingual.\n"
+        "Preserve the user's intent, entities, file paths, URLs, code blocks, and any leading slash command prefix exactly.\n"
+        f"{reference_rule}"
         "Improve the draft by making the goal, scope, constraints, and desired output explicit when they are implied by the draft.\n"
-        "For vague quality words such as 'better', 'good-looking', or 'polished', translate them into concrete but generic quality criteria.\n"
+        "For vague quality words such as 'better', 'good-looking', or 'polished', use concrete but generic quality criteria.\n"
         "Do not invent facts, business context, tools, file names, dates, metrics, or user preferences that are not implied.\n"
         "Prefer one concise paragraph or a short bullet list. Keep it under 180 words unless the original draft is longer.\n"
         "Output only the rewritten draft, with no markdown wrapper, explanation, or alternatives."
     )
 
 
-def _build_user_content(text: str, locale: str | None) -> str:
-    locale_hint = locale.strip() if locale else "same language as the draft"
-    return f"Locale hint: {locale_hint}\n\nRewrite this draft while preserving its intent:\n<draft>\n{text}\n</draft>"
+def _build_user_content(text: str) -> str:
+    return f"Rewrite this draft in its original language. Preserve its intent.\n<draft>\n{text}\n</draft>"
 
 
 @router.post(
@@ -103,16 +113,22 @@ async def polish_input(
         is_internal=_is_internal_caller(request, user),
         app_config=config,
     )
+    references = Counter(_REFERENCE.findall(text))
     try:
-        result = await run_oneshot_llm_detailed(
-            system_instruction=_build_system_instruction(),
-            user_content=_build_user_content(text, body.locale),
-            run_name="input_polish",
-            app_config=config,
-            model_name=model_name,
-            thread_id=body.thread_id,
-        )
+        async with thread_model_policy(request, body.thread_id, project_id=body.project_id):
+            result = await run_oneshot_llm_detailed(
+                system_instruction=_build_system_instruction(has_references=bool(references)),
+                user_content=_build_user_content(text),
+                run_name="input_polish",
+                app_config=config,
+                model_name=model_name,
+                thread_id=body.thread_id,
+            )
         rewritten = _clean_rewritten_text(result.text)
+    except HTTPException:
+        raise
+    except ModelDataPolicyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     except Exception as exc:
         logger.exception("Failed to polish input: thread_id=%s err=%s", body.thread_id, exc)
         raise HTTPException(status_code=503, detail="Failed to polish input") from exc
@@ -123,6 +139,9 @@ async def polish_input(
 
     if not rewritten:
         raise HTTPException(status_code=503, detail="Failed to polish input")
+
+    if Counter(_REFERENCE.findall(rewritten)) != references:
+        return InputPolishResponse(rewritten_text=text, changed=False)
 
     return InputPolishResponse(
         rewritten_text=rewritten,

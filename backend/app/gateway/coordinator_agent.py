@@ -12,6 +12,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import RetryPolicy
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from vassilflow.agents.lead_agent.agent import _resolve_model_name
 from vassilflow.agents.middlewares.pii_redaction_middleware import redact_message_content
 from vassilflow.models.factory import create_chat_model
 
@@ -65,7 +66,44 @@ _PLANNING_PROMPT = SystemMessage(
 )
 
 
-def build_coordinator_factory(workers, owner, task_id, execution_id, grant_id, assistant_id, check_model_access):
+def planner_model_request(assistant_id: str | None, settings: dict | None, *, user_id: str, app_config) -> str | None:
+    """Return the model name the root's Agent would request: the task's, else the Agent's own.
+
+    The Worker lead agent resolves ``model_name`` from the run, then the Agent
+    definition, then the default. The planner follows the same order so that
+    planning, its model:use check and the Workers it plans for agree.
+    """
+    from app.gateway.services import custom_agent_name
+    from vassilflow.config.agents_config import load_agent_config
+    from vassilflow.config.builtin_agents import get_builtin_agent, resolve_builtin_agent_config
+
+    requested = (settings or {}).get("model_name")
+    if isinstance(requested, str) and requested:
+        return requested
+    try:
+        name = custom_agent_name(assistant_id)
+    except ValueError:
+        return None
+    if name is None:
+        return None
+    if get_builtin_agent(name) is not None:
+        agent_config = resolve_builtin_agent_config(name, app_config)
+    else:
+        try:
+            agent_config = load_agent_config(name, user_id=user_id)
+        except FileNotFoundError:
+            agent_config = None
+    return agent_config.model if agent_config is not None and agent_config.model else None
+
+
+def build_coordinator_factory(workers, owner, task_id, execution_id, grant_id, assistant_id, check_model_access, model_name=None):
+    """Build the planner graph.
+
+    The planner runs on the task's requested model, resolved like the Workers'
+    lead agent resolves it, so planning and work use the same model and the
+    same model:use check.
+    """
+
     def factory(*, config, app_config):
         async def submit_task_decision(tasks: list[PlannedTask], *, run_id: str):
             """Commit subtasks and their dependencies as one decision."""
@@ -90,8 +128,10 @@ def build_coordinator_factory(workers, owner, task_id, execution_id, grant_id, a
         inspect_tool = StructuredTool.from_function(coroutine=inspect_task)
 
         async def invoke_plan(state: MessagesState, *, after_inspection: bool):
-            await check_model_access(app_config)
-            model = await asyncio.to_thread(create_chat_model, app_config=app_config, attach_tracing=False)
+            # With no models configured, the factory's own no-model handling stays authoritative.
+            name = _resolve_model_name(model_name, app_config=app_config) if app_config.models else None
+            await check_model_access(app_config, name)
+            model = await asyncio.to_thread(create_chat_model, name=name, app_config=app_config, attach_tracing=False)
             tools = [decision_tool] if after_inspection else [inspect_tool, decision_tool]
             binding = model.bind_tools(tools)
             messages = [message for message in state["messages"] if isinstance(message, HumanMessage)]

@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -18,6 +18,22 @@ from vassilflow.runtime.runs.worker import RunContext, run_agent
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+async def _wait_for_graph_entry(record, started):
+    # Cold imports and graph assembly happen before the node can participate
+    # in the race. Bound startup independently of the controlled lease clock.
+    ready = asyncio.create_task(started.wait())
+    try:
+        done, _ = await asyncio.wait((ready, record.task), timeout=60, return_when=asyncio.FIRST_COMPLETED)
+        if record.task in done:
+            await record.task
+            pytest.fail(f"Worker exited before reaching the blocked node: {record.status}, {record.error}")
+        assert ready in done, "Worker did not enter the graph during startup"
+        assert not record.ownership_lost
+    finally:
+        ready.cancel()
+        await asyncio.gather(ready, return_exceptions=True)
 
 
 @pytest.mark.anyio
@@ -101,8 +117,7 @@ async def test_real_worker_atomic_replacement_retains_finalization_authority(sto
         return result
 
     try:
-        # The first graph invocation can include cold imports on a loaded worker.
-        await asyncio.wait_for(started.wait(), ownership.lease_seconds)
+        await _wait_for_graph_entry(record, started)
         if stale_renewal_race:
             stale_renewal = asyncio.create_task(manager._renew_leases())
             await asyncio.wait_for(stale_renewal_entered.wait(), 2)
@@ -186,7 +201,7 @@ async def test_real_worker_atomic_replacement_retains_finalization_authority(sto
 
 
 @pytest.mark.anyio
-async def test_fenced_worker_does_not_begin_rollback_checkpoint_writes(store):
+async def test_fenced_worker_does_not_begin_rollback_checkpoint_writes(store, run_lease_clock):
     manager = RunManager(store=store, worker_id="owner", run_ownership_config=RunOwnershipConfig(heartbeat_enabled=True, lease_seconds=5, grace_seconds=0))
     record = await manager.create_or_reject("thread", user_id="review")
     started = asyncio.Event()
@@ -218,16 +233,18 @@ async def test_fenced_worker_does_not_begin_rollback_checkpoint_writes(store):
         )
     )
     try:
-        await asyncio.wait_for(started.wait(), 2)
+        await _wait_for_graph_entry(record, started)
         before = await graph.aget_state(config)
+        assert [m.content for m in before.values["messages"]] == ["before", "cancelled input"]
         # A rollback intent may already be local when its execution lease is
         # lost. Cancellation delivered by fencing cannot grant rollback rights.
         record.abort_action = "rollback"
-        record.lease_expires_at = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        run_lease_clock.current = datetime.fromisoformat(record.lease_expires_at) + timedelta(seconds=1)
         await manager._renew_leases()
         await asyncio.wait_for(record.task, 2)
         assert record.ownership_lost
         after = await graph.aget_state(config)
+        assert after.config["configurable"]["checkpoint_id"] == before.config["configurable"]["checkpoint_id"]
         assert after.values == before.values
         completion.assert_not_awaited()
     finally:

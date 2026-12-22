@@ -5,6 +5,7 @@ import { describe, expect, it } from "@rstest/core";
 
 import {
   builtinSkillPresentation,
+  builtinSkillPresentationVi,
   presentSkill,
 } from "@/components/workspace/capabilities/skill-presentation";
 import type { Skill } from "@/core/skills/type";
@@ -32,6 +33,22 @@ describe("skill card presentation", () => {
       (name) => !publicSkillNames.includes(name),
     );
     expect(staleNames).toEqual([]);
+    expect(Object.keys(builtinSkillPresentationVi).sort()).toEqual(
+      Object.keys(builtinSkillPresentation).sort(),
+    );
+  });
+
+  it("shows the curated Vietnamese title and keeps the curated icon", () => {
+    const presented = presentSkill(skill("deep-research"), "vi-VN");
+    expect(presented.title).toBe("Nghiên cứu chuyên sâu");
+    expect(presented.icon).toBe(
+      builtinSkillPresentation["deep-research"]!.icon,
+    );
+    expect(presentSkill(skill("deep-research", "custom"), "vi-VN")).toEqual({
+      title: "deep-research",
+      description: "Current description from the skill manifest.",
+      icon: undefined,
+    });
   });
 
   it("keeps source names and descriptions for English cards", () => {

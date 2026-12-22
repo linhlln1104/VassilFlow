@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, rs } from "@rstest/core";
+import { afterEach, beforeEach, describe, expect, it, rs } from "@rstest/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
@@ -100,6 +100,27 @@ function buildTree(
     </I18nProvider>
   );
 }
+
+// The panel's thread stream fetches the sidecar thread's history as soon as it
+// has an id. The mock backend knows no `sidecar-thread-1`, so without this
+// stub the request rejects after the assertions and fails the file.
+beforeEach(() => {
+  const baseFetch = globalThis.fetch;
+  rs.spyOn(globalThis, "fetch").mockImplementation(
+    (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url.includes("/threads/sidecar-thread-1/history")) {
+        return Promise.resolve(Response.json([]));
+      }
+      return baseFetch(input, init);
+    },
+  );
+});
 
 afterEach(() => {
   rs.restoreAllMocks();

@@ -112,6 +112,7 @@ class DeerMem(MemoryManager):
     # cannot be used with mode="tool".
     supports_search: ClassVar[bool] = True
     supports_agent_scoped_management: ClassVar[bool] = True
+    supports_project_only_writes: ClassVar[bool] = True
 
     def model_post_init(self, __context: Any) -> None:
         """Construct DeerMem's dependencies from ``self.backend_config``.

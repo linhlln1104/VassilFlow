@@ -21,7 +21,7 @@ skills. Legacy skills are mounted at ``/mnt/skills/legacy/<name>/`` in
 the sandbox so their supporting files (references, templates, scripts,
 assets) are accessible to the agent.
 
-Enabled/disabled state for CUSTOM and LEGACY skills is stored per-user in
+Enabled/disabled state for CUSTOM, LEGACY and INTEGRATION skills is stored per-user in
 ``_skill_states.json`` (keyed by skill name). PUBLIC skill state remains
 global in ``extensions_config.json``. This prevents cross-user bleed when
 two users own same-named custom skills.
@@ -35,7 +35,9 @@ import json
 import logging
 import os
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from vassilflow.constants import DEFAULT_SKILLS_CONTAINER_PATH
@@ -43,11 +45,40 @@ from vassilflow.skills.diagnostics import SkillLoadDiagnostic
 from vassilflow.skills.parser import parse_skill_file
 from vassilflow.skills.permissions import make_skill_written_path_sandbox_readable
 from vassilflow.skills.storage.local_skill_storage import LocalSkillStorage
-from vassilflow.skills.storage.skill_storage import SKILL_MD_FILE, walk_skill_directories
+from vassilflow.skills.storage.skill_storage import SKILL_MD_FILE, SkillStorage, walk_skill_directories
 from vassilflow.skills.types import SkillCategory
 from vassilflow.utils.atomic_write import cleanup_failed_atomic_write, replace_file, retry_windows_sharing
 
 logger = logging.getLogger(__name__)
+
+type _SkillStates = dict[str, dict[str, bool]]
+_state_snapshot: ContextVar[tuple[UserScopedSkillStorage, _SkillStates | None] | None] = ContextVar("skill_state_snapshot", default=None)
+
+
+@contextmanager
+def skill_state_snapshot(storage: SkillStorage | None) -> Iterator[frozenset[str] | None]:
+    """Use the same settings for cache identity and catalog loading.
+
+    Only explicit disables affect a readable catalog. An unreadable file
+    has its own identity (None), distinct from a missing or empty file.
+    """
+    if not isinstance(storage, UserScopedSkillStorage):
+        yield frozenset()
+        return
+    states = storage._read_skill_states()
+    token = _state_snapshot.set((storage, states))
+    try:
+        yield None if states is None else frozenset(name for name, entry in states.items() if not entry["enabled"])
+    finally:
+        _state_snapshot.reset(token)
+
+
+class SkillStateUnavailableError(OSError):
+    """A toggle cannot safely update the user's saved skill states."""
+
+
+def _is_enabled(states: _SkillStates | None, name: str) -> bool:
+    return states is not None and (name not in states or states[name]["enabled"])
 
 
 class UserScopedSkillStorage(LocalSkillStorage):
@@ -93,48 +124,43 @@ class UserScopedSkillStorage(LocalSkillStorage):
         self._skill_states_file: Path = self._user_skills_root / "_skill_states.json"
 
     # ------------------------------------------------------------------
-    # Per-user skill enabled state (CUSTOM / LEGACY only)
+    # Per-user skill enabled state (CUSTOM / LEGACY / INTEGRATION)
     # ------------------------------------------------------------------
 
-    def _read_skill_states(self) -> dict[str, dict[str, bool]]:
-        """Read per-user skill enabled states from ``_skill_states.json``.
+    def _read_skill_states(self) -> _SkillStates | None:
+        snapshot = _state_snapshot.get()
+        if snapshot is not None and snapshot[0] is self:
+            return snapshot[1]
+        return self._read_skill_states_from_disk()
 
-        Returns a dict keyed by skill name, each value being
-        ``{"enabled": True/False}``.  Returns an empty dict if the file
-        does not exist or cannot be decoded.
+    def _read_skill_states_from_disk(self) -> _SkillStates | None:
+        """Read one snapshot for a listing, projection signature or toggle.
 
-        Undecodable bytes degrade to "no overrides", i.e. FAIL OPEN: every
-        skill the user had disabled reads as enabled again.  That matches what
-        malformed JSON already did, and it is deliberate - the alternative,
-        denying every custom skill, locks a user out of their own tree over one
-        stray byte.  ``sandbox/tools.py::_is_disabled_skill_path`` says corrupt
-        state must fail CLOSED on purpose: it decides access for one already
-        named skill, where denying is the safe verdict.  The two are not in
-        conflict; do not "align" them without deciding which side loses data.
+        A missing file means no overrides. An unreadable snapshot returns
+        ``None`` so readers fail closed, projections refresh upon recovery and
+        writers never replace saved overrides with a partial set.
         """
-        if not self._skill_states_file.exists():
-            return {}
         try:
-            with retry_windows_sharing(lambda: open(self._skill_states_file, encoding="utf-8")) as f:
+            try:
+                stream = retry_windows_sharing(lambda: open(self._skill_states_file, encoding="utf-8-sig"))
+            except FileNotFoundError:
+                return {}
+            with stream as f:
                 data = json.load(f)
-            if isinstance(data, dict):
-                return data
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
-            # A decode failure means the user's disabled set is discarded, and the
-            # next toggle rewrites this file: keep the reason in the log.
-            logger.warning("Failed to read skill states file %s: %s", self._skill_states_file, exc)
-        return {}
+        except (OSError, ValueError, RecursionError) as exc:
+            logger.warning("Could not read per-user skill states (%s)", type(exc).__name__)
+            return None
+        if not isinstance(data, dict) or any(not isinstance(entry, dict) or not isinstance(entry.get("enabled"), bool) for entry in data.values()):
+            logger.warning("Invalid per-user skill state format")
+            return None
+        return data
 
-    def _write_skill_states(self, states: dict[str, dict[str, bool]]) -> None:
+    def _write_skill_states(self, states: _SkillStates) -> None:
         """Persist per-user skill enabled states to ``_skill_states.json``.
 
         Atomic write via a temp file in the same directory followed by
         ``Path.replace`` (POSIX-atomic on the same filesystem). Without this,
-        a crash/SIGTERM/disk-full mid-write would leave the file truncated
-        or empty; ``_read_skill_states`` would then return ``{}`` and
-        ``get_skill_enabled_state`` would silently re-enable every skill
-        the user had disabled. Mirrors the pattern used by
-        ``LocalSkillStorage.write_custom_skill`` in this same module.
+        a crash or disk-full error could destroy unrelated toggles.
         """
         self._user_skills_root.mkdir(parents=True, exist_ok=True)
         fd, tmp_path_str = tempfile.mkstemp(
@@ -156,21 +182,22 @@ class UserScopedSkillStorage(LocalSkillStorage):
     def get_skill_enabled_state(self, skill_name: str) -> bool:
         """Return the enabled state for a custom/legacy skill.
 
-        Default is ``True`` (newly created skills are enabled by default).
+        New skills default to enabled when the state is readable.
         """
-        states = self._read_skill_states()
-        entry = states.get(skill_name)
-        if entry is None:
-            return True
-        return entry.get("enabled", True)
+        return _is_enabled(self._read_skill_states(), skill_name)
 
     def set_skill_enabled_state(self, skill_name: str, enabled: bool) -> None:
         """Set the enabled state for a custom/legacy skill and persist."""
         removal_names = (skill_name,) if not enabled else ()
         with self._skill_projection_mutation(remove_names=removal_names, names=(skill_name,)):
-            states = self._read_skill_states()
+            states = self._read_skill_states_from_disk()
+            if states is None:
+                raise SkillStateUnavailableError("Cannot read the saved skill settings.")
             states[skill_name] = {"enabled": enabled}
-            self._write_skill_states(states)
+            try:
+                self._write_skill_states(states)
+            except OSError as exc:
+                raise SkillStateUnavailableError("Cannot save the skill settings.") from exc
 
     # ------------------------------------------------------------------
     # Path helpers — redirect custom skill paths to user directory
@@ -219,36 +246,12 @@ class UserScopedSkillStorage(LocalSkillStorage):
         # _user_custom_root and legacy reads to _global_custom_root.
         skills = super().load_skills(enabled_only=False)
 
-        # Override enabled state for CUSTOM / LEGACY with per-user state,
-        # ANDed with the global extensions_config default. This preserves a
-        # pre-upgrade global disable of a shared custom/legacy skill from
-        # being silently re-enabled by an absent per-user entry, while still
-        # letting the per-user state override the global default when both
-        # are present. PUBLIC skill state remains governed solely by
-        # extensions_config (handled by ``super().load_skills`` above). Re-read
-        # from disk here too so another worker's update cannot be masked by
-        # this process's singleton cache while rebuilding a user projection.
-        from vassilflow.config.extensions_config import ExtensionsConfig, _describe_load_failure
-
-        try:
-            extensions_config = ExtensionsConfig.from_file()
-            skills = [
-                dataclasses.replace(s, enabled=self.get_skill_enabled_state(s.name) and extensions_config.is_skill_enabled(s.name, s.category.value if hasattr(s.category, "value") else s.category))
-                if dataclasses.is_dataclass(s) and not isinstance(s, type) and (s.category.value if hasattr(s.category, "value") else s.category) != SkillCategory.PUBLIC.value
-                else s
-                for s in skills
-            ]
-        except Exception as e:
-            # Same degraded mode as ``LocalSkillStorage.load_skills``: a config
-            # that cannot be read says nothing about which skills are enabled,
-            # so the per-user AND cannot be evaluated. Raising here would take
-            # the whole user-scoped listing down over an unrelated defect in the
-            # file, so fail closed instead — every skill is listed, none is
-            # enabled. ``from_file`` resolves ``$VAR`` placeholders before
-            # validation, so only the failure shape is safe to log (see
-            # ``_describe_load_failure``).
-            logger.warning("Failed to load extensions config; treating every user-scoped skill as disabled (%s)", _describe_load_failure(e))
-            skills = [dataclasses.replace(s, enabled=False) for s in skills]
+        # The parent already read the global settings from disk for this
+        # listing. Per-user settings can only narrow the enabled set. Read
+        # them once so a Windows sharing violation incurs one retry budget.
+        if any(s.category != SkillCategory.PUBLIC for s in skills):
+            states = self._read_skill_states()
+            skills = [dataclasses.replace(s, enabled=False) if s.category != SkillCategory.PUBLIC and s.enabled and not _is_enabled(states, s.name) else s for s in skills]
 
         if enabled_only:
             skills = [s for s in skills if s.enabled]

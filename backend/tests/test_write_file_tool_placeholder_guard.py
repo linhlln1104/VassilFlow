@@ -208,9 +208,13 @@ async def test_async_placeholder_rejection_needs_no_initialized_sandbox(tmp_path
 
     result = await write_file_tool.coroutine(runtime=runtime, path=target.as_posix(), content=content, append=append)
 
-    assert result.startswith("Error:")
-    assert "placeholder" in result
-    assert "read_file" in result
+    from langchain_core.messages import ToolMessage
+
+    assert isinstance(result, ToolMessage)
+    assert (result.name, result.tool_call_id, result.status) == ("write_file", "write-placeholder", "error")
+    assert result.content.startswith("Error:")
+    assert "placeholder" in result.content
+    assert "read_file" in result.content
     assert target.read_text(encoding="utf-8") == "Existing report\n"
     assert runtime.state == {"messages": []}
     assert runtime.context == {}

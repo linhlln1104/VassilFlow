@@ -874,6 +874,7 @@ def _task_result_command(
     source_messages: list[dict] | None = None,
     receipt_verdict: dict | None = None,
     acceptance_verdict: dict | None = None,
+    judge_verdict: dict | None = None,
     knowledge_sources: list[dict] | None = None,
 ) -> Command:
     content, metadata_error = format_subagent_result_message(status, result=result, error=error, stop_reason=stop_reason)
@@ -881,6 +882,10 @@ def _task_result_command(
         # RFC #4651 PR4: the rendered checklist rides the model-visible result
         # text; metadata carries the structured verdict for the ledger/judge.
         content = f"{content}\n\n{render_acceptance_section(acceptance_verdict)}"
+    if judge_verdict is not None:
+        from vassilflow.subagents.judge import render_judge_section
+
+        content = f"{content}\n\n{render_judge_section(judge_verdict)}"
     artifact = cited_source_artifact(source_messages or [], content, include_omissions=True)
     if knowledge_sources:
         from vassilflow.knowledge.sources import forward_sources
@@ -910,11 +915,48 @@ def _task_result_command(
                         tool_receipts=tool_receipts,
                         receipt_verdict=receipt_verdict,
                         acceptance_verdict=acceptance_verdict,
+                        judge_verdict=judge_verdict,
                     ),
                 )
             ]
         }
     )
+
+
+_JUDGE_TIMEOUT_SECONDS = 120.0
+
+
+async def _maybe_judge(acceptance_verdict, report: str, *, effective_model: str | None, parent_context, app_config, trace_id) -> dict | None:
+    """Run the advisory judge on UNVERIFIED criteria when the operator enabled it.
+
+    Failure-isolated like the checklist: a judge error leaves the result as it was.
+    """
+    if acceptance_verdict is None or not acceptance_verdict.get("unchecked"):
+        return None
+    try:
+        resolved = app_config or await run_assembly(get_app_config)
+        settings = resolved.verification
+        if not settings.judge_enabled:
+            return None
+        judge_model = settings.judge_model_name or effective_model
+        if not judge_model:
+            return None
+        # A configured judge model is still subject to the user's model policy.
+        await run_assembly(authorize_selected_model, judge_model, context=parent_context, app_config=resolved)
+        from vassilflow.models import create_chat_model
+        from vassilflow.subagents.judge import judge_unchecked_criteria
+
+        return await judge_unchecked_criteria(
+            verdict=acceptance_verdict,
+            report=report,
+            judge_model=judge_model,
+            worker_model=effective_model,
+            model_factory=lambda name: create_chat_model(name=name, thinking_enabled=False, app_config=resolved),
+            timeout=_JUDGE_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        logger.warning(f"[trace={trace_id}] Acceptance judge failed; result keeps the checklist only", exc_info=True)
+        return None
 
 
 @tool("task", parse_docstring=True)
@@ -1005,12 +1047,23 @@ async def task_tool(
       UTF-8 file up to 50,000 bytes. The check skips fenced code blocks, HTML blocks,
       and opening YAML frontmatter.
       Invalid lists, oversize files, or incomplete reads return UNVERIFIED.
+    - Frontend work can opt into `api_contract:<source> ["web/js/lo.js","web/js/views"]`: every
+      API call in those files or folders must match a route of <source>, an OpenAPI JSON file or a folder
+      with FastAPI code. Calls that cannot be resolved return UNVERIFIED. Payloads and
+      the base URL are not compared.
+    - A running service can opt into `http:<METHOD> <url> <status>`, checked against the
+      subagent's latest recorded request: one bash call with only
+      `curl -s -i -X <METHOD> '<url>'`. No request is sent by the check.
     - `completed` means execution ended, not task acceptance. Read each criterion
       and retain useful work. For `does not hold`, inspect the reason and repair
       or recheck only the unmet condition, reusing unaffected outputs.
       `UNVERIFIED` is missing evidence, not a failed condition: verify load-bearing
       criteria against actual artifacts or primary evidence; when confirmation
       is unavailable, preserve uncertainty. Handle both kinds in mixed results.
+    - When the operator enables the judge, UNVERIFIED criteria also get an
+      advisory judge label (`supported`, `contradicted`, `insufficient_evidence`)
+      from a text-only review. It does not change UNVERIFIED; treat `contradicted`
+      as a reason to check, and a same-model judge as weak evidence.
     - Reuse outputs with `holds` checks while spot-checking load-bearing claims
       beyond their scope. Without a checklist, inspect the self-report's handles.
       Any further delegation must name the missing condition and cover only
@@ -1468,6 +1521,7 @@ async def task_tool(
                         )
                     except Exception:
                         logger.warning(f"[trace={trace_id}] Acceptance checklist failed for task {tool_call_id}; result flows back unchecked", exc_info=True)
+                judge_verdict = await _maybe_judge(acceptance_verdict, result.result or "", effective_model=effective_model, parent_context=parent_context, app_config=resolved_app_config, trace_id=trace_id)
                 return result_command(
                     tool_call_id=tool_call_id,
                     status="completed",
@@ -1479,6 +1533,7 @@ async def task_tool(
                     source_messages=getattr(result, "ai_messages", None),
                     receipt_verdict=receipt_verdict,
                     acceptance_verdict=acceptance_verdict,
+                    judge_verdict=judge_verdict,
                     knowledge_sources=getattr(result, "knowledge_sources", None),
                 )
             elif result.status == SubagentStatus.FAILED:

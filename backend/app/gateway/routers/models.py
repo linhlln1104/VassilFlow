@@ -16,6 +16,7 @@ from app.gateway.internal_auth import get_trusted_internal_owner_user_id
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.model_config import ModelConfig
 from vassilflow.models.reasoning import reasoning_capabilities_payload, resolve_reasoning_contract
+from vassilflow.models.routing import available_strategies, default_strategy
 from vassilflow.models.selection import ModelScope, resolve_model_control
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ class ModelResponse(BaseModel):
     supports_reasoning_effort: bool = Field(default=False, description="Whether model supports reasoning effort (deprecated: derived from `reasoning`)")
     provider: str | None = Field(default=None, description="Managed provider display label; no endpoint or credentials")
     context_window: int | None = Field(default=None, description="Configured context window in tokens; null when unknown")
+    locality: Literal["local", "remote", "unknown"] = Field(default="unknown", description="Where the operator declares the model runs; a local-only project uses only 'local'")
     reasoning: ReasoningCapabilitiesResponse = Field(..., description="Normalized reasoning capability contract")
 
 
@@ -79,6 +81,7 @@ def _model_response(model: ModelConfig) -> ModelResponse:
         description=model.description,
         provider=model._managed_provider,
         context_window=model.context_window,
+        locality=model.locality,
         supports_thinking=model.supports_thinking,
         supports_reasoning_effort=model.supports_reasoning_effort,
         reasoning=ReasoningCapabilitiesResponse(**reasoning_capabilities_payload(resolve_reasoning_contract(model))),
@@ -96,6 +99,8 @@ class ModelsListResponse(BaseModel):
 
     models: list[ModelResponse]
     token_usage: TokenUsageResponse
+    strategies: list[str] = Field(default_factory=list, description="Values a run may send as context.model_strategy; empty while model_policy.routing is off")
+    default_strategy: str = Field(default="manual", description="Strategy of a run that names neither a model nor a strategy")
 
 
 class ModelControlRequest(BaseModel):
@@ -219,6 +224,8 @@ async def list_models(
     return ModelsListResponse(
         models=models,
         token_usage=TokenUsageResponse(enabled=config.token_usage.enabled),
+        strategies=available_strategies(config, visible_models),
+        default_strategy=default_strategy(config),
     )
 
 

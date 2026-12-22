@@ -28,7 +28,7 @@ from vassilflow.agents.middlewares.context_window import CONTEXT_TRIM_POLICY, ov
 from vassilflow.agents.middlewares.model_response import append_visible_text, is_empty_stop_response, last_ai_message
 from vassilflow.config.app_config import AppConfig
 from vassilflow.models.request_admission import AdmissionError, RequestAdmission
-from vassilflow.models.response_errors import EmptyModelResponseError
+from vassilflow.models.response_errors import MAX_PROGRESS_LABEL_CHARS, EmptyModelResponseError, RunawayToolDescriptionError, check_progress_labels
 from vassilflow.utils.custom_events import aemit_custom_event, emit_custom_event
 from vassilflow.utils.retry_after import bounded_retry_after_ms, parse_retry_after_date_ms
 
@@ -36,7 +36,10 @@ logger = logging.getLogger(__name__)
 
 _EMPTY_RESPONSE_RETRY_CONTEXT_KEY = "__empty_response_retry_consumed"
 _EMPTY_RESPONSE_RETRY_CONSUMED = object()
-_NON_CIRCUIT_FAILURE_REASONS = {"burst_rate", "empty_response"}
+_LABEL_RETRY_KEY = "__progress_label_retry_consumed"
+_LABEL_RETRY_CONSUMED = object()
+_LABEL_RETRY_HINT = "The previous tool call had an oversized progress label and was discarded. Request one tool at a time. Omit the optional description argument. Put actual file data only in content and use a valid path."
+_NON_CIRCUIT_FAILURE_REASONS = {"burst_rate", "empty_response", "runaway_tool_description"}
 # Fallback progress is stored in the run context for the same reason the
 # empty-response budget is: one compiled graph (and its middleware instances) is
 # reused for several runs when the compiled-graph cache key matches, so which
@@ -71,10 +74,28 @@ class _ModelFallbackState:
     tried: set[str] = field(default_factory=set)
 
 
-def _raise_for_empty_response(response: ModelCallResult) -> None:
-    """在响应写入图状态前把零内容 stop 转换为可重试错误。"""
+def _validate_model_response(response: ModelCallResult) -> None:
+    """Reject invalid model responses before any proposed tools reach graph state."""
+    check_progress_labels(last_ai_message(response))
     if is_empty_stop_response(response):
         raise EmptyModelResponseError(response_message=last_ai_message(response))
+
+
+def _retry_without_label(request: ModelRequest) -> ModelRequest | None:
+    """One corrective generation per run, with no rejected arguments in history."""
+    ctx = getattr(getattr(request, "runtime", None), "context", None)
+    if isinstance(ctx, dict):
+        if ctx.get(_LABEL_RETRY_KEY) is _LABEL_RETRY_CONSUMED:
+            return None
+        ctx[_LABEL_RETRY_KEY] = _LABEL_RETRY_CONSUMED
+    system = getattr(request, "system_message", None)
+    if system is None:
+        revised = SystemMessage(content=_LABEL_RETRY_HINT)
+    else:
+        content = system.content
+        content = [*content, {"type": "text", "text": _LABEL_RETRY_HINT}] if isinstance(content, list) else content + "\n" + _LABEL_RETRY_HINT
+        revised = system.model_copy(update={"content": content})
+    return request.override(system_message=revised)
 
 
 def _consume_empty_response_retry(request: ModelRequest) -> bool:
@@ -153,6 +174,7 @@ def _is_output_cap(value: object) -> bool:
 # "keep one retry" behavior).
 _RETRY_BUDGET_OVERRIDES: dict[str, int] = {
     "EmptyModelResponseError": 2,
+    "RunawayToolDescriptionError": 2,
     "StreamChunkTimeoutError": 2,
     "ReadTimeout": 2,
 }
@@ -489,6 +511,8 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
         return {
             "context_trim_policy": CONTEXT_TRIM_POLICY,
             "empty_response_retry_limit": 1,
+            "progress_label_limit": MAX_PROGRESS_LABEL_CHARS,
+            "progress_label_retries_per_run": 1,
             "empty_response_retry_scope": "run",
             "error_classification": "structured_evidence_v1",
             "overflow_retry_budget": "provider_scaled_v1",
@@ -695,6 +719,8 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
     def _classify_error(self, exc: BaseException) -> tuple[bool, str]:
         if isinstance(exc, AdmissionError):
             return False, "admission"
+        if isinstance(exc, RunawayToolDescriptionError):
+            return True, "runaway_tool_description"
         if isinstance(exc, EmptyModelResponseError):
             return True, "empty_response"
         status = _extract_status_code(exc)
@@ -843,6 +869,7 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
             "busy": "provider is busy",
             "burst_rate": "provider is throttling request burst rate",
             "empty_response": "provider returned an empty response",
+            "runaway_tool_description": "tool description exceeded its limit",
         }.get(reason, "provider request failed temporarily")
         # ``max_attempts`` is the *effective* budget for this call (from
         # ``_max_attempts_for``), not the configured ceiling: a burst-rate call
@@ -895,6 +922,8 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
             return "The configured LLM provider rejected the request because authentication or access is invalid. Please check the provider credentials and try again."
         if reason == "burst_rate":
             return "The configured LLM provider is temporarily throttling requests because the request rate increased too quickly (burst-rate limit). Please wait a moment and try again."
+        if reason == "runaway_tool_description":
+            return "The model generated an excessive tool description. This step did not run. Continue with one smaller step and omit the description."
         if reason == "empty_response":
             return "The configured LLM provider returned an empty response after one automatic retry. Please continue the conversation or use a different model."
         if reason in {"busy", "transient"}:
@@ -1186,7 +1215,7 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
         while True:
             try:
                 response = self._bounded_model_call_sync(request, handler)
-                _raise_for_empty_response(response)
+                _validate_model_response(response)
                 self._record_success(circuit_key, admission=admission)
                 return response
             except GraphBubbleUp:
@@ -1212,6 +1241,11 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
                         )
                         continue
                 should_retry = retriable and attempt < max_attempts
+                if should_retry and reason == "runaway_tool_description":
+                    corrected = _retry_without_label(request)
+                    should_retry = corrected is not None
+                    if corrected is not None:
+                        request = corrected
                 if should_retry and reason == "empty_response":
                     should_retry = _consume_empty_response_retry(request)
                 if should_retry:
@@ -1315,7 +1349,7 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
             while True:
                 try:
                     response = await self._bounded_model_call(request, handler)
-                    _raise_for_empty_response(response)
+                    _validate_model_response(response)
                     self._record_success(circuit_key, admission=admission)
                     return response
                 except GraphBubbleUp:
@@ -1339,6 +1373,11 @@ class LLMErrorHandlingMiddleware(AgentMiddleware[AgentState]):
                             )
                             continue
                     should_retry = retriable and attempt < max_attempts
+                    if should_retry and reason == "runaway_tool_description":
+                        corrected = _retry_without_label(request)
+                        should_retry = corrected is not None
+                        if corrected is not None:
+                            request = corrected
                     if should_retry and reason == "empty_response":
                         should_retry = _consume_empty_response_retry(request)
                     if should_retry:

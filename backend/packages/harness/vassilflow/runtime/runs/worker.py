@@ -68,8 +68,11 @@ from vassilflow.runtime.context_keys import (
     CHECKPOINT_AGENT_NAME_METADATA_KEY,
     CURRENT_RUN_PRE_EXISTING_MESSAGE_IDS_KEY,
     DEFAULT_AGENT_NAME_METADATA_VALUE,
+    HARNESS_OVERLAY_CONTEXT_KEY,
     MCP_BROWSER_USER_CONTEXT_KEY,
+    MODEL_ROUTING_CONTEXT_KEY,
     PROJECT_CONTEXT_KEY,
+    PROJECT_TEST_CONTEXT_KEY,
     checkpoint_agent_binding_metadata,
 )
 from vassilflow.runtime.events.message_identity import attach_message_seq, message_identity
@@ -365,6 +368,67 @@ async def _persist_delivery_receipt(
     return False  # pragma: no cover - loop always returns
 
 
+async def _persist_model_choice(event_store: Any, choice: Any, *, thread_id: str, run_id: str) -> None:
+    """Record why a strategy picked this run's model. The run goes on without it."""
+    from vassilflow.models.routing import ModelChoice
+    from vassilflow.runtime.events.catalog import RUN_MODEL_CHOICE_EVENT
+
+    if event_store is None or not isinstance(choice, ModelChoice):
+        return
+    try:
+        with publisher_scope(RUN_MODEL_CHOICE_EVENT.event_type):
+            await event_store.put_if_absent(
+                thread_id=thread_id,
+                run_id=run_id,
+                event_type=RUN_MODEL_CHOICE_EVENT.event_type,
+                category=RUN_MODEL_CHOICE_EVENT.category,
+                content={"schema_version": 1, **choice.payload()},
+            )
+    except Exception:
+        logger.warning("Failed to persist the model choice for run %s", run_id, exc_info=True)
+
+
+async def _persist_run_verification(
+    event_store: Any,
+    ctx: Any,
+    record: Any,
+    *,
+    thread_id: str,
+    run_id: str,
+    runtime_ctx: Any,
+) -> None:
+    """Persist the run's verification verdict as a run-scoped singleton event.
+
+    The verdict is derived from evidence the harness recorded, never from the
+    model's report. A failed write leaves the run without a verdict; readers
+    then report ``no_evidence_recorded`` instead of guessing.
+    """
+    from vassilflow.config.write_check_config import WriteCheckConfig
+
+    app_config = getattr(ctx, "app_config", None)
+    if app_config is None and isinstance(runtime_ctx, dict):
+        app_config = runtime_ctx.get("app_config")
+    write_check = getattr(app_config, "write_check", None) or WriteCheckConfig()
+    if event_store is None or not write_check.enabled or not write_check.verdict_enabled:
+        return
+    from vassilflow.runtime.runs.verification import RUN_EVIDENCE_CONTEXT_KEY, RUN_VERIFICATION_EVENT_CATEGORY, RUN_VERIFICATION_EVENT_TYPE, build_run_verification
+
+    evidence = runtime_ctx.get(RUN_EVIDENCE_CONTEXT_KEY) if isinstance(runtime_ctx, dict) else None
+    status = record.status.value if isinstance(record.status, RunStatus) else str(record.status)
+    content = build_run_verification(status=status, stop_reason=record.stop_reason, evidence=evidence)
+    try:
+        with publisher_scope(RUN_VERIFICATION_EVENT_TYPE):
+            await event_store.put_if_absent(
+                thread_id=thread_id,
+                run_id=run_id,
+                event_type=RUN_VERIFICATION_EVENT_TYPE,
+                category=RUN_VERIFICATION_EVENT_CATEGORY,
+                content=content,
+            )
+    except Exception:
+        logger.warning("Failed to persist the verification verdict for run %s", run_id, exc_info=True)
+
+
 _DELIVERY_INCOMPLETE_ERROR = "Artifact delivery incomplete: no produced output artifact was presented"
 _DELIVERY_RECEIPT_FAILED_ERROR = "Artifact delivery verification failed: terminal delivery receipt could not be persisted"
 _SCHEDULED_GOAL_CLEANUP_FAILED_ERROR = "Scheduled goal cleanup failed"
@@ -372,6 +436,16 @@ _RECURSION_CAPPED_STOP_REASON = "recursion_capped"
 # Stream error frames and the /wait error envelope share one name for a run that
 # ends in error without an exception; the Gateway spells it the same way.
 _RUN_ERROR_NAME = "RunError"
+# These guards suppress an incomplete model response. A normal graph return
+# is not evidence that the requested work was completed.
+_GUARD_ERRORS = {
+    "model_length_capped": "The model reached its output limit. The task is incomplete.",
+    "model_stream_interrupted": "The model stream ended before the tool call finished.",
+    "loop_capped": "The agent stopped after repeated tool calls without progress.",
+    "token_capped": "The run stopped at its token budget.",
+    "safety_capped": "The model stopped the response for safety reasons.",
+    "subagent_limit_capped": "The run reached its subagent limit.",
+}
 _RECURSION_CAPPED_LISTED_OUTPUTS = 5
 
 
@@ -710,6 +784,9 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: Final[frozenset[str]] = (
             # admission (spec §7.1); a caller-supplied value in
             # ``config['context']`` must never be merged (§12).
             PROJECT_CONTEXT_KEY,
+            PROJECT_TEST_CONTEXT_KEY,
+            HARNESS_OVERLAY_CONTEXT_KEY,
+            MODEL_ROUTING_CONTEXT_KEY,
             KNOWLEDGE_SCOPE_RUNTIME_KEY,
         }
     )
@@ -795,8 +872,10 @@ def _pin_admission_project_context(config: dict, runtime_context: dict[str, Any]
     exactly the snapshot admission pinned.
     """
     caller_context = config.get("context")
-    if isinstance(caller_context, dict) and PROJECT_CONTEXT_KEY in caller_context:
-        runtime_context[PROJECT_CONTEXT_KEY] = caller_context[PROJECT_CONTEXT_KEY]
+    # The harness overlay, the project test pin and the model strategy travel the same way.
+    for key in (PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY, HARNESS_OVERLAY_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY):
+        if isinstance(caller_context, dict) and key in caller_context:
+            runtime_context[key] = caller_context[key]
 
 
 @dataclass(frozen=True)
@@ -1605,7 +1684,11 @@ async def run_agent(
                 on_replan=record_steered_response,
             )
             runtime_ctx[INPUT_CONTEXT_KEY] = input_control
-        if ctx.approval_store is not None and hitl_config is not None and hitl_config.enabled and isinstance(thread_incarnation, str) and record.user_id:
+        from vassilflow.config.hitl_approval_config import windows_project_owner
+
+        # Project operations need the live approval channel independently of
+        # general tool review. Leave all other tool policies unchanged.
+        if ctx.approval_store is not None and hitl_config is not None and (hitl_config.enabled or windows_project_owner(record.user_id)) and isinstance(thread_incarnation, str) and record.user_id:
             from vassilflow.approvals.policy import resolve_mode
             from vassilflow.approvals.runtime import ApprovalRuntime
 
@@ -1613,7 +1696,7 @@ async def run_agent(
                 ctx.approval_store,
                 scope=(record.user_id, thread_id, thread_incarnation),
                 run_id=run_id,
-                mode=resolve_mode(hitl_config, runtime_ctx),
+                mode=resolve_mode(hitl_config, runtime_ctx) if hitl_config.enabled else "ask",
                 timeout=hitl_config.child_approval_timeout_seconds,
                 record=record,
                 journal=journal,
@@ -1784,6 +1867,7 @@ async def run_agent(
         # so the stored model_name reflects the actual model used (#3109).
         if effective_model and effective_model != record.model_name:
             await run_manager.update_model_name(record.run_id, effective_model)
+        await _persist_model_choice(event_store, getattr(agent_result, "model_choice", None), thread_id=thread_id, run_id=run_id)
 
         # 4. Attach checkpointer and store
         if checkpointer is not None:
@@ -2190,23 +2274,26 @@ async def run_agent(
                             await run_manager.index_input_request(run_id)
                     except Exception:
                         logger.debug("Failed to inspect trailing human_input_request for run %s (non-fatal)", run_id, exc_info=True)
+            terminal_error = delivery_error or (None if pending_pause else _GUARD_ERRORS.get(stop_reason))
+            if terminal_error:
+                await _ensure_finalizing_before_edit_failure(run_manager, record)
             cancel_action = await run_manager.set_status_if_not_cancelled(
                 run_id,
-                RunStatus.error if delivery_error else (RunStatus.waiting_for_input if pending_pause else RunStatus.success),
-                error=delivery_error,
+                RunStatus.error if terminal_error else (RunStatus.waiting_for_input if pending_pause else RunStatus.success),
+                error=terminal_error,
                 stop_reason=stop_reason,
                 goal_verdict=record.goal_verdict,
                 **terminal_status_kwargs,
             )
             if cancel_action is not None:
                 await _finish_cancellation(cancel_action)
-            elif delivery_error is not None and not record.ownership_lost:
+            elif terminal_error is not None and not record.ownership_lost:
                 # The run record is terminal `error`, so the stream must say the
                 # same thing: the web UI raises its run-failure toast only for an
                 # `error` frame, and streaming IM channels mark a turn failed only
                 # on that frame. Without it they report a successful turn while
                 # the record (and /wait) report the failure.
-                delivery_frame = {"message": delivery_error, "name": _RUN_ERROR_NAME}
+                delivery_frame = {"message": terminal_error, "name": _RUN_ERROR_NAME}
                 if record.status not in (RunStatus.pending, RunStatus.running) and getattr(record, "terminal_status_persisted", True):
                     await bridge.publish(run_id, "error", delivery_frame)
                 else:
@@ -2425,6 +2512,10 @@ async def run_agent(
                         # already deferred and published below the finalizer run
                         # before END.
                         terminal_error_frame = {"message": _DELIVERY_RECEIPT_FAILED_ERROR, "name": _RUN_ERROR_NAME}
+                    # The verdict follows the settled status; a paused run gets its
+                    # verdict when it resumes and settles.
+                    if record.status != RunStatus.waiting_for_input:
+                        await _persist_run_verification(event_store, ctx, record, thread_id=thread_id, run_id=run_id, runtime_ctx=runtime_ctx)
 
                 if not record.ownership_lost and journal is not None and persist_completion:
                     try:

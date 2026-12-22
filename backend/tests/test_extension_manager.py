@@ -118,25 +118,26 @@ default-groups = ["extensions"]
     (root / "config.yaml").write_text("config_version: 1\n", encoding="utf-8")
 
 
+def _git(source: Path, *args: str) -> str:
+    # Explicit inheritance preserves empty GIT_CONFIG_VALUE_* entries on Windows
+    # even after another test has restored the process environment.
+    return subprocess.run(["git", *args], cwd=source, env=os.environ.copy(), check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _publish_bare_repository(source: Path, destination: Path) -> None:
+    _git(source, "clone", "-q", "--bare", str(source), str(destination))
+    _git(source, "--git-dir", str(destination), "update-server-info")
+
+
 def _commit_local_extension(source: Path) -> str:
-    subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    _git(source, "init", "-q")
     test_hooks = source / ".git" / "test-hooks"
     test_hooks.mkdir()
-    subprocess.run(["git", "config", "user.name", "Extension Test"], cwd=source, check=True)
-    subprocess.run(["git", "config", "user.email", "extension-test@example.com"], cwd=source, check=True)
-    subprocess.run(["git", "add", "."], cwd=source, check=True)
-    subprocess.run(
-        ["git", "-c", f"core.hooksPath={test_hooks}", "commit", "-qm", "initial extension"],
-        cwd=source,
-        check=True,
-    )
-    return subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=source,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    _git(source, "config", "user.name", "Extension Test")
+    _git(source, "config", "user.email", "extension-test@example.com")
+    _git(source, "add", ".")
+    _git(source, "-c", f"core.hooksPath={test_hooks}", "commit", "-qm", "initial extension")
+    return _git(source, "rev-parse", "HEAD")
 
 
 def test_commit_local_extension_ignores_inherited_git_hooks(tmp_path: Path, monkeypatch) -> None:
@@ -418,22 +419,10 @@ def test_upgrade_repins_an_installed_git_source_and_preserves_private_config(tmp
         encoding="utf-8",
     )
     test_hooks = source / ".git" / "test-hooks"
-    subprocess.run(["git", "add", "."], cwd=source, check=True)
-    subprocess.run(
-        ["git", "-c", f"core.hooksPath={test_hooks}", "commit", "-qm", "upgrade pin"],
-        cwd=source,
-        check=True,
-    )
-    second_revision = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=source,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    bare_repository = tmp_path / "demo.git"
-    subprocess.run(["git", "clone", "-q", "--bare", str(source), str(bare_repository)], check=True)
-    subprocess.run(["git", "--git-dir", str(bare_repository), "update-server-info"], check=True)
+    _git(source, "add", ".")
+    _git(source, "-c", f"core.hooksPath={test_hooks}", "commit", "-qm", "upgrade pin")
+    second_revision = _git(source, "rev-parse", "HEAD")
+    _publish_bare_repository(source, tmp_path / "demo.git")
 
     with _serve_directory(tmp_path) as base_url:
         manager = ExtensionManager(root)
@@ -795,9 +784,7 @@ def test_install_git_source_discovers_and_enables_its_packaging_entry_point(tmp_
     _write_host_project(root)
     _write_local_extension(source)
     revision = _commit_local_extension(source)
-    bare_repository = tmp_path / "demo.git"
-    subprocess.run(["git", "clone", "-q", "--bare", str(source), str(bare_repository)], check=True)
-    subprocess.run(["git", "--git-dir", str(bare_repository), "update-server-info"], check=True)
+    _publish_bare_repository(source, tmp_path / "demo.git")
 
     with _serve_directory(tmp_path) as base_url:
         result = ExtensionManager(root).install(f"git+{base_url}/demo.git@{revision}", yes=True)
@@ -1525,9 +1512,7 @@ def test_failed_entry_point_discovery_rolls_back_dependency_and_lock(tmp_path: P
     _write_host_project(root)
     _write_local_extension(source, with_entry_point=False)
     revision = _commit_local_extension(source)
-    bare_repository = tmp_path / "broken.git"
-    subprocess.run(["git", "clone", "-q", "--bare", str(source), str(bare_repository)], check=True)
-    subprocess.run(["git", "--git-dir", str(bare_repository), "update-server-info"], check=True)
+    _publish_bare_repository(source, tmp_path / "broken.git")
     pyproject_path = root / "backend" / "pyproject.toml"
     config_path = root / "config.yaml"
     original_pyproject = pyproject_path.read_bytes()

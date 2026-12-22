@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import hmac
 import json
 import math
 import secrets
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
@@ -45,6 +47,28 @@ def _json_object(value: Mapping[str, Any] | None) -> dict[str, Any] | None:
 
 def _view(response) -> AgentRun:
     return AgentRun(response.thread_id, response.run_id, response.status, response.assistant_id, response.stop_reason)
+
+
+# How long a host service waits for the thread's previous run to let go of it.
+_BUSY_THREAD_SECONDS = 60
+
+
+async def start_when_free(start: Callable[[], Awaitable[AgentRun]]) -> AgentRun:
+    """Call ``start`` again while the thread's previous run is still ending.
+
+    A run shows its final status before it releases the thread, and a stopped run
+    may first have to finish a step. Cancelling between two calls leaves no run behind.
+    """
+    from app.gateway.services import BusyThreadConflict
+
+    deadline = time.monotonic() + _BUSY_THREAD_SECONDS
+    while True:
+        try:
+            return await start()
+        except AgentRunError as exc:
+            if not isinstance(exc.__cause__, BusyThreadConflict) or time.monotonic() >= deadline:
+                raise
+        await asyncio.sleep(0.25)
 
 
 class GatewayAgentRunsHost:
@@ -345,10 +369,12 @@ class _BoundAgentRuns:
 
             return await asyncio.to_thread(snapshot)
 
-    async def create_thread(self, *, assistant_id="lead_agent", thread_id=None, metadata=None, project_id=None) -> str:
+    async def create_thread(self, *, assistant_id="lead_agent", thread_id=None, metadata=None, project_id=None, policy_projects=None) -> str:
+        """Create a thread. ``policy_projects`` is host-only: the projects whose files it starts from."""
         from app.gateway.routers.threads import ThreadCreateRequest, create_thread
 
         async with self._request("threads:write") as request:
+            request.state.policy_projects = policy_projects
             response = await create_thread(ThreadCreateRequest(assistant_id=assistant_id, thread_id=thread_id, project_id=project_id, metadata=_json_object(metadata) or {}), request)
             return response.thread_id
 
@@ -389,6 +415,55 @@ class _BoundAgentRuns:
 
     async def start(self, *, thread_id, input, context=None, idempotency_key=None, execution_fence=None, artifact_imports=None) -> AgentRun:
         return await self._start(thread_id=thread_id, input=input, context=context, idempotency_key=idempotency_key, execution_fence=execution_fence, artifact_imports=artifact_imports)
+
+    async def start_harness_run(self, *, thread_id, input, harness_overlay, context=None, recursion_limit=None, idempotency_key=None, project_tests=None) -> AgentRun:
+        """Host-only: start a run whose lead prompt carries a validated harness overlay.
+
+        Harness search uses it for rollouts and sessions. The overlay travels on
+        ``request.state`` and admission pins it server-side, so no request body
+        can carry one.
+        """
+        return await self.start_host_run(
+            thread_id=thread_id, input=input, harness_overlay=harness_overlay, context=context, recursion_limit=recursion_limit, idempotency_key=idempotency_key, idempotency_prefix="harness-search", project_tests=project_tests
+        )
+
+    async def start_host_run(self, *, thread_id, input, context=None, recursion_limit=None, idempotency_key=None, idempotency_prefix="host", harness_overlay=None, project_tests=None) -> AgentRun:
+        """Host-only: start a run with a step budget, for host services such as the work board.
+
+        Plugins cannot reach it: it is not part of the ``AgentRuns`` protocol.
+        ``project_tests`` names the project whose offline test runner this run
+        may use. The operator's grant for this owner and project still decides,
+        and a deleted or archived project gives nothing.
+        """
+        from app.gateway.routers.thread_runs import create_run
+        from app.gateway.run_models import RunCreateRequest
+        from app.gateway.services import resolve_thread_assistant_id
+
+        run_input = _json_object(input)
+        run_context = _json_object(context)
+        if run_context is not None and any(key in run_context for key in ("agent_name", "is_bootstrap")):
+            raise AgentRunError(422, "Agent identity is bound to the thread")
+        async with self._request("runs:create", thread_id) as request:
+            if harness_overlay is not None:
+                request.state.harness_overlay = copy.deepcopy(harness_overlay)
+            if project_tests is not None:
+                projects = getattr(self._host.app.state, "project_repo", None)
+                project = await projects.get(project_tests, user_id=self._user_id) if projects is not None else None
+                if project is not None and project.get("status") == "active":
+                    request.state.project_test_run = project_tests
+            assistant_id = await resolve_thread_assistant_id(request, thread_id, fail_closed=True)
+            body = RunCreateRequest(assistant_id=assistant_id, input=run_input, context=run_context, config={"recursion_limit": recursion_limit} if recursion_limit else None, on_disconnect="continue")
+            response = await create_run(thread_id, body, request, idempotency_key=f"{idempotency_prefix}:{idempotency_key}" if idempotency_key is not None else None)
+            return _view(response)
+
+    async def run_verification(self, *, thread_id, run_id):
+        """Return the run's stored ``run.verification`` payload, or None."""
+        from app.gateway.deps import get_run_event_store
+        from vassilflow.runtime.runs.verification import RUN_VERIFICATION_EVENT_TYPE
+
+        async with self._request("runs:read", thread_id) as request:
+            events = await get_run_event_store(request).list_events(thread_id, run_id, event_types=[RUN_VERIFICATION_EVENT_TYPE], limit=2, user_id=self._user_id)
+        return next((event.get("content") for event in events if isinstance(event, dict) and isinstance(event.get("content"), dict)), None)
 
     async def start_coordination_worker(self, *, task_id, execution_id, grant_id):
         from app.gateway.coordination_workers import WORKER_CONTEXT_KEYS
@@ -441,14 +516,16 @@ class _BoundAgentRuns:
             coordinator_factory = None
             if "expected_revision" in frozen:
                 from app.gateway.authz import authorize_model_use
-                from app.gateway.coordinator_agent import build_coordinator_factory
+                from app.gateway.coordinator_agent import build_coordinator_factory, planner_model_request
+                from vassilflow.config.app_config import get_app_config
 
-                async def check_model_access(app_config):
+                async def check_model_access(app_config, model_name):
                     async with self._request("runs:create", thread_id) as model_request:
-                        await asyncio.to_thread(authorize_model_use, model_request.state.user, None, is_internal=False, app_config=app_config)
+                        await asyncio.to_thread(authorize_model_use, model_request.state.user, model_name, is_internal=False, app_config=app_config)
 
                 workers = request.app.state.coordination_workers
-                coordinator_factory = build_coordinator_factory(workers, self._user_id, task_id, execution_id, grant_id, worker["assistant_id"], check_model_access)
+                planner_model = await asyncio.to_thread(lambda: planner_model_request(worker["assistant_id"], settings, user_id=self._user_id, app_config=get_app_config()))
+                coordinator_factory = build_coordinator_factory(workers, self._user_id, task_id, execution_id, grant_id, worker["assistant_id"], check_model_access, model_name=planner_model)
             record = await start_run(
                 body,
                 thread_id,
@@ -502,6 +579,20 @@ class _BoundAgentRuns:
                 if visible is not None and visible[0] == "assistant":
                     return visible[1][:4000]
         return None
+
+    async def coordination_verification_block(self, *, thread_id, run_id):
+        """Return why the run's stored verdict blocks dependent work, or None."""
+        from app.gateway.deps import get_run_event_store
+        from vassilflow.config.app_config import get_app_config
+        from vassilflow.runtime.runs.verification import RUN_VERIFICATION_EVENT_TYPE, blocking_verification_summary
+
+        write_check = (await asyncio.to_thread(get_app_config)).write_check
+        if not write_check.enabled or not write_check.block_dependents_on:
+            return None
+        async with self._request("runs:read", thread_id) as request:
+            events = await get_run_event_store(request).list_events(thread_id, run_id, event_types=[RUN_VERIFICATION_EVENT_TYPE], limit=2, user_id=self._user_id)
+        content = next((event.get("content") for event in events if isinstance(event, dict) and isinstance(event.get("content"), dict)), None)
+        return blocking_verification_summary(content, write_check.block_dependents_on)
 
     async def coordination_turn_output(self, *, thread_id, run_id):
         from vassilflow.agents.human_input import extract_unanswered_human_input_request
@@ -744,6 +835,19 @@ class _BoundAgentRuns:
                     raise AgentRunError(409, str(exc)) from exc
             else:
                 await cancel_run(thread_id, run_id, request, wait=False, action="interrupt")
+
+    async def cancel_and_drain(self, *, thread_id, run_id, timeout=30) -> None:
+        """Host-only: cancel a run and wait until it has stopped writing files.
+
+        A cancelled run reads ``interrupted`` at once, while its last step may still run.
+        """
+        from app.gateway.deps import get_run_manager
+
+        await self.cancel(thread_id=thread_id, run_id=run_id)
+        async with self._request("runs:read", thread_id) as request:
+            record = await get_run_manager(request).get(run_id, user_id=self._user_id)
+        if record is not None and record.task is not None:
+            await asyncio.wait({record.task}, timeout=timeout)
 
     async def wait(self, *, thread_id, run_id, timeout=60) -> AgentRun:
         if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 0 < timeout <= 3600:

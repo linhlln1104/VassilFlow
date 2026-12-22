@@ -238,6 +238,13 @@ def _make_dynamic_context_middleware():
     return DynamicContextMiddleware(memory_enabled=False)
 
 
+def _make_progress_guard_middleware():
+    from vassilflow.agents.middlewares.progress_guard_middleware import ProgressGuardMiddleware
+    from vassilflow.config.progress_guard_config import ProgressGuardConfig
+
+    return ProgressGuardMiddleware(ProgressGuardConfig())
+
+
 def _make_subagent_date_context_middleware():
     from vassilflow.agents.middlewares.dynamic_context_middleware import SubagentDateContextMiddleware
 
@@ -279,6 +286,7 @@ _MIDDLEWARE_DECLARATIONS = [
     # differently.
     ("vassilflow.agents.middlewares.dynamic_context_middleware", "DynamicContextMiddleware", _make_dynamic_context_middleware),
     ("vassilflow.agents.middlewares.dynamic_context_middleware", "SubagentDateContextMiddleware", _make_subagent_date_context_middleware),
+    ("vassilflow.agents.middlewares.progress_guard_middleware", "ProgressGuardMiddleware", _make_progress_guard_middleware),
 ]
 
 
@@ -343,7 +351,7 @@ def test_todo_hard_stop_policy_changes_assembly_identity(monkeypatch):
     current = TodoMiddleware()
     previous = TodoMiddleware()
     previous_params = previous.release_policy_parameters()
-    assert previous_params["completion_reminder_hard_stop_reasons"] == ["loop_capped", "token_capped", "safety_capped", "model_length_capped", "model_stream_interrupted"]
+    assert previous_params["completion_reminder_hard_stop_reasons"] == ["loop_capped", "token_capped", "step_budget_capped", "safety_capped", "model_length_capped", "model_stream_interrupted"]
     previous_params["completion_reminder_hard_stop_reasons"] = ["loop_capped", "token_capped"]
     assert previous_params.pop("skip_completion_reminder_on_safety_cap") is True
     monkeypatch.setattr(previous, "release_policy_parameters", lambda: previous_params)

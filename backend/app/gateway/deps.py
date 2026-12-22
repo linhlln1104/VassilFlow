@@ -1153,7 +1153,13 @@ async def langgraph_runtime(app: FastAPI, startup_config: AppConfig) -> AsyncGen
             app.state.thread_read_repo = ThreadReadRepository(sf)
             app.state.mcp_task_repo = McpTaskRepository(sf)
             app.state.subagent_batch_repo = SubagentBatchRepository(sf)
+            from vassilflow.persistence.work_board import AgentTeamRepository, WorkItemRepository
+
+            app.state.work_item_repo = WorkItemRepository(sf)
+            app.state.agent_team_repo = AgentTeamRepository(sf)
         else:
+            app.state.work_item_repo = None
+            app.state.agent_team_repo = None
             app.state.mcp_task_repo = None
             app.state.project_repo = None
             app.state.project_document_repo = None
@@ -1294,6 +1300,8 @@ get_run_event_store: Callable[[Request], RunEventStore] = _require("run_event_st
 get_feedback_repo: Callable[[Request], FeedbackRepository] = _require("feedback_repo", "Feedback")
 get_run_store: Callable[[Request], RunStore] = _require("run_store", "Run store")
 get_project_repo = _require("project_repo", "Projects")
+get_work_item_repo = _require("work_item_repo", "Work board")
+get_agent_team_repo = _require("agent_team_repo", "Agent teams")
 get_project_document_repo = _require("project_document_repo", "Projects")
 
 

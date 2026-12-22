@@ -1,6 +1,7 @@
 """Unit tests for checkpointer config, packaging metadata, and factories."""
 
 import asyncio
+import sqlite3
 import sys
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -219,7 +220,11 @@ class TestHarnessPackaging:
         data = tomllib.loads(pyproject_path.read_text())
 
         optional_dependencies = data["project"]["optional-dependencies"]
-        assert optional_dependencies["postgres"] == ["vassilflow-harness[postgres]"]
+        assert optional_dependencies["postgres"] == [
+            "vassilflow-harness[postgres]",
+            "uvicorn>=0.36.0; sys_platform == 'win32'",
+            "winloop>=0.8.4,<0.9; sys_platform == 'win32'",
+        ]
 
     def test_postgres_missing_dependency_messages_recommend_package_extra(self):
         assert "vassilflow-harness[postgres]" in POSTGRES_INSTALL
@@ -811,9 +816,9 @@ class TestAsyncCheckpointer:
 
         from vassilflow.runtime.checkpointer.sqlite_saver import DrainedSqliteSaver
 
-        config = {"configurable": {"thread_id": "t", "checkpoint_ns": "", "checkpoint_id": "c"}}
         async with DrainedSqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as saver:
-            await saver.setup()
+            config = await saver.aput({"configurable": {"thread_id": "t", "checkpoint_ns": ""}}, empty_checkpoint(), {}, {})
+            updated = empty_checkpoint()
             commit, reached, release = saver.conn.commit, asyncio.Event(), asyncio.Event()
 
             async def slow_commit():
@@ -823,18 +828,138 @@ class TestAsyncCheckpointer:
 
             saver.conn.commit = slow_commit
             calls = {
-                "aput": lambda: saver.aput(config, empty_checkpoint(), {}, {}),
+                "aput": lambda: saver.aput(config, updated, {}, {}),
                 "aput_writes": lambda: saver.aput_writes(config, [("channel", "value")], "task"),
                 "adelete_thread": lambda: saver.adelete_thread("t"),
             }
             task = asyncio.create_task(calls[write]())
-            await asyncio.wait_for(reached.wait(), timeout=10)
-            task.cancel()
-            await asyncio.sleep(0)
-            release.set()
+            try:
+                await asyncio.wait_for(reached.wait(), timeout=10)
+                task.cancel()
+                await asyncio.sleep(0)
+            finally:
+                release.set()
+                await asyncio.gather(task, return_exceptions=True)
             with pytest.raises(asyncio.CancelledError):
                 await task
             assert not saver.conn.in_transaction
+            head = await saver.aget_tuple({"configurable": {"thread_id": "t"}})
+            if write == "adelete_thread":
+                assert head is None
+            elif write == "aput":
+                assert head.checkpoint["id"] == updated["id"]
+            else:
+                assert head.pending_writes == [("task", "channel", "value")]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("write", "trigger"),
+        [
+            pytest.param("aput", "AFTER INSERT ON checkpoints WHEN NEW.thread_id = 'target'", id="checkpoint"),
+            pytest.param("aput_writes", "BEFORE INSERT ON writes WHEN NEW.idx = 1", id="pending-writes"),
+            pytest.param("adelete_thread", "BEFORE DELETE ON writes", id="thread-delete"),
+        ],
+    )
+    @pytest.mark.parametrize("cancel", [False, True], ids=["error", "error-during-cancel"])
+    async def test_failed_sqlite_write_rolls_back_before_connection_reuse(self, tmp_path, caplog, write, trigger, cancel):
+        """A failed statement can leave earlier changes pending until another thread commits."""
+        import aiosqlite
+        from langgraph.checkpoint.base import empty_checkpoint
+
+        from vassilflow.runtime.checkpointer.async_provider import make_checkpointer
+
+        path = tmp_path / "checkpoints.db"
+        app = SimpleNamespace(checkpointer=CheckpointerConfig(type="sqlite", connection_string=str(path)), database=None)
+        async with make_checkpointer(app) as saver:
+            config = await saver.aput({"configurable": {"thread_id": "target", "checkpoint_ns": ""}}, empty_checkpoint(), {}, {})
+            await saver.aput_writes(config, [("channel", "original")], "task")
+            reached, release = Event(), Event()
+            rollback = saver.conn.rollback
+            rollback_held_lock = []
+
+            async def observe_rollback():
+                rollback_held_lock.append(saver.lock.locked())
+                await rollback()
+
+            saver.conn.rollback = observe_rollback
+
+            def pause_statement():
+                reached.set()
+                return release.wait(timeout=10)
+
+            # FAIL keeps changes made by the statement itself, including the
+            # insert which fired the AFTER trigger, until an explicit rollback.
+            await saver.conn.create_function("pause_statement", 0, pause_statement)
+            await saver.conn.execute(f"CREATE TRIGGER fail_write {trigger} BEGIN SELECT pause_statement(); SELECT RAISE(FAIL, 'private detail'); END")
+            calls = {
+                "aput": lambda: saver.aput(config, empty_checkpoint(), {}, {}),
+                "aput_writes": lambda: saver.aput_writes(config, [("a", 1), ("b", 2)], "new-task"),
+                "adelete_thread": lambda: saver.adelete_thread("target"),
+            }
+            task = asyncio.create_task(calls[write]())
+            try:
+                assert await asyncio.to_thread(reached.wait, 10)
+                if cancel:
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    task.cancel()
+            finally:
+                release.set()
+                await asyncio.gather(task, return_exceptions=True)
+
+            if cancel:
+                with pytest.raises(asyncio.CancelledError) as error:
+                    await task
+                assert isinstance(error.value.__cause__, sqlite3.IntegrityError)
+                assert "IntegrityError" in caplog.text
+                assert "private detail" not in caplog.text
+            else:
+                with pytest.raises(sqlite3.IntegrityError, match="private detail"):
+                    await task
+
+            assert rollback_held_lock == [True]
+            assert not saver.conn.in_transaction
+            async with aiosqlite.connect(path, timeout=0) as peer:
+                await peer.execute("BEGIN IMMEDIATE")
+                await peer.rollback()
+            await saver.aput({"configurable": {"thread_id": "peer", "checkpoint_ns": ""}}, empty_checkpoint(), {}, {})
+            history = [item async for item in saver.alist({"configurable": {"thread_id": "target"}})]
+            assert [item.checkpoint["id"] for item in history] == [config["configurable"]["checkpoint_id"]]
+            assert history[0].pending_writes == [("task", "channel", "original")]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("direct_sql", [False, True], ids=["saver", "shared-writer"])
+    async def test_sqlite_rollback_failure_retires_the_connection(self, tmp_path, direct_sql):
+        """A failed rollback must not leave a connection that can commit stale changes."""
+        from langgraph.checkpoint.base import empty_checkpoint
+        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+        from vassilflow.runtime.checkpointer.seed import delete_thread_checkpoints
+        from vassilflow.runtime.checkpointer.sqlite_saver import DrainedSqliteSaver
+
+        path = str(tmp_path / "checkpoints.db")
+        saver_class = AsyncSqliteSaver if direct_sql else DrainedSqliteSaver
+        async with saver_class.from_conn_string(path) as saver:
+            config = await saver.aput({"configurable": {"thread_id": "target", "checkpoint_ns": ""}}, empty_checkpoint(), {}, {})
+            await saver.aput_writes(config, [("channel", "original")], "task")
+            await saver.conn.execute("CREATE TRIGGER fail_delete BEFORE DELETE ON writes BEGIN SELECT RAISE(ABORT, 'delete failed'); END")
+
+            async def fail_rollback():
+                await saver.conn.execute("ROLLBACK TO missing_savepoint")
+
+            saver.conn.rollback = fail_rollback
+            with pytest.raises(sqlite3.OperationalError, match="missing_savepoint") as error:
+                if direct_sql:
+                    await delete_thread_checkpoints(saver, "target")
+                else:
+                    await saver.adelete_thread("target")
+            assert isinstance(error.value.__cause__, sqlite3.IntegrityError)
+            with pytest.raises(ValueError, match="no active connection"):
+                await saver.conn.commit()
+
+        async with DrainedSqliteSaver.from_conn_string(path) as reopened:
+            original = await reopened.aget_tuple(config)
+            assert original.pending_writes == [("task", "channel", "original")]
 
 
 class TestAsyncStore:

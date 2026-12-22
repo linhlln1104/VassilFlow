@@ -198,6 +198,19 @@ describe("describeSchedule", () => {
     ).toBe("每天 09:00 (UTC)");
   });
 
+  test("daily and monthly vi", () => {
+    const daily = {
+      scheduleType: "cron" as const,
+      preset: "daily" as const,
+      parts: baseCron,
+      timezone: "UTC",
+    };
+    expect(describeSchedule(daily, "vi")).toBe("Hằng ngày lúc 09:00 (UTC)");
+    expect(describeSchedule({ ...daily, preset: "monthly" }, "vi")).toBe(
+      "Ngày 1 hằng tháng lúc 09:00 (UTC)",
+    );
+  });
+
   test("weekly en lists weekday abbreviations", () => {
     expect(
       describeSchedule(
@@ -382,6 +395,8 @@ describe("interval wording for one unit and for more", () => {
     expect(describeTaskSchedule(saved(60), "en-US").text).toBe("Every minute");
     expect(describeTaskSchedule(saved(3600), "en-US").text).toBe("Every hour");
     expect(describeTaskSchedule(saved(86400), "en-US").text).toBe("Every day");
+    expect(describeTaskSchedule(saved(60), "vi-VN").text).toBe("Mỗi phút");
+    expect(describeTaskSchedule(saved(86400), "vi-VN").text).toBe("Hằng ngày");
   });
 
   test("a saved task's interval of several units keeps the number", () => {
@@ -395,6 +410,10 @@ describe("interval wording for one unit and for more", () => {
     );
     expect(describeTaskSchedule(saved(2 * 86400), "en-US").text).toBe(
       "Every 2 days",
+    );
+    expect(describeTaskSchedule(saved(7200), "vi-VN").text).toBe("Mỗi 2 giờ");
+    expect(describeTaskSchedule(saved(2 * 86400), "vi-VN").text).toBe(
+      "Mỗi 2 ngày",
     );
     // 36 hours is not a whole number of days: it stays in hours.
     expect(describeTaskSchedule(saved(36 * 3600), "zh-CN").text).toBe(
@@ -691,6 +710,13 @@ describe("describeTaskSchedule", () => {
     expect(
       describeTaskSchedule(cronTask("30 8 * * 1,2,3,4,5"), "zh-CN").text,
     ).toBe("工作日 08:30 (Asia/Shanghai)");
+    expect(describeTaskSchedule(cronTask("30 8 * * 1-5"), "vi-VN")).toEqual({
+      text: "Ngày làm việc lúc 08:30 (Asia/Shanghai)",
+      raw: "30 8 * * 1-5",
+    });
+    expect(describeTaskSchedule(cronTask("0 18 * * 1,3"), "vi-VN").text).toBe(
+      "Thứ Hai, Thứ Tư hằng tuần lúc 18:00 (Asia/Shanghai)",
+    );
   });
 
   test("max valid weekdays still read as weekdays", () => {

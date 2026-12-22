@@ -1,0 +1,182 @@
+import { throwGatewayApiError } from "@/core/api/errors";
+import { fetch } from "@/core/api/fetcher";
+import { getBackendBaseURL } from "@/core/config";
+
+import type {
+  AgentRoster,
+  AgentTeam,
+  AgentTeamPayload,
+  WorkInbox,
+  WorkItem,
+  WorkItemCreatePayload,
+  WorkItemDetail,
+  WorkItemList,
+  WorkItemUpdatePayload,
+} from "./types";
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+function workUrl(path: string): string {
+  return `${getBackendBaseURL()}/api/work${path}`;
+}
+
+function itemUrl(itemId: string, suffix = ""): string {
+  return workUrl(`/items/${encodeURIComponent(itemId)}${suffix}`);
+}
+
+function teamUrl(teamId: string): string {
+  return workUrl(`/teams/${encodeURIComponent(teamId)}`);
+}
+
+// Every failure goes through `throwGatewayApiError`, so callers read the
+// server's `detail` from `GatewayApiError.message`.
+
+async function readJson<T>(response: Response, fallback: string): Promise<T> {
+  if (!response.ok) {
+    await throwGatewayApiError(response, `${fallback}: ${response.statusText}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function fetchWorkItems(
+  projectId?: string | null,
+): Promise<WorkItemList> {
+  const query = projectId
+    ? `?${new URLSearchParams({ project_id: projectId })}`
+    : "";
+  const body = await readJson<Partial<WorkItemList>>(
+    await fetch(workUrl(`/items${query}`)),
+    "Failed to load work items",
+  );
+  return {
+    items: Array.isArray(body.items) ? body.items : [],
+    agents_working:
+      typeof body.agents_working === "number" ? body.agents_working : 0,
+  };
+}
+
+export async function fetchWorkItem(itemId: string): Promise<WorkItemDetail> {
+  const body = await readJson<WorkItemDetail>(
+    await fetch(itemUrl(itemId)),
+    "Failed to load the work item",
+  );
+  return {
+    ...body,
+    subtasks: Array.isArray(body.subtasks) ? body.subtasks : [],
+  };
+}
+
+export async function createWorkItem(
+  payload: WorkItemCreatePayload,
+): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(workUrl("/items"), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    }),
+    "Failed to create the work item",
+  );
+}
+
+export async function updateWorkItem(
+  itemId: string,
+  payload: WorkItemUpdatePayload,
+): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(itemUrl(itemId), {
+      method: "PATCH",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    }),
+    "Failed to update the work item",
+  );
+}
+
+export async function deleteWorkItem(itemId: string): Promise<void> {
+  const response = await fetch(itemUrl(itemId), { method: "DELETE" });
+  if (!response.ok) {
+    await throwGatewayApiError(
+      response,
+      `Failed to delete the work item: ${response.statusText}`,
+    );
+  }
+}
+
+export async function startWorkItem(itemId: string): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(itemUrl(itemId, "/start"), { method: "POST" }),
+    "Failed to start the work item",
+  );
+}
+
+export async function stopWorkItem(itemId: string): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(itemUrl(itemId, "/stop"), { method: "POST" }),
+    "Failed to stop the work item",
+  );
+}
+
+export async function fetchAgentTeams(): Promise<AgentTeam[]> {
+  const body = await readJson<{ teams?: AgentTeam[] }>(
+    await fetch(workUrl("/teams")),
+    "Failed to load teams",
+  );
+  return Array.isArray(body.teams) ? body.teams : [];
+}
+
+export async function createAgentTeam(
+  payload: AgentTeamPayload,
+): Promise<AgentTeam> {
+  return readJson<AgentTeam>(
+    await fetch(workUrl("/teams"), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    }),
+    "Failed to create the team",
+  );
+}
+
+export async function updateAgentTeam(
+  teamId: string,
+  payload: Partial<AgentTeamPayload>,
+): Promise<AgentTeam> {
+  return readJson<AgentTeam>(
+    await fetch(teamUrl(teamId), {
+      method: "PATCH",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    }),
+    "Failed to update the team",
+  );
+}
+
+export async function deleteAgentTeam(teamId: string): Promise<void> {
+  const response = await fetch(teamUrl(teamId), { method: "DELETE" });
+  if (!response.ok) {
+    await throwGatewayApiError(
+      response,
+      `Failed to delete the team: ${response.statusText}`,
+    );
+  }
+}
+
+export async function fetchAgentRoster(): Promise<AgentRoster> {
+  const body = await readJson<Partial<AgentRoster>>(
+    await fetch(workUrl("/agents")),
+    "Failed to load agents",
+  );
+  return {
+    agents: Array.isArray(body.agents) ? body.agents : [],
+    default_agent: body.default_agent,
+  };
+}
+
+export async function fetchWorkInbox(): Promise<WorkInbox> {
+  const body = await readJson<Partial<WorkInbox>>(
+    await fetch(workUrl("/inbox")),
+    "Failed to load the inbox",
+  );
+  return { entries: Array.isArray(body.entries) ? body.entries : [] };
+}

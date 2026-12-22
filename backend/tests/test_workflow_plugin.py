@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -16,10 +15,7 @@ from vassilflow_extension_api.plugins import ActionContext
 
 from vassilflow.extensions.loader import ExtensionSpec, load_extensions
 
-pytestmark = [
-    pytest.mark.bundled_extension,
-    pytest.mark.skipif(os.name != "posix", reason="Workflow worker execution requires POSIX"),
-]
+pytestmark = pytest.mark.bundled_extension
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -88,16 +84,19 @@ class Runs:
             await self.return_admission.wait()
         return run
 
+    async def wait_for_answer(self, task):
+        if task == "blocked":
+            await self.release.wait()
+        else:
+            await asyncio.sleep(0.02)
+
     async def answer(self, run, input):
         task = json.loads(input["messages"][0]["content"])
         self.active += 1
         self.peak = max(self.peak, self.active)
         self.entered.set()
         try:
-            if task == "blocked":
-                await self.release.wait()
-            else:
-                await asyncio.sleep(0.02)
+            await self.wait_for_answer(task)
             if self.runs[run.run_id].status != "running":
                 return
             state = self.threads[run.thread_id]
@@ -196,6 +195,18 @@ async def done(plugin, run_id):
 
 @pytest.mark.asyncio
 async def test_sequential_parallel_branch_loop_structured_results(plugin):
+    # An admission can take longer than the simulated response. Hold each
+    # parallel job for its peer, so a serial dispatcher cannot pass this test.
+    runs = plugin[3]
+    pair = asyncio.Barrier(2)
+    wait_for_answer = runs.wait_for_answer
+
+    async def wait_for_peer(task):
+        if isinstance(task, dict) and "i" in task:
+            await asyncio.wait_for(pair.wait(), 3)
+        await wait_for_answer(task)
+
+    runs.wait_for_answer = wait_for_peer
     result = await launch(
         plugin,
         """
@@ -210,7 +221,7 @@ async def test_sequential_parallel_branch_loop_structured_results(plugin):
     assert final["status"] == "completed", final
     assert final["result"]["a"] == {"echo": "synthetic"}
     assert [x["echo"]["i"] for x in final["result"]["b"]] == [0, 1, 2, 3]
-    assert plugin[3].peak == 2
+    assert runs.peak == 2
     assert len(final["steps"]) == 7
     assert all(s["attempt"] == 1 and s["thread_id"] and s["run_id"] for s in final["steps"])
     assert final["script_hash"] and final["args_hash"]
@@ -412,6 +423,35 @@ async def test_process_lock_prevents_multiple_services_recovering_live_work(plug
     with pytest.raises(BlockingIOError):
         await other.start(None)
     assert other.available is False
+    await plugin[2].stop()
+    await other.start(None)
+    try:
+        assert other.available
+    finally:
+        await other.stop()
+
+
+@pytest.mark.asyncio
+async def test_cleanup_error_still_drains_admitted_child(plugin, monkeypatch):
+    _, actions, service, runs = plugin
+    module = sys.modules[type(service).__module__]
+    cleanup = module.remove_workspace
+    removed = []
+
+    def fail_after_removal(workspace):
+        cleanup(workspace)
+        removed.append(workspace.name)
+        raise PermissionError("permanent cleanup failure")
+
+    monkeypatch.setattr(module, "remove_workspace", fail_after_removal)
+    result = await launch(plugin, "return await agent({stepId:'a',agentRef:'lead_agent',task:'blocked'});")
+    await asyncio.wait_for(runs.entered.wait(), 5)
+    await actions["cancel"]({"run_id": result["run_id"]}, context(runs))
+    final = await done(plugin, result["run_id"])
+    assert len(removed) == 1 and not Path(removed[0]).exists()
+    assert final["status"] == "failed" and final["error"] == "Worker workspace cleanup failed"
+    assert runs.runs and all(run.status == "interrupted" for run in runs.runs.values())
+    assert not service.entries and not service.processes
 
 
 @pytest.mark.asyncio

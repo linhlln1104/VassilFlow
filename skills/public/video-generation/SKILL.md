@@ -159,9 +159,14 @@ VIDEO_GENERATION_PROVIDER=byteplus_agentplan BYTEPLUS_AGENTPLAN_VIDEO_RESOLUTION
 The generation command exits with status 1 and writes errors to stderr when
 generation fails, including missing provider credentials. Likewise,
 `scripts/preflight.py` exits with status 1 in `block` mode on prompt errors, and
-`scripts/stitch.sh` exits with status 1 (preserving any existing output file) if
-inputs are invalid or `ffmpeg` fails. Only present a video after the command
-succeeds; a file left by an earlier run is not a new result.
+`scripts/stitch.sh` exits with status 1 and preserves any existing output file
+if inputs are invalid or `ffmpeg` fails. Both stitching modes stop on FFmpeg
+read errors, including errors partway through a sequence. Only present a video
+after the command succeeds. A file left by an earlier run may still exist.
+
+On Windows, run `scripts/stitch.sh` in Git Bash with its bundled `cygpath`
+on PATH. The script converts clip and temporary paths for native Windows
+media tools, including filenames with spaces and apostrophes.
 
 After generation:
 

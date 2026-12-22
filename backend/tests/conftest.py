@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,6 +40,25 @@ _executor_mock.MAX_CONCURRENT_SUBAGENTS = 3
 _executor_mock.get_background_task_result = MagicMock()
 
 sys.modules["vassilflow.subagents.executor"] = _executor_mock
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_developer_checkout(tmp_path_factory):
+    """Run the suite as on a clean checkout, away from the developer's own files.
+
+    Without this, ``get_app_config()`` falls back to the repository's real
+    ``config.yaml`` and the state directory is the real ``backend/.vassilflow``:
+    results then depend on local settings and on what earlier runs left behind,
+    and tests write into the developer's data. Live tests need both, so they
+    keep them.
+    """
+    if os.getenv("VASSILFLOW_RUN_LIVE_TESTS") == "1":
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patcher:
+        patcher.setenv("VASSILFLOW_HOME", str(tmp_path_factory.mktemp("vassilflow-home")))
+        patcher.setattr("vassilflow.config.app_config._legacy_config_candidates", lambda: ())
+        yield
 
 
 @pytest.fixture

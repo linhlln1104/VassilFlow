@@ -1,0 +1,3634 @@
+import {
+  CompassIcon,
+  GraduationCapIcon,
+  ImageIcon,
+  MicroscopeIcon,
+  PenLineIcon,
+  ShapesIcon,
+  SparklesIcon,
+  VideoIcon,
+} from "lucide-react";
+
+import { bundledCopy } from "@/core/extensions/documentation";
+
+import type { Translations } from "./types";
+
+export const viVN: Translations = {
+  sharing: {
+    title: "Chia sẻ cuộc trò chuyện",
+    description:
+      "Bất kỳ ai có đường liên kết đều có thể xem ảnh chụp này mà không cần đăng nhập.",
+    scope:
+      "Bao gồm các bước trò chuyện hiển thị và các tệp đầu ra đã trình bày. Những thay đổi sau này vẫn ở chế độ riêng tư. Thu hồi liên kết để ngăn truy cập trong tương lai; các bản sao đã được tải xuống hoặc tạo nhánh vẫn thuộc về người nhận.",
+    expiry: "Liên kết hết hạn sau",
+    hour: "1 giờ",
+    day: "1 ngày",
+    week: "7 ngày",
+    month: "30 ngày",
+    create: "Tạo liên kết ảnh chụp",
+    working: "Đang xử lý…",
+    link: "Liên kết chia sẻ",
+    copy: "Sao chép liên kết",
+    copied: "Đã sao chép",
+    links: "Liên kết đã tạo",
+    noLinks: "Chưa có liên kết chia sẻ nào.",
+    revoke: "Thu hồi",
+    revoked: "Đã thu hồi",
+    expired: "Đã hết hạn",
+    expires: "Hết hạn",
+    loading: "Đang tải…",
+    failed: "Không thể hoàn tất yêu cầu này. Hãy thử lại.",
+    unavailable: "Tính năng chia sẻ không khả dụng trên máy chủ này.",
+    conflict:
+      "Hãy hoàn tất lượt hiện tại trước khi chia sẻ. Nếu lượt đã hoàn tất, hãy làm mới hoặc thu hồi một liên kết cũ rồi thử lại.",
+    tooLarge:
+      "Cuộc trò chuyện này hoặc các tệp kết quả của nó vượt quá giới hạn dung lượng chia sẻ.",
+    readOnly: "Ảnh chụp chỉ đọc",
+    fork: "Tiếp tục trong không gian làm việc của tôi",
+    forking: "Đang sao chép…",
+    missing:
+      "Liên kết chia sẻ này đã hết hạn, đã bị thu hồi hoặc không khả dụng.",
+    retry: "Thử lại",
+    artifacts: "Tệp kết quả",
+    download: "Tải xuống",
+    preview: "Xem trước",
+    close: "Đóng bản xem trước",
+    you: "Người dùng",
+    assistant: "Trợ lý",
+    tool: "Kết quả công cụ",
+    noPreview: "Tải tệp này xuống để mở.",
+    previewNote:
+      "Bản xem trước tĩnh. Nội dung tương tác có thể cần tải tệp xuống.",
+    previewLimited:
+      "Bản xem trước hiển thị 512 KiB đầu tiên. Hãy tải xuống để xem toàn bộ tệp.",
+  },
+  usage: {
+    title: "Mức sử dụng token",
+    description:
+      "Xem mức sử dụng token đầu vào, đầu ra và token trúng bộ nhớ đệm.",
+    reportingNote:
+      "Mức sử dụng do nhà cung cấp ghi nhận; các lượt chạy đang hoạt động và báo cáo bị thiếu từ nhà cung cấp có thể chưa đầy đủ. Token trúng bộ nhớ đệm được tính trong token đầu vào.",
+    period: "Khoảng thời gian",
+    last7Days: "7 ngày qua",
+    last30Days: "30 ngày qua",
+    refresh: "Làm mới",
+    tokens: "Tổng số token",
+    runs: "Lượt chạy",
+    inputTokens: "Token đầu vào",
+    outputTokens: "Token đầu ra",
+    cachedTokens: "Token đầu vào trúng bộ nhớ đệm",
+    daily: "Mức sử dụng token theo ngày",
+    dailyDetails: "Xem chi tiết theo ngày",
+    models: "Mức sử dụng theo mô hình",
+    noUsage:
+      "Không có mức sử dụng nào được ghi nhận trong khoảng thời gian này.",
+    unknown: "Không xác định",
+    timezoneNote: "Tổng theo ngày dùng múi giờ địa phương của trình duyệt.",
+    date: "Ngày",
+    model: "Mô hình",
+    noModels:
+      "Không có mức sử dụng mô hình nào được ghi nhận trong khoảng thời gian này.",
+    outcomes: "Tỷ lệ đạt theo mô hình",
+    outcomesHint:
+      "Dựa trên kiểm tra của chính VassilFlow, không dựa vào lời mô hình tự báo cáo. Một lượt chạy chỉ đạt khi có kiểm thử chạy qua sau lần sửa cuối, nhưng có thể không đạt dù không có kiểm thử, nên tỷ lệ chỉ tính các lượt kiểm tra được. Hãy so sánh các mô hình trên công việc tương tự. Số lần duyệt lấy từ bảng công việc.",
+    noOutcomes: "Không có lượt chạy nào kết thúc trong khoảng thời gian này.",
+    passRate: "Tỷ lệ đạt",
+    passed: "Đạt",
+    failed: "Không đạt",
+    incomplete: "Dở dang",
+    unchecked: "Không kiểm tra được",
+    approvalRate: "Được duyệt",
+    noRuns: "Không có lượt chạy nào khớp với bộ lọc này.",
+    recentRuns: "Lượt chạy gần đây",
+    recentRunsHint:
+      "Mọi ngày, mới nhất trước. Không phụ thuộc vào khoảng thời gian ở trên.",
+    status: "Trạng thái lượt chạy",
+    allStatuses: "Tất cả trạng thái",
+    pending: "Đang xếp hàng",
+    running: "Đang chạy",
+    waitingForInput: "Đang chờ đầu vào",
+    success: "Hoàn tất",
+    error: "Thất bại",
+    timeout: "Hết thời gian",
+    interrupted: "Bị gián đoạn",
+    cancelled: "Đã hủy",
+    unknownStatus: "Trạng thái khác",
+    previous: "Trang trước",
+    next: "Trang sau",
+    page: (page) => `Trang ${page}`,
+    started: "Bắt đầu",
+    duration: "Thời lượng",
+    conversation: "Cuộc trò chuyện",
+    untitled: "Cuộc trò chuyện chưa đặt tên",
+    details: "Chi tiết lỗi",
+    loadFailed: "Không thể tải dữ liệu mức sử dụng. Hãy thử lại.",
+    retry: "Thử lại",
+    forbidden: "Bạn không có quyền xem mức sử dụng và lượt chạy.",
+    unavailable: "Báo cáo mức sử dụng không khả dụng trên máy chủ này.",
+    databaseRequired:
+      "Báo cáo mức sử dụng không khả dụng. Tính năng này cần cơ sở dữ liệu SQLite hoặc PostgreSQL. Hãy liên hệ quản trị viên nếu sự cố vẫn tiếp diễn.",
+    staticUnavailable: "Báo cáo mức sử dụng không có trong bản demo tĩnh.",
+    loading: "Đang tải mức sử dụng…",
+  },
+  // Locale meta
+  locale: {
+    localName: "Tiếng Việt",
+  },
+
+  extensions: {
+    title: "Tiện ích mở rộng",
+    navigation: "Tiện ích mở rộng",
+    search: "Tìm tiện ích mở rộng theo tên hoặc mục đích",
+    loading: "Đang tải tiện ích mở rộng…",
+    pageLoading: "Đang tải tiện ích mở rộng…",
+    unavailable: "Tiện ích mở rộng không khả dụng.",
+    retry: "Thử lại",
+    reload: "Tải lại",
+    reloadAll: "Tải lại tiện ích mở rộng (làm mới trang)",
+    all: "Tất cả tiện ích mở rộng",
+    notInstalled: "Tiện ích mở rộng này chưa được cài đặt.",
+    enabledManaged: "Đã bật · Do quản trị viên quản lý",
+    disabledManaged: "Đã tắt · Do quản trị viên quản lý",
+    deploymentHint:
+      "Giao diện và tính năng trình duyệt được cập nhật khi tải lại thủ công. Việc cài đặt, kích hoạt và cấu hình được quản lý qua cấu hình triển khai hoặc CLI.",
+    moduleUnavailable: "Mô-đun trang không khả dụng",
+    noResults: "Không có tiện ích mở rộng nào phù hợp.",
+    catalogEntry: "Tiện ích mở rộng trong danh mục",
+    catalogHint:
+      "Mục này lấy từ danh mục tiện ích mở rộng của kho mã. Hãy nhờ quản trị viên triển khai xác nhận trạng thái cài đặt và kích hoạt.",
+    installationGuide: "Hướng dẫn cài đặt",
+    detail: {
+      guide: "Đọc hướng dẫn",
+      gettingStarted: "Bắt đầu",
+      requirements: "Trước khi bắt đầu",
+      loaded: "Đã tải",
+      loadedHint:
+        "Tiện ích mở rộng này đã được tải. Làm theo hướng dẫn sử dụng để bắt đầu.",
+      tools: "Công cụ đã đăng ký",
+      pages: "Trang trong không gian làm việc",
+      management: "Sử dụng và quản lý",
+      readyHint:
+        "Quản trị viên đã bật tiện ích mở rộng này. Bạn có thể sử dụng ngay.",
+      disabledHint:
+        "Tiện ích mở rộng này đang tắt. Hãy nhờ quản trị viên bật nó.",
+      failedHint:
+        "Không thể tải trang tiện ích mở rộng. Hãy làm mới tiện ích mở rộng để thử lại.",
+      noPageHint:
+        "Tiện ích mở rộng này không có trang riêng. Xem hướng dẫn để biết cách dùng nó trong cuộc trò chuyện hoặc tác vụ.",
+      guideHint:
+        "Đọc hướng dẫn để khám phá những gì tiện ích mở rộng này bổ sung cho VassilFlow và cách sử dụng.",
+      technicalDetails: "Chi tiết kỹ thuật",
+      category: "Danh mục",
+      package: "Gói",
+      namespace: "ID tiện ích mở rộng",
+      refresh: "Làm mới tiện ích mở rộng",
+      refreshHint:
+        "Làm mới trang sau khi quản trị viên cập nhật một tiện ích mở rộng.",
+    },
+    directory: {
+      allCategories: "Tất cả danh mục",
+      installed: "Đã cài đặt",
+      installedTitle: "Đã cài đặt trong không gian làm việc này",
+      installedHint:
+        "Do quản trị viên cài đặt trong bản triển khai này, bao gồm các tiện ích mở rộng đã bật, đã tắt và bị lỗi.",
+      installedEmpty:
+        "Chưa có tiện ích mở rộng nào được cài đặt trong bản triển khai này. Hãy duyệt danh mục bên dưới hoặc nhờ quản trị viên cấu hình.",
+      installedFilteredEmpty:
+        "Không có tiện ích mở rộng đã cài đặt nào khớp với bộ lọc này.",
+      catalogTitle: "Danh mục có sẵn",
+      catalogHint:
+        "Các tiện ích mở rộng của kho mã được nhóm theo tình huống sử dụng. Hãy nhờ quản trị viên cài đặt và bật chúng.",
+      examplesTitle: "Ví dụ cho nhà phát triển và bản demo",
+      examplesHint:
+        "Các gói tham khảo và bản demo tổng hợp dành cho tác giả tiện ích mở rộng, không kết nối với dữ liệu thật.",
+      openAction: "Mở",
+      categories: {
+        orchestration: "Điều phối",
+        knowledge: "Tri thức và truy xuất",
+        workspace: "Không gian làm việc và nội dung",
+        governance: "Thời gian chạy và quản trị",
+        examples: "Ví dụ",
+        other: "Khác",
+      },
+      hints: {
+        orchestration: "Cộng tác đa agent và quy trình có thể kiểm tra",
+        knowledge: "Cơ sở tri thức bên ngoài, không gian và nạp tài liệu",
+        workspace:
+          "Xem trước tệp, tìm kiếm cuộc trò chuyện, dấu trang, công cụ viết và gắn nhãn",
+        governance:
+          "Phân tích sau lượt chạy, cắt tỉa ngữ cảnh, sàng lọc nội dung và quản trị kỹ năng",
+        other: "Tiện ích mở rộng không khai báo danh mục",
+      },
+    },
+    catalog: {
+      officePreview: bundledCopy(
+        "vassilflow-extension-office-preview",
+        "vi-VN",
+      ),
+      workspaceSearch: bundledCopy(
+        "vassilflow-extension-workspace-search",
+        "vi-VN",
+      ),
+      agentTeams: bundledCopy("vassilflow-extension-agent-teams", "vi-VN"),
+      bookmarks: bundledCopy("vassilflow-extension-bookmarks", "vi-VN"),
+      context: bundledCopy("vassilflow-extension-jev-context", "vi-VN"),
+      classify: bundledCopy("vassilflow-extension-jev-classify", "vi-VN"),
+      screening: bundledCopy("vassilflow-extension-jev-screening", "vi-VN"),
+      workflows: bundledCopy("vassilflow-extension-workflows", "vi-VN"),
+      reportSections: bundledCopy(
+        "vassilflow-extension-report-sections",
+        "vi-VN",
+      ),
+      retrieval: bundledCopy("vassilflow-extension-retrieval", "vi-VN"),
+      knowledge: bundledCopy("vassilflow-extension-knowledge", "vi-VN"),
+      knowledgeManagement: bundledCopy(
+        "vassilflow-extension-knowledge-management",
+        "vi-VN",
+      ),
+      knowledgePlatform: bundledCopy(
+        "vassilflow-extension-knowledge-platform",
+        "vi-VN",
+      ),
+      knowledgeCenter: bundledCopy(
+        "vassilflow-extension-knowledge-center",
+        "vi-VN",
+      ),
+      skillEvolution: bundledCopy(
+        "vassilflow-extension-skill-evolution",
+        "vi-VN",
+      ),
+      lightrag: bundledCopy("vassilflow-extension-lightrag", "vi-VN"),
+      runPostmortem: bundledCopy(
+        "vassilflow-extension-run-postmortem",
+        "vi-VN",
+      ),
+      weknora: bundledCopy("vassilflow-extension-weknora", "vi-VN"),
+      example: bundledCopy("vassilflow-extension-example", "vi-VN"),
+    },
+    pageUnavailable: "Trang tiện ích mở rộng không khả dụng",
+    pageUnavailableHint:
+      "Trang này chưa được đăng ký, hoặc plugin của nó đã bị tắt hay không khả dụng.",
+    viewAll: "Xem tiện ích mở rộng",
+    viewFailed: "Chế độ xem plugin không khả dụng. Hãy tải lại để thử lại.",
+    actionFailed: "Thao tác tiện ích mở rộng không khả dụng. Hãy thử lại.",
+    view: (name) => `Xem ${name}`,
+    open: (name) => `Mở ${name}`,
+  },
+
+  capabilities: {
+    toolsAndIntegrations: "Công cụ và tích hợp",
+    mcpConnections: {
+      title: "Kết nối MCP của tôi",
+      action: (action, name) => `${action} ${name}`,
+      disconnect: "Ngắt kết nối",
+      reconnect: "Kết nối lại",
+      actionFailed: "Không thể thay đổi kết nối. Hãy thử lại.",
+      loadFailed: "Không thể tải các kết nối MCP của bạn.",
+      status: {
+        disconnected: "Chưa kết nối",
+        connected: "Đã kết nối",
+        reconnect_required: "Hãy kết nối lại để sử dụng máy chủ này.",
+        removed: "Ủy quyền người dùng không còn được bật cho máy chủ này.",
+        unavailable: "Kết nối không khả dụng. Hãy liên hệ quản trị viên.",
+      },
+    },
+    icon: {
+      title: "Biểu tượng plugin",
+      upload: "Tải lên biểu tượng plugin",
+      change: "Chọn hình ảnh",
+      reset: "Khôi phục mặc định",
+      hint: "PNG, JPG hoặc WebP · tối đa 2 MB. Thay đổi có hiệu lực khi bạn lưu.",
+      singleServer: "Chỉ tải lên biểu tượng khi thêm từng plugin một.",
+      errors: {
+        type: "Hãy chọn hình ảnh PNG, JPG hoặc WebP.",
+        size: "Hình ảnh phải có dung lượng tối đa 2 MB.",
+        invalid:
+          "Không thể đọc hình ảnh này. Hãy chọn một hình ảnh hợp lệ tối đa 16 megapixel.",
+      },
+    },
+    directory: {
+      categories: {
+        office: "Văn phòng và cộng tác",
+        knowledge: "Tài liệu và tri thức",
+        research: "Tìm kiếm và nghiên cứu",
+        business: "Kinh doanh và dữ liệu",
+        development: "Phát triển và vận hành",
+        custom: "Plugin tùy chỉnh",
+      },
+      hints: {
+        office: "Giữ cho cả nhóm luôn đồng bộ",
+        knowledge: "Giúp tri thức của công ty dễ tiếp cận",
+        research: "Tìm nguồn và biến chúng thành thông tin chuyên sâu",
+        business: "Đưa bối cảnh kinh doanh vào mọi quyết định",
+        development: "Kết nối các công cụ nhóm bạn dùng để phát triển",
+        custom: "Các máy chủ MCP bạn đã cấu hình",
+      },
+      connected: "Đã kết nối",
+      native: "Hỗ trợ sẵn",
+      guide: "Hướng dẫn thiết lập",
+      candidate: "Đề xuất",
+      view: "Xem",
+      allCategories: "Tất cả danh mục",
+      source: "Mở tài liệu thiết lập",
+      setup: "Cách kết nối",
+      notice:
+        "Khám phá các tích hợp cho nhóm của bạn. Kết nối tài khoản và cấu hình quyền truy cập khi bạn cần.",
+      configured: "Đã cấu hình",
+      nativeHint: "Được VassilFlow hỗ trợ · cần cấu hình triển khai",
+      guideHint: "Tài liệu thiết lập · chưa kết nối",
+      unknownStatus: "Không có thông tin trạng thái",
+      notConnected: "Chưa kết nối",
+    },
+    integrationSkills: "Từ plugin",
+    sharedSkills: "Kỹ năng được chia sẻ",
+    title: "Trung tâm năng lực",
+    description:
+      "Thêm công cụ và kỹ năng giúp VassilFlow làm việc theo cách của bạn.",
+    plugins: "Plugin",
+    skills: "Kỹ năng",
+    searchPlugins: "Tìm plugin theo tên hoặc mục đích",
+    searchSkills: "Tìm kỹ năng theo tên hoặc mục đích",
+    allPlugins: "Tất cả plugin",
+    installed: "Đã cài đặt",
+    enabled: "Đã bật",
+    disabled: "Đã tắt",
+    configure: "Cấu hình",
+    details: "Xem chi tiết",
+    addPlugin: "Thêm plugin MCP",
+    builtin: "Tích hợp sẵn",
+    community: "Cộng đồng",
+    custom: "Kỹ năng của tôi",
+    allSkills: "Tất cả kỹ năng",
+    availablePlugins: "Plugin có sẵn",
+    availableSkills: "Kỹ năng có sẵn",
+    pluginHint:
+      "Kết nối các ứng dụng bạn dùng hằng ngày để agent có thể truy cập thông tin và hoàn thành công việc.",
+    skillHint:
+      "Biến những phương pháp hữu ích thành kỹ năng, sẵn sàng dùng trong mọi cuộc trò chuyện.",
+    noResults: "Không tìm thấy kết quả phù hợp",
+    larkName: "Lark / Feishu",
+    larkDescription:
+      "Làm việc với tài liệu, tin nhắn, lịch và bảng đa chiều ngay trong cuộc trò chuyện.",
+    larkTag: "Cộng tác",
+    connect: "Kết nối",
+    notInstalled: "Chưa cài đặt",
+    mcpDescription:
+      "Cho phép agent sử dụng các công cụ do plugin này cung cấp.",
+    mcpLabel: "Plugin MCP",
+    pluginSettings: "Cài đặt plugin",
+    communityTitle: "Mang kỹ năng từ cộng đồng về",
+    communityDescription:
+      "Nhập tệp .skill để quản lý và sử dụng trong mục Kỹ năng của tôi.",
+    skillEnabled: "Bật kỹ năng",
+    manage: "Quản lý",
+  },
+
+  // Common
+  common: {
+    home: "Trang chủ",
+    settings: "Cài đặt",
+    delete: "Xóa",
+    edit: "Chỉnh sửa",
+    rename: "Đổi tên",
+    renameFailed: "Không thể đổi tên luồng.",
+    share: "Chia sẻ",
+    openInNewWindow: "Mở trong cửa sổ mới",
+    close: "Đóng",
+    more: "Thêm",
+    search: "Tìm kiếm",
+    loadMore: "Tải thêm",
+    scrollToBottom: "Cuộn xuống cuối",
+    showingOf: (loaded, total) => `Đang hiển thị ${loaded} / ${total}`,
+    download: "Tải xuống",
+    thinking: "Suy luận",
+    artifacts: "Tệp kết quả",
+    public: "Công khai",
+    custom: "Tùy chỉnh",
+    notAvailableInDemoMode: "Không khả dụng trong chế độ demo",
+    loading: "Đang tải...",
+    error: "Lỗi:",
+    version: "Phiên bản",
+    lastUpdated: "Cập nhật lần cuối",
+    code: "Mã",
+    preview: "Xem trước",
+    cancel: "Hủy",
+    save: "Lưu",
+    install: "Cài đặt",
+    create: "Tạo",
+    import: "Nhập",
+    export: "Xuất",
+    exportAsMarkdown: "Xuất dưới dạng Markdown",
+    exportAsJSON: "Xuất dưới dạng JSON",
+    exportSuccess: "Đã xuất cuộc trò chuyện",
+    exportFailed: "Không thể xuất cuộc trò chuyện.",
+    regenerate: "Tạo lại",
+    editAndRerun: "Chỉnh sửa và chạy lại",
+    updateAndRerun: "Cập nhật và chạy lại",
+    editRerunWarning:
+      "Chạy lại chỉ khôi phục trạng thái cuộc trò chuyện. Tệp, bộ nhớ và các thao tác bên ngoài sẽ không được hoàn tác.",
+    branch: "Tạo nhánh cuộc trò chuyện",
+    showArtifacts: "Hiển thị tệp kết quả của cuộc trò chuyện này",
+    browser: "Trình duyệt",
+    showBrowser: "Mở bảng trình duyệt",
+  },
+
+  browserStream: {
+    connecting: "Đang kết nối…",
+    disconnected: "Đã ngắt kết nối",
+    handshakeTimeout:
+      "Kết nối trình duyệt trực tiếp đã hết thời gian chờ. Hãy kiểm tra mạng hoặc proxy, sau đó tắt rồi bật lại Live để thử lại.",
+    connectionFailed:
+      "Kết nối trình duyệt trực tiếp bị lỗi hoặc đã đóng. Hãy kiểm tra kết nối và quyền truy cập, sau đó tắt rồi bật lại Live để thử lại.",
+  },
+
+  skillUsage: {
+    used: "Kỹ năng đã dùng",
+    title: "Kỹ năng",
+    name: "Tên",
+    description: "Mô tả",
+    builtIn: "Tích hợp sẵn",
+    custom: "Tùy chỉnh",
+    integration: "Tích hợp",
+    legacy: "Cũ",
+    copy: "Sao chép ảnh chụp kỹ năng",
+    partial:
+      "Đây là ảnh chụp một phần hướng dẫn kỹ năng đã được tải trong lượt chạy này.",
+  },
+
+  runDuration: {
+    reasoning: "Suy luận",
+    working: "Đang xử lý…",
+    completedIn: (duration) => `Mất ${duration}`,
+    description:
+      "Tổng thời gian tác vụ, bao gồm suy luận của mô hình, lệnh gọi công cụ và thời gian chờ.",
+    lessThanSecond: "<1 giây",
+    hours: (value) => `${value} giờ`,
+    minutes: (value) => `${value} phút`,
+    seconds: (value) => `${value} giây`,
+    separator: " ",
+  },
+
+  // Home
+  home: {
+    docs: "Tài liệu",
+    blog: "Blog",
+    searchDocs: "Tìm trong tài liệu…",
+    searchDocsLabel: "Tìm kiếm tài liệu",
+    searchNoResults: "Không có kết quả. Hãy thử ít từ hơn hoặc từ khác.",
+    searchLoadFailed: "Tìm kiếm hiện không khả dụng.",
+    searchLoading: "Đang tải…",
+  },
+
+  // Welcome
+  welcome: {
+    greeting: "Xin chào, rất vui gặp lại bạn!",
+    description:
+      "Chào mừng bạn đến với VassilFlow, một super agent mã nguồn mở. Với các kỹ năng tích hợp sẵn và tùy chỉnh, VassilFlow giúp bạn tìm kiếm trên web, phân tích dữ liệu, tạo các tệp kết quả như bản trình chiếu, trang web và làm gần như mọi việc.",
+
+    createYourOwnSkill: "Tạo kỹ năng của riêng bạn",
+    createYourOwnSkillDescription:
+      "Tạo kỹ năng của riêng bạn để phát huy sức mạnh của VassilFlow. Với các kỹ năng tùy chỉnh,\nVassilFlow có thể giúp bạn tìm kiếm trên web, phân tích dữ liệu, tạo\n các tệp kết quả như bản trình chiếu, trang web và làm gần như mọi việc.",
+  },
+
+  // Clipboard
+  clipboard: {
+    copyToClipboard: "Sao chép vào bộ nhớ tạm",
+    copiedToClipboard: "Đã sao chép vào bộ nhớ tạm",
+    failedToCopyToClipboard: "Không thể sao chép vào bộ nhớ tạm",
+    linkCopied: "Đã sao chép liên kết vào bộ nhớ tạm",
+  },
+
+  artifactSelection: {
+    rewrite: "Viết lại phần đã chọn",
+    instructions:
+      "Mô tả thay đổi, sau đó chọn Viết lại phần đã chọn. Để đặt câu hỏi thông thường, hãy dùng Gửi.",
+    exactRequired: "Chuyển sang mã nguồn để chọn chính xác đoạn cần viết lại.",
+    review: "Xem lại nội dung thay thế",
+    original: "Đoạn đã chọn",
+    replacement: "Nội dung thay thế",
+    apply: "Áp dụng vào bản nháp",
+    applied:
+      "Đã thay thế phần đã chọn trong bản nháp. Hãy xem lại và lưu tệp kết quả.",
+    changed: "Tệp hoặc bản nháp đã thay đổi. Hãy chọn lại đoạn văn.",
+    limit: "Chọn tối đa 12.000 ký tự.",
+  },
+
+  artifactEditing: {
+    unsaved: "Chưa lưu",
+    saving: "Đang lưu...",
+    saved: "Đã lưu tệp kết quả",
+    exit: "Thoát chỉnh sửa",
+    discard: "Hủy thay đổi",
+    discardChanges: "Hủy các thay đổi chưa lưu của tệp kết quả này?",
+    conflict:
+      "Tệp kết quả này đã thay đổi sau khi bạn bắt đầu chỉnh sửa. Hãy hủy bản nháp và tải lại trước khi lưu.",
+    conflictShort: "Đã thay đổi từ xa",
+    runInProgress: "Hãy chờ lượt chạy agent hiện tại kết thúc trước khi lưu.",
+    saveFailed: "Không thể lưu tệp kết quả",
+  },
+
+  artifactPreview: {
+    preparingDownload: "Đang chuẩn bị tải xuống…",
+    retryDownload: "Thử tải xuống lại",
+    downloadFailed: "Tải xuống thất bại. Hãy thử lại.",
+    downloadRequested: "Đã gửi tới mục tải xuống của trình duyệt",
+    retry: "Thử xem trước lại",
+    unavailable:
+      "Không hỗ trợ xem trước định dạng này. Hãy tải tệp gốc xuống để xem.",
+    loadingPreview: "Đang chuẩn bị bản xem trước...",
+    resourcesUnavailable:
+      "Không thể tải một số tài nguyên xem trước. Hãy xem mã nguồn hoặc tải tệp xuống để có nội dung đầy đủ.",
+    limited: (previewSize, totalSize) =>
+      totalSize
+        ? `Đang hiển thị ${previewSize} đầu tiên trên tổng ${totalSize}.`
+        : `Đang hiển thị ${previewSize} đầu tiên.`,
+    loadFullFile: "Tải toàn bộ tệp",
+    loadingFullFile: "Đang tải toàn bộ tệp...",
+    previewFailed: "Không thể xem trước tệp này. Bạn vẫn có thể tải tệp xuống.",
+    viewSource: "Xem mã nguồn",
+    missingTarget: "Liên kết này không cho biết cần hiển thị tệp kết quả nào.",
+  },
+
+  artifactTable: {
+    title: "Xem trước bảng",
+    header: "Dùng hàng đầu tiên làm tiêu đề",
+    column: (index) => `Cột ${index}`,
+    total: (count) => `${count} hàng`,
+    sample: (count) => `Xem trước ${count} hàng đầu tiên`,
+    range: (start, end, limited) =>
+      `${start}–${end}${limited ? " trong bản xem trước" : ""}`,
+    columnsLimited: "Đang hiển thị 50 cột đầu tiên của bản xem trước.",
+    uneven:
+      "Một số hàng có số trường khác nhau. Các trường bị thiếu đã được đánh dấu.",
+    empty: "Tệp này trống.",
+    incomplete:
+      "Không có bản ghi hoàn chỉnh nào vừa trong bản xem trước này. Hãy xem mã nguồn hoặc tải tệp xuống.",
+    failed:
+      "Không thể xem trước bảng này một cách đáng tin cậy. Hãy xem mã nguồn hoặc tải tệp xuống.",
+    retry: "Thử xem trước lại",
+    previous: "Trang trước",
+    next: "Trang sau",
+    cell: (row, column) => `Xem ô: hàng ${row}, cột ${column}`,
+    cellValue: "Giá trị ô",
+    missing: "Thiếu",
+    savedVersion:
+      "Mở hoặc tải xuống tệp đã lưu. Bản nháp của bạn chưa được lưu.",
+  },
+
+  artifactArchive: {
+    downloadCurrent: (count) => `Tải xuống phiên bản hiện tại (${count} tệp)`,
+    currentVersionNotice:
+      "Danh sách tệp lấy từ phản hồi này. Nội dung là phiên bản hiện tại và có thể đã thay đổi.",
+    downloadFailed: "Không thể tải xuống kho lưu trữ tệp kết quả.",
+  },
+
+  modelPicker: {
+    search: "Tìm mô hình…",
+    provider: "Nhà cung cấp",
+    allProviders: "Tất cả nhà cung cấp",
+    noResults: "Không có mô hình phù hợp",
+    recent: "Dùng gần đây",
+
+    title: "Chọn mô hình",
+    favorites: "Yêu thích",
+    otherModels: "Mô hình khác",
+    noModels: "Không có mô hình nào khả dụng",
+    favoriteModel: (displayName, name) =>
+      `Thêm ${displayName} (${name}) vào yêu thích`,
+    sessionOnly: "Mục yêu thích chỉ được lưu trong phiên này.",
+    localModelsOnly: (hidden) =>
+      hidden === 0
+        ? "Dự án này chỉ cho phép mô hình cục bộ."
+        : `Dự án này chỉ cho phép mô hình cục bộ. ${hidden} mô hình đang bị ẩn. Bạn có thể đổi điều này trong cài đặt dự án.`,
+    automatic: "Tự động",
+    strategies: {
+      auto: {
+        label: "Tự chọn",
+        help: "Theo chế độ trò chuyện, tăng một bậc sau lượt chạy không đạt",
+      },
+      economy: { label: "Tiết kiệm", help: "Mô hình phù hợp rẻ nhất" },
+      balanced: {
+        label: "Cân bằng",
+        help: "Mô hình rẻ nhất trong số đủ chất lượng",
+      },
+      performance: {
+        label: "Hiệu năng",
+        help: "Mô hình có mức chất lượng cao nhất",
+      },
+      local_only: {
+        label: "Chỉ cục bộ",
+        help: "Mô hình cục bộ tốt nhất, không gửi gì tới mô hình đám mây",
+      },
+      custom: {
+        label: "Thứ tự riêng",
+        help: "Thứ tự do người quản trị đặt",
+      },
+    },
+    choice: {
+      lastRun: (model) => `Lượt chạy gần nhất dùng ${model}. Vì sao?`,
+      local: "cục bộ",
+      quality: (level) => `chất lượng ${level}/5`,
+      price: (amount, currency) => `${amount} ${currency} mỗi 1 triệu token`,
+      reasons: {
+        auto_plan: "Tự chọn: chế độ lập kế hoạch dùng mô hình mạnh nhất.",
+        auto_thinking:
+          "Tự chọn: chế độ suy nghĩ dùng mô hình rẻ nhất trong số đủ chất lượng.",
+        auto_direct: "Tự chọn: câu trả lời trực tiếp dùng mô hình rẻ nhất.",
+        auto_after_failure:
+          "Tự chọn: lượt chạy trước không qua được kiểm tra nên lượt này tăng một bậc.",
+        economy: "Tiết kiệm: mô hình phù hợp rẻ nhất.",
+        balanced: "Cân bằng: mô hình rẻ nhất trong số đủ chất lượng.",
+        performance: "Hiệu năng: mức chất lượng cao nhất.",
+        local_only: "Chỉ cục bộ: mô hình cục bộ tốt nhất.",
+        custom: "Thứ tự riêng: mô hình dùng được đầu tiên trong danh sách.",
+        preferred: "Mô hình được yêu cầu dùng được nên hệ thống đã dùng nó.",
+      },
+      notes: {
+        no_vision_model:
+          "Không có mô hình nào đọc được ảnh nên hệ thống không loại mô hình nào vì lý do đó.",
+        below_balanced_quality:
+          "Không có mô hình nào đạt mức chất lượng cân bằng nên hệ thống dùng mô hình mạnh nhất.",
+        prices_not_comparable:
+          "Giá dùng các loại tiền khác nhau nên không được so sánh.",
+        no_prices: "Không mô hình nào có giá nên giá không ảnh hưởng.",
+        no_quality:
+          "Không mô hình nào có mức chất lượng nên chất lượng không ảnh hưởng.",
+        preferred_unavailable: "Mô hình được yêu cầu không dùng được.",
+      },
+      excluded: {
+        not_local: "không phải cục bộ",
+        no_tool_calling: "không gọi được công cụ",
+        no_vision: "không đọc được ảnh",
+        not_in_custom_order: "không có trong thứ tự riêng",
+      },
+    },
+  },
+
+  // Citations
+  citations: {
+    viewKnowledgeSource: (title: string) => `Xem nguồn: ${title}`,
+    sourcePages: (pages: string) => `Trang ${pages}`,
+    retrievedExcerpt:
+      "Bằng chứng được ghi lại khi nghiên cứu câu trả lời này. Tài liệu nguồn có thể đã thay đổi kể từ lúc truy xuất.",
+    excerptTruncated:
+      "Đoạn trích này đã được rút gọn cho vừa giới hạn truy xuất.",
+    sourceUnavailable:
+      "Bằng chứng nguồn không có trong cuộc trò chuyện đã tải.",
+    knowledgeSourcesSummary: (count: number) => `${count} nguồn tri thức`,
+    sourcesSummary: (count) => `Đã dùng ${count} nguồn`,
+    citeCount: (count) => `${count} trích dẫn`,
+    copyReference: (title) => `Sao chép tham chiếu ${title}`,
+    copiedReference: (title) => `Đã sao chép tham chiếu ${title}`,
+  },
+
+  // Workspace Changes
+  workspaceChanges: {
+    title: "Thay đổi trong không gian làm việc",
+    editedTitle: (count) => `Đã chỉnh sửa ${count} tệp`,
+    badge: (count, additions, deletions) =>
+      `${count} tệp đã thay đổi +${additions} -${deletions}`,
+    viewChanges: "Xem thay đổi",
+    created: "Đã tạo",
+    modified: "Đã sửa đổi",
+    deleted: "Đã xóa",
+    openFile: "Mở tệp",
+    loading: "Đang tải thay đổi trong không gian làm việc...",
+    noChanges: "Không có thay đổi nào trong không gian làm việc được ghi nhận.",
+    diffUnavailable: "Không có bản so sánh",
+    binaryUnavailable: "Tệp nhị phân. Không có bản so sánh.",
+    largeUnavailable: "Tệp lớn. Đã bỏ qua bản so sánh.",
+    sensitiveUnavailable: "Đường dẫn nhạy cảm. Nội dung đã bị ẩn.",
+    truncatedUnavailable: "Đã bỏ qua bản so sánh vì tập thay đổi quá lớn.",
+    symlinkUnavailable: "Thay đổi liên kết tượng trưng. Không có bản so sánh.",
+    truncatedSummary: "Một số thay đổi đã bị cắt bớt.",
+  },
+
+  // Ô nhập
+  inputBox: {
+    mentionPicker: "Thêm tham chiếu",
+    mentionSearch: "Tìm kỹ năng, worker, tệp dự án, cuộc trò chuyện và plugin",
+    mentionSkills: "Kỹ năng",
+    mentionFiles: "Tệp dự án",
+    mentionWorkers: "Worker chạy nền",
+    mentionWorkersLimit: "Chọn tối đa 8 tham chiếu worker.",
+    referencedWorkers: "Worker được tham chiếu",
+    reselectEditedWorkers:
+      "Chọn worker mà các lượt nhắc còn lại sẽ tham chiếu đến.",
+    removeEditedWorker: (name) => `Bỏ tham chiếu đến ${name}`,
+    addEditedWorker: (name) => `Tham chiếu ${name}`,
+    addEditedWorkerAt: (name, occurrence) =>
+      `Tham chiếu ${name} tại lượt nhắc thứ ${occurrence}`,
+    keepWorkerMentionsAsText: "Giữ các lượt nhắc chưa gán dưới dạng văn bản",
+    mentionExtensions: "Plugin",
+    mentionExtensionsLimit: "Chọn tối đa 16 tham chiếu plugin.",
+    mentionConversations: "Cuộc trò chuyện",
+    mentionUpload: "Tải lên tệp",
+    mentionEmpty: "Không có tham chiếu phù hợp trong kết quả đã tải",
+    mentionLoadMore: "Tải thêm",
+    mentionLoading: "Đang tải tham chiếu…",
+    mentionFailed: "Không thể tải tham chiếu. Hãy thử lại.",
+    mentionRetry: "Thử lại",
+    mentionAttaching: "Đang thêm tệp…",
+    mentionAttachFailed: "Không thể thêm tệp này. Hãy thử lại.",
+    mentionMultipleSkills:
+      "Chọn tối đa 16 kỹ năng cho mỗi tin nhắn; chọn lại một kỹ năng đã đánh dấu để bỏ chọn.",
+    mentionNoProject:
+      "Mở một cuộc trò chuyện trong dự án để tham chiếu tài liệu của dự án đó.",
+    mentionUnavailable: "Tệp không khả dụng",
+    mentionClose: "Đóng tham chiếu",
+
+    placeholder: "Hôm nay tôi có thể giúp gì cho bạn?",
+    disclaimer: "VassilFlow là AI và có thể mắc lỗi",
+    createSkillPrompt:
+      "Chúng ta sẽ xây dựng một kỹ năng mới từng bước với `skill-creator`. Trước tiên, bạn muốn kỹ năng này làm gì?",
+    addAttachments: "Thêm tệp đính kèm",
+    referenceConversations: "Tham chiếu một cuộc trò chuyện",
+    referenceConversationsSearch: "Tìm cuộc trò chuyện",
+    referenceConversationsEmpty: "Không tìm thấy cuộc trò chuyện nào",
+    referenceConversationsLimit: (max: number) =>
+      `Tối đa ${max} cuộc trò chuyện cho mỗi tin nhắn`,
+    referenceConversationsRemove: (title: string) =>
+      `Bỏ tham chiếu đến ${title}`,
+    referencedConversations: "Cuộc trò chuyện được tham chiếu",
+    removeProjectAttachment: "Gỡ tài liệu đính kèm",
+    inputPolish: "Trau chuốt nội dung",
+    inputPolishing: "Đang trau chuốt nội dung...",
+    inputPolishNoChanges: "Nội dung này đã rõ ràng.",
+    inputPolishFailed: "Không thể trau chuốt nội dung.",
+    inputPolishReferenceMismatch:
+      "Tính năng trau chuốt không thể khớp các tham chiếu đã chọn với bản viết lại.",
+    inputPolishUndo: "Hoàn tác trau chuốt",
+    inputPolishCancel: "Hủy trau chuốt",
+    voiceInputStartLabel: "Đọc bằng giọng nói",
+    voiceInputStopLabel: "Dừng nhập bằng giọng nói",
+    voiceInputStart:
+      "Ghi âm và gửi đến dịch vụ chuyển giọng nói thành văn bản đã cấu hình.",
+    voiceInputStop: "Dừng nhập bằng giọng nói",
+    voiceInputListening:
+      "Đang ghi âm… Kết thúc để xem lại hoặc trau chuốt văn bản.",
+    voiceInputStarting: "Đang chờ micrô…",
+    voiceInputFinishing: "Đang chuyển âm thanh thành văn bản…",
+    voiceInputCancel: "Hủy nhập bằng giọng nói",
+    voiceInputUnsupported:
+      "Ghi âm yêu cầu HTTPS (hoặc localhost) và trình duyệt hỗ trợ ghi âm từ micrô.",
+    voiceInputPermissionDenied:
+      "Quyền truy cập micrô đã bị từ chối. Hãy cho phép truy cập micrô rồi thử lại.",
+    voiceInputMicrophoneUnavailable:
+      "Không phát hiện micrô. Hãy kiểm tra thiết bị đầu vào rồi thử lại.",
+    voiceInputTooLarge:
+      "Bản ghi vượt quá giới hạn dung lượng. Hãy thử ghi âm ngắn hơn.",
+    voiceInputUnavailable:
+      "Nhập bằng giọng nói không còn được bật. Bản nháp của bạn vẫn được giữ.",
+    voiceInputNoSpeech: "Không phát hiện giọng nói. Vui lòng thử lại.",
+    dictationStart:
+      "Đọc bằng giọng nói. VassilFlow chỉ nhận văn bản đã chuyển đổi; âm thanh do trình duyệt hoặc dịch vụ giọng nói của hệ thống xử lý.",
+    dictationListening: "Đang nghe... Nhấp để dừng nhập bằng giọng nói.",
+    dictationUnsupportedLanguage:
+      "Nhập bằng giọng nói không hỗ trợ ngôn ngữ hiện tại trên trình duyệt này.",
+    dictationNetworkError:
+      "Nhập bằng giọng nói không thể kết nối đến dịch vụ giọng nói của trình duyệt.",
+    voiceInputFailed: "Nhập bằng giọng nói thất bại. Vui lòng thử lại.",
+    mode: "Chế độ",
+    flashMode: "Flash",
+    flashModeDescription: "Nhanh và hiệu quả, nhưng có thể chưa chính xác",
+    reasoningMode: "Suy luận",
+    reasoningModeDescription:
+      "Suy luận trước khi hành động, cân bằng giữa thời gian và độ chính xác",
+    proMode: "Pro",
+    proModeDescription:
+      "Suy luận, lập kế hoạch và thực thi để có kết quả chính xác hơn, có thể mất nhiều thời gian hơn",
+    ultraMode: "Ultra",
+    ultraModeDescription:
+      "Chế độ Pro kèm agent con để chia nhỏ công việc; phù hợp nhất cho tác vụ phức tạp nhiều bước",
+    reasoningEffort: "Mức độ suy luận",
+    reasoningEffortMinimal: "Tối thiểu",
+    reasoningEffortMinimalDescription: "Truy xuất + Trả lời trực tiếp",
+    reasoningEffortLow: "Thấp",
+    reasoningEffortLowDescription: "Kiểm tra logic đơn giản + Suy diễn nông",
+    reasoningEffortMedium: "Trung bình",
+    reasoningEffortMediumDescription:
+      "Phân tích logic nhiều tầng + Kiểm chứng cơ bản",
+    reasoningEffortHigh: "Cao",
+    reasoningEffortHighDescription:
+      "Suy diễn logic toàn diện + Kiểm chứng đa hướng + Kiểm tra ngược",
+    reasoningEffortXhigh: "Rất cao",
+    reasoningEffortXhighDescription:
+      "Suy diễn sâu hơn mức Cao; chậm nhất, kỹ lưỡng nhất",
+    reasoningEffortMax: "Tối đa",
+    reasoningEffortMaxDescription:
+      "Ngân sách suy luận sâu nhất của nhà cung cấp",
+    surpriseMe: "Bất ngờ",
+    surpriseMePrompt: "Hãy làm tôi bất ngờ",
+    followupLoading: "Đang tạo câu hỏi tiếp theo...",
+    followupConfirmTitle: "Gửi gợi ý?",
+    followupConfirmDescription: "Ô nhập đã có nội dung. Hãy chọn cách gửi.",
+    followupConfirmAppend: "Nối thêm & gửi",
+    followupConfirmReplace: "Thay thế & gửi",
+    suggestionPlaceholderRequired:
+      "Hãy thay phần giữ chỗ trong gợi ý trước khi gửi.",
+    goalCommandDescription: "Đặt, xem hoặc xóa mục tiêu đang hoạt động",
+    compactCommandDescription:
+      "Nén ngữ cảnh trước đó nhưng vẫn hiển thị toàn bộ cuộc trò chuyện",
+    goalLabel: "Mục tiêu",
+    goalContinuing: "Đang tiếp tục {count}/{max}",
+    goalContinuationTooltip:
+      "Đã tự động tiếp tục {count}/{max} lần hướng tới mục tiêu; sẽ dừng khi đạt giới hạn.",
+    goalSet: "Đã đặt mục tiêu.",
+    goalCleared: "Đã xóa mục tiêu.",
+    goalNone: "Không có mục tiêu đang hoạt động.",
+    goalActive: "Mục tiêu đang hoạt động: {goal}",
+    goalFailed: "Lệnh mục tiêu thất bại.",
+    goalTooLong: "Mục tiêu quá dài. Hãy giữ dưới {max} ký tự.",
+    goalLengthCounter: "Độ dài mục tiêu: {length}/{max} ký tự",
+    goalBar: {
+      regionLabel: "Trạng thái mục tiêu",
+      inProgress: "Đang thực hiện",
+      stopped: "Đã dừng",
+      waitingForYou: "Đang chờ bạn",
+      waiting: "Đang chờ",
+      paused: "Đã tạm dừng",
+      waitingApproval: "Đang chờ phê duyệt",
+      autoContinuedOnce: "Đã tự động tiếp tục một lần",
+      autoContinuedMany: "Đã tự động tiếp tục {count} lần",
+      details: "Chi tiết",
+      hideDetails: "Ẩn chi tiết",
+      noteLabel: "Ghi chú kiểm tra mục tiêu (từ bộ kiểm tra)",
+      codeLabel: "Mã dừng",
+      assumptionTooltip:
+        "Agent đã tự bổ sung một điều mà mục tiêu không nêu rõ và đã nói rõ trong câu trả lời. Hãy kiểm tra câu trả lời ở trên.",
+      announce: "{status}: {detail}",
+      editLocked:
+        "Không thể chỉnh sửa khi đang đặt mục tiêu. Chạy /goal clear để chỉnh sửa.",
+      busy: "Cuộc trò chuyện này vẫn còn một lượt chạy. Hãy thử lại khi lượt chạy kết thúc.",
+      next: {
+        limit:
+          "Đã đạt giới hạn tiếp tục · {count}/{max}. Hệ thống sẽ không tự động tiếp tục nữa. Hãy trả lời để tiếp tục, hoặc đặt lại mục tiêu bằng /goal <condition> để bắt đầu đếm lại (thao tác này cũng bắt đầu một lượt chạy mới).",
+        autoOff:
+          "Kiểm tra mục tiêu: chưa đạt. Tự động tiếp tục đang tắt cho mục tiêu này. Hãy trả lời để tiếp tục.",
+        noProgress:
+          "Không có tiến triển giữa các lượt. Hãy trả lời với những gì còn thiếu, hoặc diễn đạt lại mục tiêu bằng /goal.",
+        tokenCapped:
+          "Đã đạt ngân sách token. Gửi tin nhắn để tiếp tục; lượt chạy mới sẽ bắt đầu với ngân sách mới.",
+        loopCapped:
+          "Các lệnh gọi công cụ lặp lại đã kích hoạt cơ chế dừng an toàn. Hãy điều chỉnh cách làm và gửi tin nhắn mới để thử lại; mục tiêu của bạn vẫn hoạt động.",
+        recursionCapped:
+          "Lượt chạy đã đạt giới hạn số bước trước khi hoàn tất. Gửi tin nhắn mới để tiếp tục; mục tiêu của bạn vẫn hoạt động.",
+        missingEvidence:
+          "Kiểm tra mục tiêu: thiếu bằng chứng. Hãy yêu cầu agent trình bày kết quả hoặc giải thích phần còn thiếu; nếu mục tiêu không còn phù hợp, hãy chạy /goal clear.",
+        runFailed:
+          "Kiểm tra mục tiêu: lượt chạy chưa hoàn thành công việc. Hãy kiểm tra lỗi trong câu trả lời, rồi gửi tin nhắn để thử lại.",
+        needsInputCard: "Trả lời câu hỏi ở trên để tiếp tục.",
+        needsInputReply: "Trả lời với các chi tiết còn thiếu để tiếp tục.",
+        needsApproval: "Xem xét yêu cầu phê duyệt công cụ ở trên để tiếp tục.",
+        needsApprovalReload:
+          "Không thể tải chi tiết phê duyệt. Hãy dùng bảng lỗi tải lại ở trên để thử lại.",
+        external:
+          "Kiểm tra mục tiêu: đang chờ một yếu tố bên ngoài. Gửi tin nhắn khi đã sẵn sàng.",
+        unchecked:
+          "{reason}. Mục tiêu sẽ được kiểm tra lại sau tin nhắn tiếp theo của bạn.",
+        unknown: "Gửi tin nhắn để tiếp tục.",
+        paused:
+          "Đã tự động tiếp tục {count}/{max}. Lượt chạy đã kết thúc trước khi xác nhận được mục tiêu. Gửi tin nhắn để kiểm tra lại.",
+      },
+      uncheckedReasons: {
+        evaluatorFailed: "Bản thân lượt chạy có thể vẫn ổn",
+        noDurableEndOfTurn: "Không có câu trả lời cuối cùng nào được lưu",
+        threadChanged: "Cuộc trò chuyện đã thay đổi trong lúc kiểm tra",
+      },
+    },
+    compactSuccess:
+      "Đã nén ngữ cảnh trước đó. Toàn bộ cuộc trò chuyện vẫn hiển thị; các lệnh gọi mô hình sau này sẽ dùng bản tóm tắt và các tin nhắn gần đây.",
+    compactSkipped: "Ngữ cảnh hiện tại chưa cần nén.",
+    compactFailed: "Nén ngữ cảnh thất bại.",
+    suggestions: [
+      {
+        suggestion: "Viết",
+        prompt: "Viết một bài blog về các xu hướng mới nhất của [chủ đề]",
+        icon: PenLineIcon,
+      },
+      {
+        suggestion: "Nghiên cứu",
+        prompt: "Nghiên cứu chuyên sâu về [chủ đề] và tóm tắt các phát hiện.",
+        icon: MicroscopeIcon,
+      },
+      {
+        suggestion: "Thu thập",
+        prompt: "Thu thập dữ liệu từ [nguồn] và tạo một báo cáo.",
+        icon: ShapesIcon,
+      },
+      {
+        suggestion: "Học",
+        prompt: "Tìm hiểu về [chủ đề] và tạo một bài hướng dẫn.",
+        icon: GraduationCapIcon,
+      },
+    ],
+    suggestionsCreate: [
+      {
+        suggestion: "Trang web",
+        prompt: "Tạo một trang web về [chủ đề]",
+        icon: CompassIcon,
+      },
+      {
+        suggestion: "Hình ảnh",
+        prompt: "Tạo một hình ảnh về [chủ đề]",
+        icon: ImageIcon,
+      },
+      {
+        suggestion: "Video",
+        prompt: "Tạo một video về [chủ đề]",
+        icon: VideoIcon,
+      },
+      {
+        type: "separator",
+      },
+      {
+        suggestion: "Kỹ năng",
+        prompt:
+          "Chúng ta sẽ xây dựng một kỹ năng mới từng bước với `skill-creator`. Trước tiên, bạn muốn kỹ năng này làm gì?",
+        icon: SparklesIcon,
+      },
+    ],
+    pleaseWaitStreaming: "Vui lòng chờ câu trả lời hiện tại hoàn tất.",
+    send: "Gửi",
+    runInputMode: "Gửi trong khi đang chạy",
+    queueMode: "Hàng đợi",
+    steerMode: "Điều hướng",
+    queueModeHelp: "Chạy sau khi tác vụ hiện tại hoàn tất",
+    steerModeHelp: "Điều chỉnh tác vụ hiện tại tại điểm khả dụng tiếp theo",
+    runInputSend: "Gửi cập nhật",
+    runInputTextOnly:
+      "Chỉ dùng văn bản thuần để điều hướng. Chọn Hàng đợi để gửi tệp đính kèm.",
+    runInputUnsupported:
+      "Gửi tham chiếu và lệnh gạch chéo sau khi tác vụ hiện tại hoàn tất.",
+    runInputUnavailable:
+      "Tin nhắn chưa được xác nhận. Hãy kiểm tra trạng thái tác vụ rồi thử lại; bản nháp của bạn vẫn được giữ.",
+    stopRun: "Dừng tác vụ hiện tại",
+    runInputQueued: "Đã xếp hàng",
+    runInputSteering: "Đang chờ áp dụng",
+    runInputUnapplied: "Chưa được áp dụng trong lượt chạy này",
+    runInputRetry: "Gửi lại",
+    runInputCancel: "Gỡ tin nhắn này",
+    runInputDispatching: "Đang chờ xác nhận",
+    runInputReplayUnavailable:
+      "Lượt chạy này đã được điều chỉnh trong lúc thực hiện. Hãy gửi tin nhắn mới để tiếp tục thay vì chỉ phát lại một phần.",
+    stopStreamingUnavailable:
+      "Vai trò của bạn không được phép dừng lượt đang chạy.",
+    startTurnUnavailable: "Vai trò của bạn không được phép bắt đầu lượt mới.",
+  },
+
+  // Thanh bên
+  sidebar: {
+    newChat: "Cuộc trò chuyện mới",
+    chats: "Cuộc trò chuyện",
+    channels: "Kênh",
+    recentChats: "Cuộc trò chuyện gần đây",
+    demoChats: "Cuộc trò chuyện mẫu",
+    agents: "Agent",
+    scheduledTasks: "Tác vụ định kỳ",
+    work: "Công việc",
+    inbox: "Hộp thư đến",
+    featureDisabledTooltip: "Tính năng chưa được bật",
+    more: "Thêm",
+    customize: "Tùy chỉnh menu",
+    customizeDescription:
+      "Kéo các mục để sắp xếp lại, hoặc di chuyển một mục giữa menu chính và Thêm.",
+    menuGroup: "Menu chính",
+    moreGroup: "Thêm",
+    dragToReorder: (name) => `Sắp xếp lại ${name}`,
+    moveToMore: (name) => `Chuyển ${name} vào Thêm`,
+    moveToMenu: (name) => `Chuyển ${name} vào menu chính`,
+    pinnedHint:
+      "Cuộc trò chuyện mới được ghim ở đầu menu chính và không thể di chuyển.",
+    emptyMoreGroup: "Kéo các mục vào đây để ẩn chúng trong Thêm.",
+    dragInstructions:
+      "Để chọn một mục, nhấn phím cách. Dùng các phím mũi tên để di chuyển, sau đó nhấn phím cách để thả, hoặc nhấn Escape để hủy.",
+    dragRoleDescription: "có thể sắp xếp",
+    dragAnnounceStart: (name) => `Đã chọn ${name}.`,
+    dragAnnounceOver: (name, target) =>
+      target
+        ? `Đã di chuyển ${name} lên trên ${target}.`
+        : `Đã di chuyển ${name} ra ngoài các nhóm menu.`,
+    dragAnnounceEnd: (name, group) =>
+      group
+        ? `Đã thả ${name} vào nhóm ${group}.`
+        : `Đã thả ${name} ra ngoài các nhóm menu; thứ tự không thay đổi.`,
+    dragAnnounceEndInPlace: (name) => `Đã thả ${name} về vị trí ban đầu.`,
+    dragAnnounceCancel: (name) => `Đã hủy kéo ${name}.`,
+  },
+
+  // Phạm vi tri thức cho cuộc trò chuyện với agent tùy chỉnh
+  knowledge: {
+    scope: {
+      title: "Phạm vi tri thức",
+      description:
+        "Chọn các cơ sở tri thức và tài liệu được phép mà agent này có thể tìm kiếm.",
+      buttonAll: "Tri thức · Tất cả",
+      buttonDisabled: "Tri thức · Tắt",
+      buttonDatasets: (datasets) => `Tri thức · ${datasets} cơ sở`,
+      buttonDatasetsAndDocuments: (datasets, documents) =>
+        `Tri thức · ${datasets} cơ sở · ${documents} tệp`,
+      allDatasets: "Tất cả cơ sở tri thức được phép",
+      selectedDatasets: "Cơ sở tri thức đã chọn",
+      disabled: "Tắt",
+      allDocuments: "Tất cả tệp có thể tìm kiếm",
+      selectedDocuments: "Tệp đã chọn",
+      searchDatasets: "Tìm cơ sở tri thức",
+      searchDocuments: "Tìm tệp",
+      selectedCount: (count) => `Đã chọn ${count}`,
+      files: "Tệp",
+      notSearchable: "Không thể tìm kiếm",
+      loadFailed:
+        "Không thể tải danh mục. Lựa chọn hiện tại của bạn không thay đổi.",
+      selectionInvalid:
+        "Lựa chọn này vượt quá giới hạn kích thước được hỗ trợ.",
+      previous: "Trước",
+      next: "Tiếp",
+      agentUnavailable: "Agent này không cho phép nhóm công cụ tri thức.",
+      apply: "Áp dụng",
+      historyAll: "Tri thức: tất cả cơ sở được phép",
+      historyDisabled: "Tri thức: tắt",
+      historySelected: (datasets, documents) =>
+        documents > 0
+          ? `Tri thức: ${datasets} cơ sở, ${documents} tệp`
+          : `Tri thức: ${datasets} cơ sở`,
+    },
+  },
+  coordinationTasks: {
+    referenceInChat: "Tham chiếu trong cuộc trò chuyện chính",
+    referenceWorker: (title: string) =>
+      `Tham chiếu ${title} trong cuộc trò chuyện chính`,
+    relations: "Quan hệ phiên",
+    previous: "Các agent trước",
+    waiting: "Đang chờ đầu vào",
+    view: "Xem",
+    cancel: "Hủy worker",
+    expand: "Mở toàn bộ cuộc trò chuyện",
+    back: "Quay lại cuộc trò chuyện cha",
+    switchWorker: "Chuyển worker",
+    artifacts: "Tệp kết quả",
+    needsApproval: "Xem xét yêu cầu phê duyệt công cụ ở trên để tiếp tục.",
+    authorizationRequired: "Ủy quyền đã hết hạn",
+    authorizationExpired: "Ủy quyền của worker này đã hết hạn.",
+    renewAuthorization: "Gia hạn ủy quyền",
+    followUp: "Nhắn tin cho worker này",
+    replyToWorker: "Trả lời worker",
+    replyPlaceholder: "Nhập câu trả lời của bạn…",
+    continueWorker: "Tiếp tục worker này",
+    sendingReopensWorker: "Gửi tin nhắn sẽ mở lại worker này",
+    textOnly:
+      "Worker chỉ nhận văn bản. Hãy gỡ tệp đính kèm và tham chiếu để gửi.",
+    loadFailed: "Không thể tải worker này.",
+    actionFailed: "Không thể cập nhật worker này.",
+    retry: "Thử lại",
+    status: {
+      queued: "Đã xếp hàng",
+      running: "Đang chạy",
+      succeeded: "Đã hoàn tất",
+      failed: "Thất bại",
+      cancelling: "Đang hủy",
+      cancelled: "Đã hủy",
+    },
+  },
+  // Mục dự án trên thanh bên
+  projects: {
+    title: "Dự án",
+    newProject: "Dự án mới",
+    namePlaceholder: "Tên dự án",
+    moveToProject: "Chuyển vào dự án",
+    moveToProjectHint:
+      "Di chuyển cuộc trò chuyện không xóa nội dung đã có trong đó.",
+    removeFromProject: "Gỡ khỏi dự án",
+    archive: "Lưu trữ",
+    restore: "Khôi phục",
+    deleteProject: "Xóa dự án",
+    deleteProjectConfirm:
+      "Xóa dự án này sẽ hủy liên kết các cuộc trò chuyện của nó; cuộc trò chuyện, lịch sử và tệp của chúng không bị xóa. Tài liệu trên kệ sẽ được chuyển vào thùng rác và vẫn có thể khôi phục trong thời gian lưu giữ.",
+    archived: "Đã lưu trữ",
+    empty: "Chưa có cuộc trò chuyện nào trong dự án này.",
+    newChat: "Cuộc trò chuyện mới",
+    create: "Tạo",
+    createFailed: "Không thể tạo dự án",
+    moveFailed: "Không thể di chuyển cuộc trò chuyện",
+    archiveFailed: "Không thể lưu trữ dự án",
+    restoreFailed: "Không thể khôi phục dự án",
+    deleteFailed: "Không thể xóa dự án",
+    switchToGrouped: "Nhóm cuộc trò chuyện theo dự án",
+    switchToFlat: "Hiển thị danh sách cuộc trò chuyện phẳng",
+    threads: "Cuộc trò chuyện",
+    threadsLoadFailed: "Không thể tải các cuộc trò chuyện của dự án",
+    untitled: "Chưa đặt tên",
+    settings: "Cài đặt",
+    notFound: "Không tìm thấy dự án hoặc dự án đã bị xóa.",
+    localModelsOnly: "Chỉ dùng mô hình cục bộ",
+    localModelsOnlyHint:
+      "Các cuộc trò chuyện trong dự án này chỉ dùng những mô hình mà người quản trị khai báo là cục bộ, kể cả agent con, tóm tắt và bộ nhớ. Công cụ tự gọi dịch vụ trực tuyến không nằm trong phạm vi này.",
+    localModelsOnlyFailed: "Không thể đổi chính sách mô hình",
+    projectUnavailable:
+      "Không thể liên kết cuộc trò chuyện với dự án. Tin nhắn của bạn chưa được gửi — hãy thử lại.",
+    documents: "Tài liệu",
+    documentsEmptyTitle: "Chưa có tài liệu",
+    documentsEmptyHint:
+      "Tải lên tệp hoặc lưu tệp từ cuộc trò chuyện để xây dựng kệ tài liệu của dự án này.",
+    instructions: "Hướng dẫn",
+    instructionsPlaceholder:
+      "Bối cảnh, mục tiêu và quy ước mà agent luôn cần biết cho dự án này…",
+    instructionsByteCount: (used, max) => `${used} / ${max} byte`,
+    instructionsTooLong: (max) =>
+      `Hướng dẫn vượt quá giới hạn ${max} byte. Hãy rút gọn để lưu.`,
+    instructionsSaved: "Đã lưu",
+    instructionsSaveFailed: "Không thể lưu hướng dẫn",
+    instructionsConflict:
+      "Hướng dẫn đã thay đổi kể từ khi bạn bắt đầu chỉnh sửa. Hãy xem phiên bản đã lưu bên dưới và hợp nhất các thay đổi bạn muốn giữ vào bản nháp.",
+    instructionsReloadRequired:
+      "Hướng dẫn đã thay đổi kể từ khi bạn bắt đầu chỉnh sửa. Hãy tải lại phiên bản đã lưu để tiếp tục.",
+    instructionsReload: "Tải lại hướng dẫn đã lưu",
+    instructionsEmpty: "Hướng dẫn đã lưu đang trống.",
+    instructionsReviewed: "Tôi đã xem hướng dẫn đã lưu",
+    documentsShelf: "Kệ tài liệu",
+    documentsShelfHint: "Thả tệp vào đây để thêm vào kệ tài liệu",
+    uploadDocuments: "Tải lên",
+    uploadingDocuments: "Đang tải lên…",
+    uploadDocumentFailed: "Không thể tải lên tài liệu",
+    documentFromThread: (threadName, kind) => `từ ${threadName} · ${kind}`,
+    documentKindUpload: "tải lên",
+    documentKindOutput: "đầu ra",
+    attachToThread: "Đính kèm vào cuộc trò chuyện",
+    attachDialogTitle: "Đính kèm vào cuộc trò chuyện",
+    attachDialogHint: "Chọn cuộc trò chuyện để đính kèm tài liệu này.",
+    attachNoThreads: "Không có cuộc trò chuyện nào.",
+    attachFailed: "Không thể đính kèm tài liệu",
+    attachedToThread: (name) => `Đã đính kèm "${name}"`,
+    moveDocumentToTrash: "Chuyển vào thùng rác",
+    moveDocumentToTrashTitle: "Chuyển vào thùng rác?",
+    moveDocumentToTrashConfirm: (name, days) =>
+      `"${name}" sẽ được chuyển vào thùng rác và có thể khôi phục trong ${days} ngày.`,
+    deleteDocumentFailed: "Không thể chuyển tài liệu vào thùng rác",
+    contentMissing: "Thiếu nội dung",
+    previewUnsupported:
+      "Không thể xem trước loại tệp này trong trình duyệt. Hãy tải xuống để xem.",
+    archivedDocumentsBanner:
+      "Dự án này đã được lưu trữ. Tài liệu ở chế độ chỉ đọc — không thể tải lên, lưu vào dự án hay chuyển vào thùng rác.",
+    conversationFiles: "Tệp trong cuộc trò chuyện",
+    conversationFilesEmpty:
+      "Chưa có tệp nào trong các cuộc trò chuyện của dự án này.",
+    threadFilesTruncated: (count) =>
+      `Chỉ hiển thị ${count} tệp đầu tiên của cuộc trò chuyện này.`,
+    threadFilesBrowseInThread: "Duyệt tất cả tệp trong cuộc trò chuyện",
+    saveToProject: "Lưu vào dự án",
+    saveToProjectFailed: "Không thể lưu tệp vào dự án",
+    savedToProject: (name) => `Đã lưu "${name}" vào kệ tài liệu`,
+    shelfNameLabel: "Tên trên kệ",
+    viewTrash: "Thùng rác",
+    documentsLoadFailed: "Không thể tải tài liệu của dự án",
+    threadFilesLoadFailed: "Không thể tải tệp trong cuộc trò chuyện",
+    memoryTitle: "Bộ nhớ dự án",
+    memoryAutoExtract: "Tự động trích xuất",
+    memoryDescription:
+      "Các thông tin bền vững học được từ những cuộc trò chuyện của dự án này, chỉ được dùng trong dự án này. Tắt trích xuất vẫn giữ lại các bộ nhớ hiện có; hãy xóa bất kỳ thông tin nào bạn không muốn dùng nữa. Tự động trích xuất yêu cầu bật bộ nhớ toàn cục.",
+    memoryEmpty:
+      "Chưa có bộ nhớ dự án. Các quy ước và bài học từ những cuộc trò chuyện tiếp theo trong dự án sẽ xuất hiện ở đây.",
+    memoryPromote: "Chuyển vào hướng dẫn",
+    memoryPromoted: "Đã chuyển vào hướng dẫn dự án",
+    memorySaveFirst:
+      "Hãy lưu các chỉnh sửa hướng dẫn trước khi chuyển một bộ nhớ.",
+    memoryLoadFailed: "Không thể tải bộ nhớ dự án.",
+    memoryActionFailed:
+      "Không thể cập nhật bộ nhớ dự án. Hãy làm mới rồi thử lại.",
+    ruleTracking: {
+      track: "Theo dõi như quy tắc",
+      tracked: "Đang theo dõi quy tắc này",
+      history: "Quy tắc đang theo dõi",
+      pending: "Thay đổi cần xem xét",
+      pendingHint:
+        "Quy tắc hiện tại vẫn được áp dụng cho đến khi bạn xác nhận thay đổi.",
+      current: "Quy tắc hiện tại",
+      quote: "Trích đoạn cuộc trò chuyện",
+      effectiveDate: "Ngày hiệu lực",
+      retirementDate: "Ngày rút lại",
+      replacement: "Văn bản thay thế",
+      replacementHint:
+        "Dùng tối đa 300 ký tự từ trích dẫn ở trên để thay thế quy tắc này.",
+      replace: "Thay thế quy tắc",
+      withdraw: "Chỉ rút lại",
+      ignore: "Bỏ qua đề xuất",
+      more: "Tải thêm quy tắc và thay đổi",
+      unavailable: "Văn bản nguồn không còn khả dụng.",
+      active: "Đang áp dụng",
+      superseded: "Đã được thay thế",
+      withdrawn: "Đã rút lại",
+      delete: "Xóa quy tắc đang theo dõi",
+      deleteLabel: (content) =>
+        content
+          ? `Xóa quy tắc đang theo dõi: ${content}`
+          : "Xóa quy tắc đang theo dõi không còn nguồn",
+      deleteTitle: "Xóa quy tắc đang theo dõi này?",
+      deleteDescription:
+        "Thao tác này sẽ xóa phiên bản quy tắc này khỏi bộ nhớ dự án và lịch sử của nó. Bạn không thể hoàn tác.",
+    },
+  },
+
+  trash: {
+    title: "Thùng rác",
+    empty: "Thùng rác trống.",
+    loadFailed: "Không thể tải thùng rác",
+    retry: "Thử lại",
+    originProject: (projectName) => `từ ${projectName}`,
+    unknownProject: "Dự án không xác định",
+    retentionLeft: (days) =>
+      days <= 0 ? "Còn chưa đến một ngày" : `Còn ${days} ngày`,
+    restore: "Khôi phục",
+    restoreFailed: "Không thể khôi phục tài liệu",
+    restoredToast: (name) => `Đã khôi phục "${name}"`,
+    restoreMergedToast: (name) =>
+      `"${name}" trùng với nội dung hiện có trên kệ — đã hợp nhất.`,
+    restoreConflict:
+      "Nội dung của tài liệu này bị thiếu hoặc hỏng, nên tài liệu vẫn ở trong thùng rác.",
+    restorePickProjectTitle: "Chọn một dự án",
+    restorePickProjectHint:
+      "Dự án gốc không còn hoặc đã được lưu trữ. Hãy chọn một dự án đang hoạt động để khôi phục vào.",
+    deletePermanently: "Xóa vĩnh viễn",
+    deletePermanentlyTitle: "Xóa vĩnh viễn?",
+    deletePermanentlyConfirm: (name) =>
+      `"${name}" sẽ bị xóa vĩnh viễn. Bạn không thể hoàn tác thao tác này.`,
+    purgeFailed: "Không thể xóa tài liệu",
+    emptyTrash: "Dọn sạch thùng rác",
+    emptyTrashTitle: "Dọn sạch thùng rác?",
+    emptyTrashConfirm: (count) =>
+      `${count} tài liệu sẽ bị xóa vĩnh viễn. Bạn không thể hoàn tác thao tác này.`,
+    emptyTrashFailed: "Không thể dọn sạch thùng rác",
+  },
+
+  backgroundTasks: {
+    label: "Tác vụ nền",
+    title: "Tác vụ nền",
+    description: "Các công việc MCP chạy dài của cuộc trò chuyện này.",
+    active: "Đang hoạt động",
+    recent: "Gần đây",
+    empty: "Chưa có tác vụ nền nào",
+    emptyHint:
+      "Các tác vụ MCP chạy dài được bắt đầu trong cuộc trò chuyện này sẽ xuất hiện ở đây.",
+    loadFailed: "Không thể tải tác vụ nền",
+    retry: "Thử lại",
+    cancel: "Hủy tác vụ",
+    cancelling: "Đang hủy…",
+    cancelFailed: "Không thể hủy tác vụ",
+    cancellationRetrying: (attempt) =>
+      `Lần hủy thứ ${attempt} thất bại; VassilFlow sẽ tiếp tục thử lại.`,
+    notificationRetrying: (attempt) =>
+      `Lần gửi thông báo cuộc trò chuyện thứ ${attempt} thất bại; VassilFlow sẽ thử lại với thời gian chờ tăng dần.`,
+    notificationStopped:
+      "Đã ngừng gửi thông báo cuộc trò chuyện sau nhiều lần thất bại hoặc lỗi vĩnh viễn.",
+    trackingDegraded:
+      "Việc kiểm tra trạng thái đang bị chậm; VassilFlow vẫn đang thử lại.",
+    viewDetails: "Xem chi tiết",
+    hideDetails: "Ẩn chi tiết",
+    detailsFailed: "Không thể tải chi tiết tác vụ",
+    result: "Kết quả",
+    resultArtifact: "Tệp kết quả",
+    inputRequired: "Cần đầu vào",
+    inputUnavailable:
+      "Tích hợp này chưa thể gửi phản hồi của bạn về tác vụ từ xa.",
+    lastPollError: "Lỗi trạng thái gần nhất",
+    created: (time) => `Bắt đầu ${time}`,
+    updated: (time) => `Cập nhật ${time}`,
+    status: {
+      submitted: "Đã gửi",
+      working: "Đang xử lý",
+      inputRequired: "Cần đầu vào",
+      completed: "Đã hoàn tất",
+      failed: "Thất bại",
+      cancelled: "Đã hủy",
+    },
+  },
+
+  subagentBatches: {
+    label: "Lô",
+    title: "Lô agent con",
+    description: "Công việc theo lô chạy nền có lưu tiến độ.",
+    followUpPending: "Bước tiếp theo được yêu cầu sẽ tiếp tục sau lô này.",
+    followUpStopped: "Bước tiếp theo tự động đã dừng.",
+    workerUnavailable:
+      "Worker xử lý lô không chạy. Các lô trước đây vẫn khả dụng ở chế độ chỉ đọc.",
+    empty: "Chưa có lô agent con nào",
+    emptyHint:
+      "Các yêu cầu batch_task tường minh trong cuộc trò chuyện này sẽ xuất hiện ở đây.",
+    loadFailed: "Không thể tải lô agent con",
+    active: "Đang hoạt động",
+    recent: "Gần đây",
+    pause: "Tạm dừng",
+    resume: "Tiếp tục",
+    cancel: "Hủy",
+    retryItem: "Thử lại",
+    exportResults: "Xuất JSONL",
+    viewResult: "Xem kết quả",
+    resultTitle: "Kết quả lô",
+    resultDescription: "Báo cáo đã lưu và bằng chứng thu thập cho mục này.",
+    report: "Báo cáo",
+    evidence: "Bằng chứng đã thu thập",
+    noEvidence: "Không có bằng chứng nào được thu thập",
+    acceptance: "Tiêu chí nghiệm thu",
+    noReport: "Chưa có báo cáo nào được lưu.",
+    loadResultFailed: "Không thể tải kết quả lô",
+    truncated: "Báo cáo đã bị cắt bớt",
+    omittedEvidence: (count) => `Đã lược bỏ ${count} mục bằng chứng`,
+    pagesLabel: "Trang",
+    viewItems: "Xem các mục",
+    hideItems: "Ẩn các mục",
+    itemsFailed: "Không thể tải các mục của lô",
+    progress: (completed, total) => `Đã xong ${completed}/${total}`,
+    limits: (live, running) => `Đang hoạt động ${live} · đang chạy ${running}`,
+    status: {
+      queued: "Đã xếp hàng",
+      running: "Đang chạy",
+      paused: "Đã tạm dừng",
+      completed: "Đã hoàn tất",
+      failed: "Thất bại",
+      cancelled: "Đã hủy",
+    },
+  },
+
+  // Tác vụ định kỳ
+  scheduledTasks: {
+    scheduleType: {
+      cron: "Định kỳ",
+      once: "Một lần",
+      interval: "Theo khoảng thời gian",
+    },
+    preset: {
+      label: "Lặp lại",
+      hourly: "Hằng giờ",
+      daily: "Hằng ngày",
+      weekly: "Hằng tuần",
+      monthly: "Hằng tháng",
+      custom: "Cron tùy chỉnh",
+    },
+    fields: {
+      minute: "Phút",
+      time: "Thời gian",
+      weekday: "Vào",
+      dayOfMonth: "Ngày trong tháng",
+      cron: "Biểu thức cron",
+      cronPlaceholder: "0 9 * * *",
+      runAt: "Chạy lúc",
+      invalidRunAt:
+        "Thời điểm địa phương này không tồn tại trong múi giờ đã chọn. Hãy chọn thời điểm khác.",
+      timezone: "Múi giờ",
+      intervalAmount: "Mỗi",
+      intervalUnit: "Đơn vị khoảng thời gian",
+      intervalUnitSeconds: "giây",
+      intervalUnitMinutes: "phút",
+      intervalUnitHours: "giờ",
+      intervalMinHint: "Tối thiểu {n} giây.",
+    },
+    weekdays: {
+      mon: "T2",
+      tue: "T3",
+      wed: "T4",
+      thu: "T5",
+      fri: "T6",
+      sat: "T7",
+      sun: "CN",
+    },
+    preview: "Xem trước",
+    cronHelp: "Mở crontab.guru",
+    create: {
+      agent: "Agent",
+      leadAgent: "Agent mặc định",
+    },
+    search: {
+      clear: "Xóa tìm kiếm",
+      noResults: "Không có tác vụ nào khớp với tìm kiếm và bộ lọc.",
+    },
+    page: {
+      description:
+        "Các tác vụ VassilFlow chạy cho bạn theo lịch. Bạn cũng có thể yêu cầu ngay trong bất kỳ cuộc trò chuyện nào.",
+      descriptionNoChat: "Các tác vụ VassilFlow chạy cho bạn theo lịch.",
+      newTask: "Tác vụ mới",
+      tabs: {
+        all: "Tất cả",
+        active: "Đang hoạt động",
+        paused: "Đã tạm dừng",
+        finished: "Đã kết thúc",
+      },
+      tabsLabel: "Lọc theo trạng thái",
+      search: "Tìm kiếm tác vụ",
+      emptyTitle: "Chưa có tác vụ định kỳ nào",
+      emptyBody:
+        "Hãy yêu cầu trong bất kỳ cuộc trò chuyện nào, ví dụ “Mỗi ngày làm việc lúc 9:00, tóm tắt các thông báo GitHub của tôi”, hoặc tạo tác vụ tại đây.",
+      emptyBodyNoChat: "Tạo một tác vụ và VassilFlow sẽ chạy nó theo lịch.",
+      threadFilter: "Đang hiển thị các tác vụ của cuộc trò chuyện này",
+      showAll: "Hiển thị tất cả",
+      schedulerOffTitle: "Chạy tự động đang tắt trên máy chủ này",
+      schedulerOffBody:
+        "Các tác vụ sẽ không chạy theo lịch cho đến khi quản trị viên bật bộ lập lịch. Bạn vẫn có thể xem các tác vụ, lịch sử của chúng và chạy một tác vụ một lần ngay bây giờ.",
+      createBlocked: "Không thể tạo tác vụ mới khi chạy tự động đang tắt.",
+      unavailableTitle: "Tác vụ định kỳ không khả dụng trên máy chủ này",
+      unavailableBody: "Hãy đề nghị quản trị viên bật tính năng này.",
+      selectHint: "Chọn một tác vụ để xem chi tiết.",
+      tabCount: "{tab}, {count}",
+      loading: "Đang tải tác vụ…",
+      taskNotInChat: "Tác vụ này không thuộc cuộc trò chuyện này.",
+    },
+    time: {
+      today: "Hôm nay {time}",
+      tomorrow: "Ngày mai {time}",
+      yesterday: "Hôm qua {time}",
+      yourTime: "{time} theo giờ của bạn",
+    },
+    timeInline: {
+      today: "hôm nay {time}",
+      tomorrow: "ngày mai {time}",
+      yesterday: "hôm qua {time}",
+      yourTime: "{time} theo giờ của bạn",
+    },
+    list: {
+      next: "Tiếp theo: {time}",
+      pausedByAgentOn: "Agent đã tạm dừng · {time}",
+      autoPausedLine: "Đã tạm dừng: không đạt mục tiêu 3 lượt chạy liên tiếp",
+      finishedLimit: "Đã kết thúc · đã dùng hết {max} lượt chạy",
+      finishedEnd: "Đã kết thúc · đã qua thời điểm kết thúc",
+      runningNow: "Đang chạy",
+    },
+    detail: {
+      agent: "Agent",
+      runsCount: "{count} lượt chạy",
+      runsCountOne: "{count} lượt chạy",
+      noRuns: "Chưa có lượt chạy nào",
+      loadFailed: "Không thể tải các tác vụ định kỳ",
+      runs: "Lượt chạy",
+      stopsWhen: "Dừng khi",
+      does: "Thực hiện",
+      goal: "Mục tiêu mỗi lượt chạy",
+      notes: "Ghi chú từ cuộc trò chuyện",
+      history: "Lịch sử",
+      next: "Tiếp theo: {time}",
+      firstRun: "Lượt chạy đầu tiên: {time}",
+      notWhilePaused: "Không chạy khi đang tạm dừng",
+      ifResumed: "Nếu tiếp tục, lượt chạy tiếp theo: {time}",
+      noMoreRuns: "Đã kết thúc — không còn lượt chạy nào",
+      showAll: "Hiển thị tất cả",
+      showLess: "Thu gọn",
+      createdInChat: "Được tạo trong một cuộc trò chuyện",
+      openChat: "Mở cuộc trò chuyện",
+      contextFresh: "Mỗi lượt chạy bắt đầu một cuộc trò chuyện mới",
+      contextReuse: "Chạy trong một cuộc trò chuyện có sẵn",
+      copyTaskId: "Sao chép ID tác vụ",
+      copied: "Đã sao chép",
+      moreActions: "Thao tác khác",
+      agentLine: "Agent: {name}",
+    },
+    stop: {
+      pausesItself: "{condition}, tự tạm dừng",
+      reached: "Đã đạt lúc {time}",
+      noRule: "Chạy cho đến khi bạn tạm dừng",
+      afterRuns: "Sau {max} lượt chạy tự động",
+      atTime: "Lúc {time}",
+      capRuns: "Giới hạn an toàn: {max} lượt chạy",
+      capRunsUsed: "Giới hạn an toàn: đã dùng {used}/{max} lượt chạy",
+      capEnd: "Giới hạn an toàn: kết thúc lúc {time}",
+      capBoth:
+        "Giới hạn an toàn: {max} lượt chạy hoặc {time}, tùy điều kiện nào đến trước",
+      trialsDontCount: "Lượt chạy thử không được tính.",
+      autoPauseRule: "Tạm dừng sau 3 lượt chạy liên tiếp không đạt mục tiêu",
+      goalTooltip:
+        "Sau mỗi lượt chạy, VassilFlow đối chiếu kết quả với mục tiêu này. Nếu chưa đạt, agent sẽ tiếp tục làm việc trong lượt chạy đó. Đạt mục tiêu không kết thúc lịch chạy.",
+    },
+    notice: {
+      pausedByAgentTitle: "Agent đã tạm dừng",
+      pausedByAgentBody:
+        "Trong lượt chạy lúc {time}, agent nhận thấy điều kiện dừng của bạn đã thỏa mãn và đã tạm dừng tác vụ. Chỉ tiếp tục nếu bạn muốn tác vụ chạy tiếp.",
+      seeThatRun: "Xem lượt chạy đó",
+      autoPausedTitle: "Đã tạm dừng: không đạt mục tiêu 3 lượt chạy liên tiếp",
+      autoPausedBody:
+        "Lý do gần nhất: {reason}. Tiếp tục sẽ giữ nguyên số đếm, nên chỉ cần thêm một lần không đạt là tác vụ sẽ tạm dừng lại. Chỉnh sửa mục tiêu hoặc hướng dẫn sẽ bắt đầu đếm lại.",
+      editGoal: "Chỉnh sửa mục tiêu",
+      openLatestRun: "Mở lượt chạy gần nhất",
+      resumeAnyway: "Vẫn tiếp tục",
+      limitTitle: "Đã kết thúc: đã dùng hết {max} lượt chạy",
+      limitBodyRuns:
+        "Để tác vụ tiếp tục chạy, hãy tăng hoặc bỏ giới hạn lượt chạy, rồi tiếp tục.",
+      limitBodyEnd:
+        "Để tác vụ tiếp tục chạy, hãy đặt thời điểm kết thúc muộn hơn hoặc bỏ nó, rồi tiếp tục.",
+      endTitle: "Đã kết thúc: đã qua thời điểm kết thúc {time}",
+      extendLimit: "Gia hạn giới hạn",
+      onceFinished: "Đã kết thúc: tác vụ một lần này đã chạy.",
+      onceFailed:
+        "Tác vụ một lần này chưa hoàn tất. Hãy chỉnh sửa thời gian để chạy lại.",
+    },
+    renew: {
+      title: "Gia hạn giới hạn an toàn",
+      bodyRuns:
+        "Đã dùng {used}/{max} lượt chạy tự động. Hãy tăng hoặc bỏ giới hạn để tiếp tục.",
+      bodyEnd:
+        "Đã qua thời điểm kết thúc {time}. Hãy đặt thời điểm muộn hơn để tiếp tục.",
+      removeCap: "Bỏ giới hạn này",
+      removeCapBlocked:
+        "Các tác vụ được tạo trong cuộc trò chuyện và chạy thường xuyên hơn hằng giờ cần có giới hạn an toàn.",
+      submit: "Tiếp tục",
+    },
+    notificationGroup: {
+      savedUnavailable:
+        "Tác vụ này có một nhóm nhận thông báo đã lưu, nhưng thông báo nhóm không khả dụng trên máy chủ này.",
+      clearSaved: "Xóa thông báo nhóm",
+      bind: "Liên kết một nhóm Feishu",
+      bindWecom: "Liên kết một nhóm WeCom",
+      bindQq: "Liên kết một nhóm QQ",
+      name: "Tên nhóm",
+      nameHint:
+        "Đặt tên cho nhóm này để bạn dễ nhận ra khi chọn nơi nhận thông báo. Liên kết lại nhóm để đổi tên.",
+      refresh: "Làm mới danh sách nhóm",
+      bindInstructions:
+        "Thêm bot vào nhóm, sau đó nhắc đến bot và gửi lệnh này trong nhóm đó. Làm mới danh sách nhóm sau khi liên kết.",
+      generating: "Đang tạo mã liên kết…",
+      bindFailed: "Không thể tạo mã liên kết. Hãy thử lại.",
+      command: "Lệnh liên kết nhóm",
+      expiresAt: "Hết hạn lúc {time}.",
+      copy: "Sao chép lệnh",
+      copied: "Đã sao chép",
+      copyFailed: "Không thể sao chép. Hãy chọn và sao chép lệnh ở trên.",
+      newCode: "Tạo mã mới",
+      close: "Đóng hướng dẫn liên kết",
+      label: "Thông báo thêm cho một nhóm (tùy chọn)",
+      detailLabel: "Nhóm bổ sung",
+      none: "Không có nhóm bổ sung",
+      personalHint:
+        "Thông báo cá nhân của bạn vẫn giữ nguyên. Nhóm được chọn cũng sẽ nhận cập nhật của tác vụ.",
+      emptyHint: "Liên kết một nhóm bên dưới, rồi làm mới danh sách.",
+      loading: "Đang tải nhóm…",
+      unavailable: "Nhóm đã chọn không khả dụng",
+      unavailableHint:
+        "Nhóm đã chọn không còn khả dụng. Hãy giữ lại, xóa hoặc chọn nhóm khác.",
+      unnamed: "Không có tên nhóm",
+      unnamedHint:
+        "Hãy liên kết lại nhóm với một tên dễ nhận biết trước khi chọn.",
+      loadFailed:
+        "Không thể tải danh sách nhóm. Lựa chọn của bạn vẫn được giữ; bạn có thể lưu các thay đổi khác hoặc xóa lựa chọn này.",
+    },
+    form: {
+      createTitle: "Tác vụ định kỳ mới",
+      editTitle: "Chỉnh sửa tác vụ",
+      title: "Tiêu đề",
+      instructions: "Hướng dẫn",
+      instructionsHint: "Việc mà mỗi lượt chạy cần làm.",
+      stopCondition: "Dừng khi (tùy chọn)",
+      stopConditionHint:
+        "Mỗi lượt chạy sẽ kiểm tra điều kiện này và tạm dừng tác vụ khi điều kiện đúng, ví dụ “mọi mục trong danh sách kiểm tra đều đã được đánh dấu”.",
+      goal: "Mục tiêu mỗi lượt chạy (tùy chọn)",
+      goalHint:
+        "Điều mà một lượt chạy phải đạt được. Được kiểm tra sau mỗi lượt chạy.",
+      goalNeedsFresh:
+        "Để có mục tiêu, mỗi lượt chạy phải bắt đầu một cuộc trò chuyện mới.",
+      maxRuns: "Giới hạn an toàn: số lượt chạy",
+      maxRunsHint:
+        "Số lượt chạy tự động trong suốt vòng đời tác vụ, không tính lượt chạy thử. Đã dùng {used}.",
+      endAt: "Giới hạn an toàn: kết thúc trước",
+      invalidEndAt:
+        "Thời điểm kết thúc này không tồn tại trong múi giờ đã chọn. Hãy chọn thời điểm khác.",
+      labelWithZone: "{label} ({tz})",
+      contextLabel: "Nơi diễn ra lượt chạy",
+      clear: "Xóa",
+      frequentNeedsCap:
+        "Các tác vụ được tạo trong cuộc trò chuyện và chạy thường xuyên hơn hằng giờ cần có giới hạn an toàn.",
+      schedule: "Lịch chạy",
+      agent: "Agent",
+      advanced: "Nâng cao",
+      contextFresh: "Bắt đầu cuộc trò chuyện mới cho mỗi lượt chạy",
+      contextReuse: "Chạy trong một cuộc trò chuyện có sẵn",
+      chatId: "ID cuộc trò chuyện",
+      reuseNoticeTitle: "Sử dụng lịch sử của cuộc trò chuyện này",
+      reuseNoticeDescription:
+        "Nếu cuộc trò chuyện đang bận vào thời điểm đã lên lịch, lượt chạy sẽ chờ trong hàng đợi và bắt đầu khi cuộc trò chuyện rảnh. Lượt chạy sẽ thất bại nếu chờ lâu hơn giới hạn đã cấu hình.",
+      create: "Tạo",
+      save: "Lưu thay đổi",
+      required: "Hãy điền tiêu đề, hướng dẫn và lịch chạy.",
+      endAtPassed: "Thời điểm kết thúc ban đầu đã qua; hãy đặt thời điểm mới.",
+      copySuffix: "(bản sao)",
+    },
+    actions: {
+      edit: "Chỉnh sửa",
+      pause: "Tạm dừng",
+      resume: "Tiếp tục",
+      runNow: "Chạy một lần ngay",
+      duplicate: "Nhân bản",
+      delete: "Xóa",
+      openTask: "Mở tác vụ",
+      openChat: "Mở cuộc trò chuyện",
+      busyRunning: "Đang chạy — hãy thử lại khi lượt chạy kết thúc",
+      busyQueued: "Có một lượt chạy đang chờ bắt đầu; tạm dừng để hủy lượt đó",
+      busyQueuedPaused:
+        "Có một lượt chạy đang chờ bắt đầu; hãy thử lại khi lượt đó kết thúc",
+      alreadyQueued: "Đã có một lượt chạy đang chờ bắt đầu",
+      deleteTitle: "Xóa “{title}”?",
+      deleteBody:
+        "Các cuộc trò chuyện từ những lượt chạy trước vẫn còn trong danh sách cuộc trò chuyện của bạn. Không thể hoàn tác thao tác này.",
+    },
+    feedback: {
+      created: "Đã tạo tác vụ",
+      saved: "Đã lưu thay đổi",
+      paused: "Đã tạm dừng",
+      resumed: "Đã tiếp tục · lượt chạy tiếp theo {time}",
+      resumedNoTime: "Đã tiếp tục",
+      deleted: "Đã xóa tác vụ",
+      trialStarted: "Đã bắt đầu lượt chạy thử",
+      trialQueued:
+        "Đã đưa lượt chạy thử vào hàng đợi; lượt này sẽ bắt đầu khi có chỗ trống",
+      alreadyQueued:
+        "Đã có một lượt chạy đang chờ bắt đầu nên không thêm lượt chạy thử",
+    },
+    errors: {
+      create: "Không thể tạo tác vụ định kỳ",
+      update: "Không thể cập nhật tác vụ định kỳ",
+      pause: "Không thể tạm dừng tác vụ định kỳ",
+      resume: "Không thể tiếp tục tác vụ định kỳ",
+      trigger: "Không thể bắt đầu lượt chạy thử",
+      delete: "Không thể xóa tác vụ định kỳ",
+      withReason: "{action}: {reason}",
+    },
+    status: {
+      enabled: "Đang hoạt động",
+      paused: "Đã tạm dừng",
+      running: "Đang chạy",
+      completed: "Đã kết thúc",
+      failed: "Thất bại",
+      cancelled: "Đã hủy",
+      pausedByAgent: "Agent đã tạm dừng",
+      autoPaused: "Tự động tạm dừng",
+      deleted: "Đã xóa",
+    },
+    history: {
+      navigation: "Các trang lịch sử lượt chạy",
+      newer: "Lượt chạy mới hơn",
+      older: "Lượt chạy cũ hơn",
+      latest: "Lượt chạy gần nhất",
+      page: "Trang {page}",
+      paused:
+        "Tự động làm mới bị tạm dừng ở các trang cũ hơn. Quay lại các lượt chạy gần nhất để xem các lượt hiện tại.",
+      loading: "Đang tải lượt chạy…",
+      loadFailed: "Không thể tải lịch sử lượt chạy.",
+      retry: "Thử lại",
+      runNumber: "Lượt chạy {n}",
+      tokens: "{count} token",
+      continuations: "Đã tiếp tục làm việc thêm {n} lần để đạt mục tiêu",
+      details: "Chi tiết",
+      listLabel: "Các lượt chạy của tác vụ này",
+      waitingForSlot: "Đang chờ chỗ trống",
+    },
+    runTrigger: { scheduled: "Lượt chạy theo lịch", manual: "Lượt chạy thử" },
+    runStatus: {
+      queued: "Đang xếp hàng",
+      launching: "Đang khởi chạy",
+      running: "Đang chạy",
+      success: "Hoàn tất",
+      unmet: "Chưa đạt mục tiêu",
+      failed: "Thất bại",
+      skipped: "Đã bỏ qua",
+      interrupted: "Bị gián đoạn",
+    },
+    goal: {
+      met: "Đã đạt mục tiêu",
+      stopRequested: "Lượt chạy này đã tạm dừng tác vụ",
+      assumptionBadge: "Có giả định",
+      assumptionTooltip:
+        "Agent đã tự bổ sung một điều mà hướng dẫn của bạn không nêu rõ và đã ghi chú điều đó trong câu trả lời. Hãy mở lượt chạy để kiểm tra.",
+      unchecked: "Không thể kiểm tra mục tiêu",
+      reasons: {
+        missingEvidence: "Kiểm tra mục tiêu: thiếu bằng chứng",
+        needsUserInput: "Cần thông tin từ bạn",
+        externalWait: "Kiểm tra mục tiêu: đang chờ yếu tố bên ngoài",
+        runFailed: "Kiểm tra mục tiêu: lượt chạy chưa hoàn thành công việc",
+        goalNotMetYet: "Kiểm tra mục tiêu: chưa đạt",
+        maxContinuations: "Đã đạt giới hạn số lần tiếp tục",
+        noProgress: "Không có tiến triển giữa các lượt",
+        tokenCapped: "Đã đạt ngân sách token",
+        loopCapped: "Lệnh gọi công cụ lặp lại đã chạm giới hạn an toàn",
+        recursionCapped: "Lượt chạy đã đạt giới hạn số bước",
+        evaluatorFailed:
+          "Không thể kiểm tra mục tiêu; bản thân lượt chạy có thể vẫn ổn",
+        noDurableEndOfTurn:
+          "Không thể kiểm tra mục tiêu: không có câu trả lời cuối cùng nào được lưu",
+        threadChanged:
+          "Không thể kiểm tra mục tiêu: cuộc trò chuyện đã thay đổi trong lúc kiểm tra",
+        noVerdict: "Không có kết luận về mục tiêu",
+      },
+    },
+    runErrors: {
+      restarted:
+        "Bị gián đoạn: VassilFlow đã khởi động lại trong lượt chạy này",
+      leaseLost: "Bị gián đoạn: máy chủ đang chạy lượt này đã ngừng phản hồi",
+      queueTimeout: "Đã bỏ qua: lượt chạy chờ chỗ trống quá lâu",
+      pausedWhileQueued: "Đã hủy vì tác vụ đã bị tạm dừng",
+      deletedWhileQueued: "Đã hủy vì tác vụ đã bị xóa",
+      endReached: "Đã bỏ qua: đã chạm giới hạn an toàn",
+      interrupted: "Đã dừng trước khi hoàn tất",
+      launchFailed: "Không thể bắt đầu lượt chạy này",
+      failed:
+        "Thất bại trong lúc chạy. Hãy mở cuộc trò chuyện để xem lượt chạy dừng ở đâu.",
+    },
+    apiErrors: {
+      generic: "Đã xảy ra lỗi.",
+      invalidRequest: "Một số trường không hợp lệ.",
+      invalidSchedule: "Lịch chạy này không hợp lệ.",
+      invalidScheduleType: "Loại lịch chạy này không được hỗ trợ.",
+      invalidTimezone: "Múi giờ không xác định.",
+      intervalTooShort:
+        "Hãy chọn khoảng thời gian tối thiểu {min_seconds} giây.",
+      intervalTooLong: "Hãy chọn khoảng thời gian không quá 30 ngày.",
+      onceInPast: "Hãy chọn một thời điểm trong tương lai.",
+      onceTooSoon:
+        "Hãy chọn thời điểm cách hiện tại ít nhất {min_seconds} giây.",
+      onceTimePassed:
+        "Thời điểm của tác vụ một lần này đã qua. Hãy chỉnh sửa thời gian để tiếp tục.",
+      invalidContextMode: "Tùy chọn cuộc trò chuyện này không được hỗ trợ.",
+      reuseThreadRequiresThread: "Hãy chọn cuộc trò chuyện để chạy.",
+      threadNotFound: "Không tìm thấy cuộc trò chuyện đó.",
+      invalidAssistant: "Tên agent đó không hợp lệ.",
+      unknownAssistant: "Không tìm thấy agent đó.",
+      invalidGoal: "Mục tiêu đang trống hoặc dài hơn {max_chars} ký tự.",
+      goalRequiresFreshThread:
+        "Để có mục tiêu, mỗi lượt chạy phải bắt đầu một cuộc trò chuyện mới.",
+      invalidStopCondition:
+        "Điều kiện dừng không được dài quá {max_chars} ký tự.",
+      invalidNotificationGroup:
+        "Nhóm Feishu này không còn khả dụng. Hãy chọn nhóm khác hoặc xóa thông báo bổ sung.",
+      invalidMaxRuns:
+        "Giới hạn lượt chạy phải là số nguyên lớn hơn hoặc bằng 1.",
+      endAtInPast: "Hãy chọn thời điểm kết thúc trong tương lai.",
+      endAtBeforeFirstRun:
+        "Thời điểm kết thúc phải chừa chỗ cho ít nhất một lượt chạy.",
+      frequentRequiresLimit:
+        "Các tác vụ chạy thường xuyên hơn hằng giờ cần có giới hạn an toàn: giới hạn lượt chạy hoặc thời điểm kết thúc.",
+      maxRunsNotAboveUsed:
+        "Giới hạn lượt chạy phải lớn hơn {used} lượt chạy đã dùng.",
+      limitsExhaustedRuns:
+        "Đã dùng hết {max_runs} lượt chạy tự động. Hãy tăng giới hạn để tiếp tục.",
+      limitsExhaustedEnd:
+        "Đã qua thời điểm kết thúc {end_at}. Hãy đặt thời điểm kết thúc muộn hơn để tiếp tục.",
+      taskNotFound: "Tác vụ này không còn tồn tại.",
+      taskRunning: "Tác vụ này đang chạy. Hãy thử lại khi lượt chạy kết thúc.",
+      runQueued:
+        "Có một lượt chạy đang chờ bắt đầu. Hãy tạm dừng tác vụ để hủy lượt đó, rồi thử lại.",
+      taskChanged: "Tác vụ này vừa thay đổi. Hãy làm mới và thử lại.",
+      taskFinished: "Tác vụ này đã kết thúc nên không thể tạm dừng.",
+      taskQuotaExceeded:
+        "Bạn đã có {limit} tác vụ đang hoạt động được tạo trong các cuộc trò chuyện, tính cả tác vụ đã tạm dừng. Hãy xóa bớt để tạo thêm.",
+      schedulerNotRunning:
+        "Chạy tự động đang tắt trên máy chủ này nên không thể tạo tác vụ mới.",
+      schedulerUnavailable:
+        "Tác vụ định kỳ hiện không khả dụng trên máy chủ này.",
+      triggerFailed: "Không thể bắt đầu lượt chạy.",
+      permissionDenied: "Bạn không có quyền thực hiện thao tác này.",
+    },
+    events: {
+      stoppedWithCondition:
+        "{title} đã được agent tạm dừng. Điều kiện dừng đã thỏa mãn: {condition}",
+      stopped: "{title} đã được agent tạm dừng: điều kiện dừng đã thỏa mãn.",
+      autoPaused:
+        "{title} đã tự động tạm dừng: 3 lượt chạy liên tiếp không đạt mục tiêu.",
+      finishedRuns: "{title} đã kết thúc: đã hoàn tất cả {max} lượt chạy.",
+      finishedOneRun: "{title} đã kết thúc: lượt chạy duy nhất đã hoàn tất.",
+      finishedEnd: "{title} đã kết thúc: đã qua thời điểm kết thúc.",
+      finished: "{title} đã kết thúc.",
+      onceDone: "{title} đã chạy.",
+      onceFailed: "{title} chưa hoàn tất.",
+      label: "Cập nhật tác vụ định kỳ",
+      suffixLastFailed: "Lượt chạy gần nhất đã thất bại.",
+      suffixLastUnmet: "Lượt chạy gần nhất chưa đạt mục tiêu.",
+      suffixLastInterrupted: "Lượt chạy gần nhất bị gián đoạn.",
+      untitledTask: "Tác vụ chưa đặt tên",
+    },
+    card: {
+      runs: "Lượt chạy",
+      stopsWhen: "Dừng khi",
+      results: "Kết quả",
+      resultsFresh: "Mỗi lượt chạy mở một cuộc trò chuyện mới",
+      resultsReuse: "Đăng trong cuộc trò chuyện này",
+      footer:
+        "Lượt chạy thử không tính vào giới hạn. Để thay đổi thời gian hoặc điều kiện dừng, chỉ cần nói tại đây.",
+      deleted: "Tác vụ này đã bị xóa.",
+      trialStarted: "Đã bắt đầu lượt chạy thử",
+      schedulerOff:
+        "Chạy tự động đang tắt trên máy chủ này nên tác vụ này sẽ không chạy theo lịch.",
+      refreshFailed: "Không thể làm mới tác vụ này.",
+      label: "Tác vụ định kỳ {title}",
+    },
+    runThread: {
+      scheduledRun: "Lượt chạy theo lịch",
+      trialRun: "Lượt chạy thử",
+      runNumber: "lượt chạy {n}",
+      instructions: "Hướng dẫn tác vụ (được gửi tự động)",
+      stopsWhen: "Dừng khi: {condition}",
+      notes: "Ghi chú từ cuộc trò chuyện",
+      openTask: "Mở tác vụ",
+    },
+    header: {
+      countLabel: "{count} tác vụ định kỳ trong cuộc trò chuyện này",
+      countLabelOne: "1 tác vụ định kỳ trong cuộc trò chuyện này",
+      runTask: "Tác vụ định kỳ",
+    },
+    recipes: {
+      label: "Tạo nhanh",
+      trending: {
+        title: "GitHub Trending hằng ngày",
+        desc: "Tóm tắt 10 repo thịnh hành nhất hôm nay",
+        prompt:
+          "Dùng web_search để mở trang GitHub Trending hôm nay, sau đó tóm tắt 10 repository đứng đầu. Với mỗi repository: tên, ngôn ngữ chính, số sao tăng trong hôm nay và một dòng mô tả nó là gì và vì sao đang thịnh hành. Xuất kết quả dưới dạng danh sách markdown.",
+      },
+      news: {
+        title: "Bản tin công nghệ hằng ngày",
+        desc: "Thu thập và tóm tắt tin công nghệ nổi bật trong ngày",
+        prompt:
+          "Dùng web_search để thu thập các tin công nghệ nổi bật hôm nay về AI, công cụ cho nhà phát triển, hạ tầng và bảo mật. Tóm tắt 5 tin quan trọng nhất: tiêu đề, nguồn và một dòng nhận định cho mỗi tin. Xuất kết quả dưới dạng danh sách markdown.",
+      },
+      issues: {
+        title: "Phân loại GitHub Issue",
+        desc: "Phân loại các issue đang mở của một repo (điền {{repo}})",
+        prompt:
+          "Phân loại các issue đang mở trong {{repo}}: liệt kê 10 issue gần nhất, gắn nhãn mỗi issue là bug / feature / question, đánh dấu những issue có vẻ bị bỏ quên hoặc có mức ưu tiên cao, và đề xuất 2 issue phù hợp cho người mới đóng góp. Thay {{repo}} bằng repository đích (owner/name). Xuất kết quả dưới dạng bảng markdown.",
+      },
+      weekly: {
+        title: "Báo cáo tuần",
+        desc: "Tổng hợp tóm tắt tuần vào mỗi thứ Hai",
+        prompt:
+          "Tổng hợp báo cáo tuần: những việc đã hoàn thành trong tuần này, những việc đang bị vướng và 3 ưu tiên hàng đầu cho tuần tới. Viết ngắn gọn, dễ đọc lướt.",
+      },
+    },
+  },
+
+  // Agents
+  agents: {
+    title: "Agent",
+    description:
+      "Khám phá và quản lý các agent chuyên biệt cho công việc lặp lại.",
+    catalogDescription: "Duyệt các agent có sẵn trên máy chủ này.",
+    newAgent: "Agent mới",
+    importAgent: "Nhập agent",
+    importTitle: "Nhập agent tùy chỉnh",
+    importDescription:
+      "Chọn tên cục bộ cho agent này. Các agent hiện có sẽ không bao giờ bị ghi đè.",
+    importName: "Tên agent",
+    importInvalidFile: "Tệp này không phải JSON hợp lệ",
+    importSuccess: "Đã nhập agent",
+    exportAgent: "Xuất agent",
+    exportSuccess: "Đã tải xuống gói agent",
+    emptyTitle: "Chưa có agent tùy chỉnh nào",
+    emptyDescription:
+      "Tạo agent tùy chỉnh đầu tiên của bạn với system prompt chuyên biệt.",
+    featureDisabledTitle: "Tính năng agent chưa được bật",
+    featureDisabledDescription:
+      "Tính năng này chưa được bật trên máy chủ này. Vui lòng liên hệ quản trị viên.",
+    searchPlaceholder: "Tìm kiếm agent",
+    filterAll: "Tất cả",
+    originBuiltin: "Tích hợp sẵn",
+    originPersonal: "Của bạn",
+    originTeam: "Được chia sẻ",
+    categoryAll: "Tất cả danh mục",
+    categoryGeneral: "Chung",
+    categoryCreate: "Sáng tạo",
+    categoryResearch: "Nghiên cứu",
+    categoryBuild: "Xây dựng",
+    categoryAnalyze: "Phân tích",
+    categoryAutomate: "Tự động hóa",
+    categoryCustom: "Tùy chỉnh",
+    pinned: "Đã ghim",
+    allAgents: "Tất cả agent",
+    resultCount: (count: number) => `${count} agent`,
+    noMatchesTitle: "Không có agent phù hợp",
+    noMatchesDescription: "Hãy thử tên, năng lực hoặc nguồn gốc khác.",
+    clearSearch: "Xóa tìm kiếm",
+    pinAgent: (name: string) => `Ghim ${name}`,
+    unpinAgent: (name: string) => `Bỏ ghim ${name}`,
+    pinLimitReached: "Bạn có thể ghim tối đa bốn agent.",
+    launchChat: "Trò chuyện",
+    launchProject: "Dự án",
+    launchUnavailable: "Agent này chưa khả dụng.",
+    statusDegraded: "Hạn chế",
+    limitedAvailability: "Một số năng lực của agent tạm thời không khả dụng.",
+    viewDetails: (name: string) => `Xem chi tiết ${name}`,
+    profileOverview: "Tổng quan",
+    profileCategory: "Danh mục",
+    profileCapabilities: "Công cụ và hành động",
+    profileToolGroups: "Nhóm công cụ",
+    profileSkills: "Kỹ năng đã bật",
+    profileDataAccess: "Quyền truy cập dữ liệu",
+    profileStarters: "Câu mở đầu mẫu",
+    profileModel: "Mô hình",
+    workspaceDefault: "Mặc định của không gian làm việc",
+    noSpecificCapabilities:
+      "Sử dụng các năng lực đã bật cho không gian làm việc này.",
+    noDedicatedSkills: "Không có kỹ năng riêng",
+    unavailableRequirements: "Thiếu yêu cầu khi chạy",
+    dataThreadUploads: "Tệp đã tải lên cuộc trò chuyện này",
+    dataThreadWorkspace: "Tệp trong không gian làm việc của cuộc trò chuyện",
+    dataThreadOutputs: "Kết quả đã tạo của cuộc trò chuyện",
+    chat: "Trò chuyện",
+    delete: "Xóa",
+    deleteConfirm:
+      "Bạn có chắc chắn muốn xóa agent này không? Hành động này không thể hoàn tác.",
+    deleteSuccess: "Đã xóa agent",
+    newChat: "Cuộc trò chuyện mới",
+    createPageTitle: "Thiết kế agent của bạn",
+    createPageSubtitle:
+      "Mô tả agent bạn muốn — tôi sẽ giúp bạn tạo nó qua cuộc trò chuyện.",
+    nameStepTitle: "Đặt tên cho agent mới",
+    nameStepHint:
+      "Chỉ gồm chữ cái, chữ số và dấu gạch ngang — được lưu ở dạng chữ thường (ví dụ: code-reviewer)",
+    nameStepPlaceholder: "ví dụ: code-reviewer",
+    nameStepContinue: "Tiếp tục",
+    nameStepInvalidError:
+      "Tên không hợp lệ — chỉ dùng chữ cái, chữ số và dấu gạch ngang",
+    nameStepAlreadyExistsError: "Đã có agent với tên này",
+    nameStepNetworkError:
+      "Yêu cầu mạng thất bại — hãy kiểm tra kết nối mạng hoặc backend",
+    nameStepCheckError:
+      "Không thể kiểm tra tên có khả dụng hay không — vui lòng thử lại",
+    nameStepCheckErrorWithDetail: "Kiểm tra tên thất bại: {detail}",
+    nameStepApiDisabledError:
+      "Tính năng quản lý agent tùy chỉnh chưa được bật trên máy chủ này. Vui lòng liên hệ quản trị viên.",
+    nameStepBootstrapMessage:
+      "Tên của agent tùy chỉnh mới là {name}. Hãy giúp tôi thiết kế mục đích, hành vi và SOUL.md của nó trước khi lưu.",
+    save: "Lưu agent",
+    saving: "Đang lưu agent...",
+    saveRequested:
+      "Đã yêu cầu lưu. VassilFlow đang tạo và lưu phiên bản đầu tiên.",
+    saveHint:
+      "Bạn có thể lưu agent này bất cứ lúc nào từ menu ở góc trên bên phải, kể cả khi đây mới chỉ là bản nháp đầu tiên.",
+    saveCommandMessage:
+      "Hãy lưu agent tùy chỉnh này ngay bây giờ dựa trên mọi điều chúng ta đã thảo luận. Hãy coi đây là xác nhận rõ ràng của tôi để lưu. Nếu vẫn còn thiếu một số chi tiết, hãy đưa ra giả định hợp lý, tạo một bản SOUL.md đầu tiên ngắn gọn bằng tiếng Anh và gọi setup_agent ngay lập tức mà không hỏi tôi xác nhận thêm.",
+    agentSaveFailed:
+      "VassilFlow không thể lưu agent này. Hãy xem lỗi công cụ và thử lại.",
+    agentCreatedPendingRefresh:
+      "VassilFlow không thể xác nhận agent đã lưu. Vui lòng thử lưu lại.",
+    more: "Thêm hành động",
+    agentCreated: "Đã tạo agent!",
+    startChatting: "Bắt đầu trò chuyện",
+    backToGallery: "Quay lại thư viện",
+    settings: "Cài đặt agent",
+    settingsTitle: "Cài đặt agent",
+    settingsDisplayName: "Tên hiển thị",
+    settingsDisplayNameTooLong: "Tên hiển thị tối đa 100 điểm mã Unicode.",
+    settingsDisplayNameHint:
+      "Hỗ trợ Unicode. Để trống để dùng mã định danh của agent",
+    settingsToolGroups: "Quyền truy cập công cụ",
+    settingsToolGroupsHint:
+      "Giới hạn các nhóm công cụ đã cấu hình mà agent này và các tác vụ được ủy quyền của nó có thể sử dụng.",
+    settingsToolGroupsAll: "Dùng mọi nhóm công cụ đã cấu hình",
+    settingsToolGroupsLoadFailed: "Không thể tải các nhóm công cụ.",
+    settingsToolGroupUnavailable: "không khả dụng",
+    settingsDescription:
+      "Chọn tên hiển thị và mô hình mặc định cho agent này. Thay đổi mô hình có hiệu lực từ tin nhắn tiếp theo.",
+    settingsKnowledge: "Tri thức mặc định",
+    settingsKnowledgeHint:
+      "Các cuộc trò chuyện mới dùng phạm vi tri thức này. Từng tin nhắn có thể ghi đè. Chọn tất cả cơ sở tri thức sẽ gỡ bỏ liên kết.",
+    settingsKnowledgeReset: "Dùng tất cả cơ sở tri thức",
+    settingsKnowledgeSaveToolAccess:
+      "Hãy lưu quyền truy cập công cụ trước khi chọn cơ sở tri thức mặc định.",
+    settingsModel: "Mô hình mặc định",
+    settingsModelDefault: "Dùng mặc định toàn cục",
+    settingsModelSwitchNeedsCatalog:
+      "Hãy tải mô hình đã chọn trước khi lưu thay đổi mô hình này. Thử tải lại, hoặc khôi phục mô hình ban đầu để lưu các thay đổi khác.",
+    settingsReasoningUnsupported: "không được hỗ trợ",
+    settingsThinkingRequiredHint:
+      "Mô hình này bắt buộc bật suy luận. Thiết lập Tắt đã lưu có thể khiến lượt chạy không khởi động được. Chọn Kế thừa hoặc Bật để thay thế.",
+    settingsReasoningUnsupportedHint:
+      "Giá trị đã lưu này không được mô hình đã chọn hỗ trợ. Chọn Kế thừa hoặc một giá trị được hỗ trợ để thay thế.",
+    settingsTemperature: "Temperature",
+    settingsTemperatureHint: "0 = xác định, cao hơn = sáng tạo hơn (0–2).",
+    settingsMaxTokens: "Số token đầu ra tối đa",
+    settingsMaxTokensPlaceholder: "Kế thừa từ mô hình",
+    settingsThinking: "Chế độ suy luận",
+    settingsThinkingOn: "Bật",
+    settingsThinkingOff: "Tắt",
+    settingsReasoningEffort: "Mức độ suy luận",
+    settingsInherit: "Kế thừa",
+    settingsSaved: "Đã lưu cài đặt agent",
+    settingsInvalidTemperature: "Temperature phải nằm trong khoảng từ 0 đến 2",
+    settingsInvalidMaxTokens:
+      "Số token đầu ra tối đa phải là số nguyên dương, tối đa 200.000",
+  },
+
+  // Breadcrumb
+  breadcrumb: {
+    workspace: "Không gian làm việc",
+    chats: "Cuộc trò chuyện",
+  },
+
+  // Workspace
+  workspace: {
+    githubTooltip: "VassilFlow trên GitHub",
+    settingsAndMore: "Cài đặt và hơn nữa",
+    visitGithub: "VassilFlow trên GitHub",
+    reportIssue: "Báo cáo sự cố",
+    contactUs: "Liên hệ",
+    about: "Giới thiệu VassilFlow",
+    logout: "Đăng xuất",
+    gatewayUnavailable: "Gateway tạm thời không khả dụng.",
+    gatewayUnavailableRetrying: "Đang thử lại trong nền…",
+    modelLoadFailed:
+      "Không thể tải mô hình. Tính năng chọn mô hình và mức sử dụng token có thể không khả dụng.",
+    modelLoadRetry: "Thử lại",
+    modelLoadRetrying: "Đang thử lại…",
+  },
+
+  // Conversation
+  conversation: {
+    noMessages: "Chưa có tin nhắn",
+    startConversation: "Bắt đầu cuộc trò chuyện để xem tin nhắn tại đây",
+    branchCreated: "Đã tạo nhánh cuộc trò chuyện",
+    branchFailed: "Không thể tạo nhánh cuộc trò chuyện.",
+    streamReplayGap:
+      "Một số cập nhật trực tiếp đã hết hạn. Cuộc trò chuyện đã được khôi phục từ trạng thái đã lưu.",
+    progressGuard: {
+      wrapUp: (remainingModelCalls) =>
+        `Lượt chạy này sắp đạt giới hạn bước (còn khoảng ${remainingModelCalls} lệnh gọi mô hình). Agent đã được yêu cầu kết thúc và báo cáo.`,
+      finalReport:
+        "Lượt chạy này đã dùng hết ngân sách bước. Agent đang viết báo cáo cuối cùng về những việc đã xong và những việc còn lại; hãy gửi tin nhắn để tiếp tục.",
+      researchStall: (streak, unchangedRereads) =>
+        unchangedRereads > 0
+          ? `Agent đã đọc hoặc tìm kiếm ${streak} lần liên tiếp, trong đó ${unchangedRereads} lần có nội dung không đổi. Agent đã được yêu cầu hành động hoặc báo cáo.`
+          : `Agent đã đọc hoặc tìm kiếm ${streak} lần liên tiếp mà không có thay đổi. Agent đã được yêu cầu hành động hoặc báo cáo.`,
+      researchStallEscalated: (streak) =>
+        `Agent đã khám phá trong ${streak} lệnh gọi mà không có thay đổi. Agent đã được yêu cầu dừng khám phá và hành động hoặc báo cáo trở ngại.`,
+      argumentRepetition: (tool) =>
+        `Một lệnh gọi ${tool} đã bị từ chối vì nội dung lặp lại thành vòng. Agent sẽ tạo lại lệnh gọi đó.`,
+    },
+    runVerification: {
+      success:
+        "Kiểm tra lượt chạy: các bài kiểm thử đã đạt sau thay đổi cuối cùng.",
+      syntaxErrors: (count, files) =>
+        `Kiểm tra lượt chạy: ${count} tệp đã ghi không phân tích cú pháp được${files ? ` (${files})` : ""}. Công việc chưa hoàn tất, dù báo cáo nói gì.`,
+      missingReferences: (count, files) =>
+        `Kiểm tra lượt chạy: các trang đã ghi tham chiếu đến ${count} tệp không tồn tại${files ? ` (${files})` : ""}. Công việc chưa hoàn tất, dù báo cáo nói gì.`,
+      apiMismatches: (count, files) =>
+        `Kiểm tra lượt chạy: ${count} lời gọi API không khớp route nào của backend${files ? ` (${files})` : ""}. Công việc chưa hoàn tất, dù báo cáo nói gì.`,
+      testsFailed:
+        "Kiểm tra lượt chạy: lần chạy kiểm thử cuối cùng sau các thay đổi đã thất bại. Công việc chưa hoàn tất, dù báo cáo nói gì.",
+      partial: (filesWritten) =>
+        `Kiểm tra lượt chạy: lượt chạy dừng sớm sau khi thay đổi ${filesWritten} tệp. Công việc mới hoàn thành một phần; hãy gửi tin nhắn để tiếp tục.`,
+      untested: (filesWritten) =>
+        `Kiểm tra lượt chạy: ${filesWritten} tệp đã thay đổi và phân tích cú pháp được, nhưng không có bài kiểm thử nào chạy sau thay đổi cuối cùng.`,
+    },
+    sandboxBusy:
+      "Sandbox tạm thời không khả dụng. Vui lòng thử lại sau ít phút.",
+    streamServerError: (status) =>
+      `Dịch vụ tạm thời không khả dụng (HTTP ${status}). Vui lòng thử lại.`,
+    historyFailed:
+      "Không thể tải các tin nhắn trước đó. Cuộc trò chuyện hiện tại của bạn vẫn khả dụng.",
+    retryHistory: "Tải lại lịch sử",
+    runFailed: "Agent không thể hoàn thành yêu cầu này",
+    restoreMessage: "Khôi phục tin nhắn",
+    restoredFiles: "Đã bao gồm các tệp đã tải lên",
+    submissionErrors: {
+      authentication:
+        "Hãy kiểm tra thông tin xác thực mô hình trong cấu hình máy chủ, rồi gửi lại tin nhắn.",
+      connection:
+        "Hãy kiểm tra kết nối và tình trạng máy chủ, rồi gửi lại tin nhắn.",
+      rateLimit:
+        "Mô hình đang tạm thời bị giới hạn tốc độ. Hãy chờ một lát, rồi gửi lại tin nhắn.",
+      unknown:
+        "Hãy kiểm tra nhật ký máy chủ hoặc thử mô hình khác, rồi gửi lại tin nhắn.",
+    },
+    outlineLabel: "Dàn ý cuộc trò chuyện",
+    outlineAttachmentFallback: "Tin nhắn hình ảnh hoặc tệp",
+  },
+
+  // Chats
+  chats: {
+    runStatus: {
+      scheduled: "Đã lên lịch",
+      queued: "Đang xếp hàng",
+      running: "Đang chạy",
+      waiting: "Đang chờ bạn trả lời",
+      completed: "Đã hoàn tất",
+      failed: "Lượt chạy thất bại",
+    },
+    deleteChat: "Xóa cuộc trò chuyện",
+    deleteConfirm: (title) =>
+      `Xóa “${title}”? Thao tác này sẽ xóa cuộc trò chuyện và các tệp của nó. Hành động này không thể hoàn tác.`,
+    deleteFailed: "Không thể xóa cuộc trò chuyện. Vui lòng thử lại.",
+    noActiveChats: "Không có cuộc trò chuyện gần đây",
+    activeChats: "Cuộc trò chuyện gần đây",
+    archivedChats: "Đã lưu trữ",
+    archiveChat: "Lưu trữ cuộc trò chuyện",
+    restoreChat: "Khôi phục cuộc trò chuyện",
+    archiveSuccess: "Đã lưu trữ cuộc trò chuyện",
+    restoreSuccess: "Đã khôi phục cuộc trò chuyện",
+    archiveFailed: "Không thể cập nhật cuộc trò chuyện đã lưu trữ",
+    archiveDescription:
+      "Lưu trữ vẫn giữ tin nhắn và tệp. Các tác vụ đang chạy và đã lên lịch vẫn tiếp tục.",
+    undoArchive: "Hoàn tác",
+    noArchivedChats: "Không có cuộc trò chuyện đã lưu trữ",
+    noMatchingChats: "Không có cuộc trò chuyện phù hợp trong số đã tải",
+    loadChatsFailed: "Không thể tải các cuộc trò chuyện",
+    retryLoadChats: "Thử lại",
+    searchChats: "Tìm kiếm cuộc trò chuyện",
+    branchLabel: (title, parentTitle) => `${title}, nhánh của ${parentTitle}`,
+    loadMoreToSearch: "Tải thêm để tìm trong các cuộc trò chuyện cũ hơn",
+    loadingMore: "Đang tải thêm...",
+    loadOlderChats: "Tải cuộc trò chuyện cũ hơn",
+    pinChat: "Ghim cuộc trò chuyện",
+    unpinChat: "Bỏ ghim cuộc trò chuyện",
+    pinChatFailed: "Không thể cập nhật cuộc trò chuyện đã ghim",
+  },
+
+  // Thread origin and unread markers
+  threads: {
+    unread: "Chưa đọc",
+    unreadLabel: "{title}, chưa đọc",
+    unreadLabelWithOrigin: "{origin}, {title}, chưa đọc",
+    origin: {
+      schedule: "Lượt chạy theo lịch",
+      fromProvider: (provider: string) => `Từ ${provider}`,
+      github: "Từ GitHub",
+      extension: "Từ một tiện ích mở rộng",
+      providers: {
+        buzz: "Buzz",
+        dingtalk: "DingTalk",
+        discord: "Discord",
+        feishu: "Feishu",
+        github: "GitHub",
+        qq: "QQ",
+        slack: "Slack",
+        telegram: "Telegram",
+        wechat: "WeChat",
+        wecom: "WeCom",
+      },
+    },
+  },
+
+  // Sidecar
+  sidecar: {
+    title: "Trò chuyện bên lề",
+    open: "Mở trò chuyện bên lề",
+    close: "Đóng trò chuyện bên lề",
+    delete: "Xóa trò chuyện bên lề",
+    deleteConfirm:
+      "Bạn có chắc chắn muốn xóa cuộc trò chuyện bên lề này không? Hành động này không thể hoàn tác. Nếu chỉ muốn ẩn, hãy dùng nút bật/tắt trò chuyện bên lề ở thanh tiêu đề.",
+    deleteSuccess: "Đã xóa trò chuyện bên lề",
+    deleteFailed: "Không thể xóa trò chuyện bên lề.",
+    addToConversation: "Thêm vào cuộc trò chuyện",
+    askInSideChat: "Hỏi trong trò chuyện bên lề",
+    reference: "Tham chiếu",
+    selectedTextFragment: "{count} đoạn văn bản đã chọn",
+    selectedTextFragments: "{count} đoạn văn bản đã chọn",
+    clearReferences: "Xóa các tham chiếu đã chọn",
+    emptyTitle: "Đặt câu hỏi tiếp theo",
+    emptyDescription:
+      "Đặt câu hỏi tiếp theo dựa trên đoạn văn bản được tham chiếu.",
+    placeholder: "Đặt câu hỏi sâu hơn...",
+    send: "Gửi",
+    sendFailed: "Không thể gửi tin nhắn trò chuyện bên lề.",
+    noContext: "Chưa chọn ngữ cảnh",
+    continuing: "Tiếp tục trong trò chuyện bên lề này",
+    selectionCrossesMessages:
+      "Vùng chọn trải trên nhiều tin nhắn. Hãy chọn văn bản trong một câu trả lời duy nhất để trích dẫn.",
+  },
+
+  // Channels
+  channels: {
+    title: "Kênh",
+    connect: "Kết nối",
+    modify: "Sửa",
+    reconnect: "Kết nối lại",
+    addConnection: "Thêm kết nối",
+    reconnectForNotifications: "Kết nối lại để nhận thông báo",
+    unlinkMyAccount: "Hủy liên kết tài khoản của tôi",
+    accountUnlinked: "Đã hủy liên kết tài khoản",
+    channelAdministration: "Quản trị kênh",
+    disableChannel: "Tắt kênh",
+    disableTitle: (name: string) => `Tắt kênh ${name}?`,
+    disableDescription: (name: string) =>
+      `Thao tác này sẽ dừng bot ${name}, xóa cấu hình khi chạy của nó và hủy liên kết mọi tài khoản đã kết nối với nó trên máy chủ này.`,
+    adminSetupRequired: "Hãy nhờ quản trị viên cấu hình kênh này.",
+    providerListUnavailable: "Không thể tải danh sách kênh.",
+    connectionListUnavailable:
+      "Không thể tải các tài khoản đã kết nối của bạn.",
+    runtimeSaved: "Đã lưu cài đặt kênh",
+    connected: "Đã kết nối",
+    notConnected: "Chưa kết nối",
+    pending: "Đang chờ",
+    revoked: "Đã ngắt kết nối",
+    disabled: "Đã tắt",
+    unconfigured: "Chưa cấu hình",
+    unavailable: "Kết nối kênh hiện không khả dụng.",
+    unavailableShort: "Không khả dụng",
+    setupTitle: (name: string) => `Kết nối ${name}`,
+    setupEditTitle: (name: string) => `Sửa ${name}`,
+    wechatQr: {
+      restart: "Quét lại",
+      restartHint:
+        "Đã rời màn hình bot trong WeChat? Hãy bắt đầu lại với mã QR mới.",
+      restartKeepCommand:
+        "Lệnh bạn đã sao chép vẫn hợp lệ cho đến khi hết hạn.",
+      autoSave: "Token của bạn sẽ được tự động lưu sau khi xác nhận.",
+      verifyTitle: "Nhập mã hiển thị trong WeChat",
+      verifyDescription: "Nhập các chữ số trên điện thoại để hoàn tất kết nối.",
+      verifyLabel: "Mã ghép nối",
+      verifySubmit: "Tiếp tục kết nối",
+      verifying: "Đang xác minh…",
+      network: "Tạm thời không thể kết nối tới WeChat. Đang tự động thử lại…",
+      invalid_response:
+        "WeChat trả về phản hồi không mong đợi. Hãy làm mới mã QR và thử lại.",
+      verification_rejected:
+        "Mã không khớp. Hãy kiểm tra các chữ số trên điện thoại và thử lại.",
+      verification_blocked:
+        "Quá nhiều lần nhập sai. Hãy chờ một lát rồi làm mới mã QR.",
+      already_bound:
+        "WeChat cho biết bot này đã được liên kết. Hãy đóng hộp thoại này và kiểm tra kết nối của bot, hoặc chọn một bot khác trên điện thoại.",
+      saved: "Đã lưu token an toàn",
+      savedDescription:
+        "VassilFlow đã lưu token của bạn trên máy chủ và khởi động kênh WeChat.",
+      bindTitle: "Thêm một bước: liên kết tài khoản",
+      bindDescription:
+        "Gửi lệnh này tới bot trong WeChat để liên kết bot với tài khoản VassilFlow của bạn.",
+      bindWaiting: "Đang chờ tin nhắn của bạn trong WeChat…",
+      bindLoading: "Đang chuẩn bị kết nối tài khoản…",
+      bindFailed:
+        "Token của bạn đã được lưu, nhưng không thể bắt đầu liên kết tài khoản. Hãy thử lại.",
+      bindExpired:
+        "Mã liên kết này đã hết hạn. Hãy tạo mã mới; không cần quét lại.",
+      bindRetry: "Tạo mã liên kết",
+      copyCommand: "Sao chép lệnh",
+      copied: "Đã sao chép",
+      copyFailed: "Không thể sao chép. Hãy chọn và sao chép lệnh ở trên.",
+      connectedTitle: "WeChat đã được kết nối",
+      connectedDescription:
+        "Giờ bạn có thể gửi tin nhắn tới bot của mình trong WeChat.",
+      done: "Xong",
+
+      login: "Quét mã QR",
+      manual: "Dùng token",
+      description: "Kết nối WeChat với không gian làm việc VassilFlow của bạn.",
+      loading: "Đang tạo mã QR…",
+      imageTitle: "Mã QR đăng nhập WeChat",
+      scan: "Quét mã này bằng WeChat, rồi xác nhận trên điện thoại.",
+      scanned: "Đã quét mã. Hãy xác nhận đăng nhập trên điện thoại.",
+      expired: "Mã QR này đã hết hạn. Hãy tạo mã mới.",
+      failed: "Đăng nhập WeChat thất bại hoặc đã bị hủy. Hãy thử lại.",
+      confirmed: "Đã xác nhận đăng nhập WeChat.",
+      retry: "Làm mới mã QR",
+      methodLabel: "Phương thức kết nối",
+      tokenTitle: "Kết nối bằng token bot",
+      tokenDescription:
+        "Dán token bot WeChat iLink hiện có của bạn để kết nối.",
+      tokenPlaceholder: "Dán token bot của bạn",
+      tokenHint: "Chưa có token? Chọn Quét mã QR để kết nối bằng điện thoại.",
+      privacy: "Thông tin xác thực chỉ được lưu trên máy chủ của bạn.",
+      waiting: "Đang chờ quét",
+      scannedTitle: "Đã quét xong",
+      expiredTitle: "Mã QR đã hết hạn",
+      failedTitle: "Không thể kết nối",
+    },
+    bindingCode: {
+      description: (provider: string) =>
+        `Gửi lệnh này tới bot ${provider} để liên kết bot với tài khoản VassilFlow của bạn.`,
+      loading: "Đang tạo mã liên kết…",
+      copy: "Sao chép lệnh",
+      copied: "Đã sao chép",
+      copyFailed: "Không thể sao chép. Hãy chọn và sao chép lệnh ở trên.",
+      expiresAt: (time: string) => `Hết hạn lúc ${time}`,
+      waiting: (provider: string) =>
+        `Đang chờ tin nhắn của bạn trong ${provider}…`,
+      checkConnections:
+        "Sau khi gửi lệnh, hãy kiểm tra các kết nối của bạn trong Cài đặt.",
+      connected: (provider: string) => `${provider} đã được kết nối`,
+      done: "Xong",
+      expired: "Mã liên kết này đã hết hạn.",
+      newCode: "Tạo mã mới",
+      failed: "Không thể tạo mã liên kết.",
+      tooManyCodes:
+        "Có quá nhiều mã chưa dùng. Hãy dùng mã bạn đã có hoặc chờ khoảng 10 phút để chúng hết hạn.",
+      retry: "Thử lại",
+    },
+    setupDescription:
+      "Nhập các giá trị mà tiến trình máy chủ này cần. Chúng không được ghi vào config.yaml.",
+    saveAndConnect: "Lưu và kết nối",
+    saveChanges: "Lưu thay đổi",
+    descriptions: {
+      buzz: "Kênh Buzz và tin nhắn trực tiếp thông qua agent VassilFlow của bạn.",
+      qq: "Tin nhắn trực tiếp QQ và @mention trong nhóm qua WebSocket.",
+      telegram: "Tin nhắn trực tiếp Telegram thông qua bot VassilFlow của bạn.",
+      slack: "Tin nhắn và lượt nhắc đến trong không gian làm việc Slack.",
+      discord: "Tin nhắn máy chủ Discord thông qua bot VassilFlow của bạn.",
+      feishu: "Tin nhắn Feishu và Lark thông qua ứng dụng VassilFlow của bạn.",
+      dingtalk:
+        "Tin nhắn DingTalk Stream Push thông qua bot VassilFlow của bạn.",
+      wechat: "Tin nhắn WeChat iLink thông qua bot VassilFlow của bạn.",
+      wecom: "Tin nhắn WeCom thông qua bot AI VassilFlow của bạn.",
+    },
+    scheduledUpdates: {
+      supported:
+        "Cập nhật tác vụ định kỳ: được hỗ trợ; quản lý trong cài đặt Thông báo",
+      supportedAfterConnect:
+        "Cập nhật tác vụ định kỳ: được hỗ trợ; hãy kết nối để quản lý thông báo",
+      unsupported: "Cập nhật tác vụ định kỳ: chưa khả dụng cho ứng dụng này",
+    },
+  },
+
+  // Page titles (document title)
+  pages: {
+    appName: "VassilFlow",
+    chats: "Cuộc trò chuyện",
+    newChat: "Cuộc trò chuyện mới",
+    untitled: "Chưa đặt tên",
+  },
+
+  // Tool calls
+  toolCalls: {
+    details: "Chi tiết công cụ",
+    failed: "Thất bại",
+    scheduleTaskPending: "Thao tác tác vụ định kỳ",
+    stopScheduledTaskPending: "Tạm dừng tác vụ định kỳ này",
+    toolName: "Tên công cụ",
+    callId: "ID lệnh gọi",
+    input: "Đầu vào",
+    result: "Kết quả",
+    error: "Lỗi",
+    noResult: "Chưa nhận được kết quả",
+    emptyResult: "Kết quả trống",
+    truncated:
+      "Bản xem trước đã bị cắt bớt; khi sao chép chỉ bao gồm phần xem trước đang hiển thị.",
+    moreSteps: (count: number) => `Thêm ${count} bước`,
+    lessSteps: "Ẩn bớt bước",
+    executeCommand: "Thực thi lệnh",
+    presentFiles: "Trình bày tệp",
+    needYourHelp: "Cần bạn hỗ trợ",
+    useTool: (toolName: string) => `Dùng công cụ "${toolName}"`,
+    searchFor: (query: string) => `Tìm kiếm "${query}"`,
+    searchForRelatedInfo: "Tìm kiếm thông tin liên quan",
+    searchForRelatedImages: "Tìm kiếm hình ảnh liên quan",
+    searchForRelatedImagesFor: (query: string) =>
+      `Tìm kiếm hình ảnh liên quan đến "${query}"`,
+    searchOnWebFor: (query: string) => `Tìm kiếm trên web "${query}"`,
+    viewWebPage: "Xem trang web",
+    listFolder: "Liệt kê thư mục",
+    readFile: "Đọc tệp",
+    writeFile: "Ghi tệp",
+    clickToViewContent: "Nhấp để xem nội dung tệp",
+    writeTodos: "Cập nhật danh sách việc cần làm",
+    skillInstallTooltip: "Cài đặt kỹ năng và cho phép VassilFlow sử dụng",
+    browserNavigate: (url: string) => `Mở ${url} trong trình duyệt`,
+    browserNavigateGeneric: "Mở trang trong trình duyệt",
+    browserClick: "Nhấp phần tử trong trình duyệt",
+    browserType: "Nhập vào trường trong trình duyệt",
+    browserSnapshot: "Đọc trang trong trình duyệt",
+    browserGetText: "Đọc văn bản trang trong trình duyệt",
+    browserBack: "Quay lại trong trình duyệt",
+    browserScreenshot: "Chụp ảnh màn hình trình duyệt",
+    browserClose: "Đóng trình duyệt",
+    scheduleTaskCreate: "Đã lên lịch một tác vụ",
+    scheduleTaskUpdate: "Đã cập nhật một tác vụ định kỳ",
+    scheduleTaskList: "Đã kiểm tra các tác vụ định kỳ",
+    scheduleTaskPause: "Đã tạm dừng một tác vụ định kỳ",
+    scheduleTaskResume: "Đã tiếp tục một tác vụ định kỳ",
+    scheduleTaskDelete: "Đã xóa một tác vụ định kỳ",
+    scheduleTaskNote: "Đã lưu ghi chú cho một tác vụ định kỳ",
+    scheduleTaskTrial: "Đã bắt đầu một lượt chạy thử",
+    scheduleTaskGeneric: "Đã quản lý các tác vụ định kỳ",
+    scheduleTaskFailed: "Thay đổi tác vụ định kỳ chưa được áp dụng",
+    stopScheduledTask:
+      "Đã tạm dừng tác vụ định kỳ này (có hiệu lực khi lượt chạy này kết thúc)",
+  },
+
+  humanInput: {
+    answered: "Đã trả lời",
+    pending: "Đang gửi...",
+    readOnly: "Chỉ đọc",
+    otherLabel: "Câu trả lời khác",
+    otherPlaceholder: "Nhập câu trả lời khác...",
+    submit: "Gửi",
+    emptyError: "Hãy nhập câu trả lời trước khi gửi.",
+    requiredError: "Hãy điền tất cả các trường bắt buộc trước khi gửi.",
+    requiredA11yLabel: "bắt buộc",
+    selectPlaceholder: "Chọn...",
+    answeredValue: (value: string) => `Đã trả lời: ${value}`,
+    approval: {
+      modeLabel: "Quyền công cụ",
+      modeAsk: "Hỏi",
+      modeAuto: "Tự động",
+      modeFull: "Toàn quyền",
+      askDescription: "Hỏi trước các thao tác cần phê duyệt.",
+      autoDescription:
+        "Tự động xem xét từng thao tác; hỏi bạn khi rủi ro hoặc việc ủy quyền cần bạn quyết định.",
+      fullDescription:
+        "Bỏ qua phê duyệt thao tác. Các giới hạn triển khai và quyền tài khoản vẫn được áp dụng.",
+      approveThread: "Cho phép trong cuộc trò chuyện này",
+      grantScope:
+        "Chỉ áp dụng cho công cụ này với đúng các đối số này. Thu hồi trong Quyền công cụ.",
+      editArguments: "Sửa đối số",
+      fullArguments: "Đối số đầy đủ",
+      invalidArguments:
+        "Hãy nhập một đối tượng JSON hợp lệ. Máy chủ cũng kiểm tra schema của công cụ.",
+      revokeGrants: "Thu hồi phê duyệt trong cuộc trò chuyện",
+      grantsRevoked: "Đã thu hồi phê duyệt trong cuộc trò chuyện",
+      childApproval: "Một agent con đang chờ bạn phê duyệt.",
+      title: "Cần phê duyệt công cụ",
+      description:
+        "Hãy xem xét mọi hành động trước khi tiếp tục. Các giá trị dài có thể bị cắt bớt khi hiển thị, nhưng phần bị lược bỏ vẫn được thực thi đầy đủ. Khi phê duyệt, hệ thống sẽ thử thực thi công cụ; các bước kiểm tra thực thi khác vẫn được áp dụng.",
+      waiting: "Đang chờ phê duyệt",
+      loading: "Đang tải chi tiết phê duyệt...",
+      loadFailed:
+        "Không thể tải chi tiết phê duyệt. Cuộc trò chuyện này vẫn đang chờ phê duyệt; hãy tải lại chi tiết trước khi tiếp tục.",
+      reload: "Tải lại chi tiết phê duyệt",
+      approve: "Phê duyệt",
+      reject: "Từ chối",
+      approveAll: "Phê duyệt tất cả",
+      rejectAll: "Từ chối tất cả và kết thúc",
+      submitDecisions: "Gửi quyết định",
+      reasonLabel: "Lý do từ chối (không bắt buộc)",
+      reasonPlaceholder:
+        "Cho agent biết vì sao không nên chạy các công cụ này...",
+      submitFailed:
+        "Không thể gửi phê duyệt. Hãy xem lại các quyết định của bạn và thử lại.",
+      submitTimeout:
+        "Việc gửi phê duyệt đã hết thời gian chờ và bị dừng. Hãy xem lại các quyết định của bạn và thử lại.",
+      featureDisabled:
+        "Tính năng phê duyệt công cụ hiện đã tắt. Bạn vẫn có thể từ chối tất cả và kết thúc một cách an toàn.",
+      noPending:
+        "Yêu cầu phê duyệt này không còn chờ xử lý. Hãy tải lại cuộc trò chuyện trước khi thử lại.",
+    },
+  },
+
+  // Subtasks
+  uploads: {
+    status: {
+      pending: "Sẵn sàng gửi",
+      uploading: "Đang tải lên…",
+      uploaded: "Đã tải lên",
+      failed: "Tải lên thất bại",
+      cancelled: "Đã hủy",
+    },
+    cancelUpload: "Hủy tải lên",
+    retryUpload: "Thử tải lên lại",
+    notReady:
+      "Tệp đính kèm chưa sẵn sàng. Hãy thử lại hoặc gỡ các tệp bị lỗi, rồi gửi lại.",
+    attachment: "Tệp đính kèm",
+    image: "Hình ảnh",
+    removeAttachment: (filename) => `Gỡ tệp đính kèm: ${filename}`,
+    uploading: "Đang tải lên...",
+    uploadingFiles: "Đang tải tệp lên, vui lòng chờ...",
+    limitsHint: (maxFiles: number, maxFileSize: string, maxTotalSize: string) =>
+      `Thêm tệp đính kèm (tối đa ${maxFiles} tệp, mỗi tệp ${maxFileSize}, tổng cộng ${maxTotalSize}). Hầu hết các loại tệp thông thường đều được hỗ trợ; hãy nén các gói .app của macOS trước.`,
+    filesTooLarge: (files: string, maxFileSize: string) =>
+      `Các tệp vượt quá giới hạn ${maxFileSize} mỗi tệp chưa được thêm: ${files}.`,
+    tooManyFiles: (count: number, maxFiles: number) =>
+      `${count} tệp chưa được thêm. Bạn có thể đính kèm tối đa ${maxFiles} tệp cùng lúc.`,
+    totalSizeTooLarge: (count: number, maxTotalSize: string) =>
+      `${count} tệp chưa được thêm. Tổng dung lượng tệp đính kèm tối đa là ${maxTotalSize}.`,
+  },
+
+  subtasks: {
+    subtask: "Tác vụ con",
+    executing: (count: number) =>
+      count === 1
+        ? "Đang thực thi tác vụ con"
+        : `Đang thực thi song song ${count} tác vụ con`,
+    in_progress: "Đang chạy tác vụ con",
+    completed: "Tác vụ con đã hoàn tất",
+    failed: "Tác vụ con thất bại",
+  },
+
+  // Token Usage
+  tokenUsage: {
+    title: "Mức sử dụng token",
+    label: "Token",
+    input: "Đầu vào",
+    output: "Đầu ra",
+    total: "Tổng",
+    view: "Hiển thị",
+    unavailable:
+      "Chưa có dữ liệu sử dụng token. Mức sử dụng chỉ xuất hiện sau khi mô hình phản hồi thành công và nhà cung cấp trả về usage_metadata.",
+    unavailableShort: "Không có dữ liệu sử dụng",
+    collecting: "Đang thu thập token",
+    note: "Tổng ở thanh tiêu đề dùng mức sử dụng đã lưu của luồng, cộng với mức sử dụng đang hiển thị khi một lượt chạy vẫn đang truyền phát. Mức sử dụng theo lượt và gỡ lỗi chỉ lấy từ các tin nhắn đang hiển thị. Tổng có thể khác với trang thanh toán của nhà cung cấp.",
+    presets: {
+      off: "Tắt",
+      summary: "Tóm tắt",
+      perTurn: "Theo lượt",
+      debug: "Gỡ lỗi",
+    },
+    presetDescriptions: {
+      off: "Ẩn mức sử dụng token ở thanh tiêu đề và trong cuộc trò chuyện.",
+      summary:
+        "Chỉ hiển thị tổng của cuộc trò chuyện hiện tại ở thanh tiêu đề.",
+      perTurn:
+        "Hiển thị tổng ở thanh tiêu đề và một bản tóm tắt token cho mỗi lượt trả lời của trợ lý.",
+      debug:
+        "Hiển thị tổng ở thanh tiêu đề và chi tiết gỡ lỗi token theo từng bước.",
+    },
+    finalAnswer: "Câu trả lời cuối cùng",
+    stepTotal: "Tổng của bước",
+    sharedAttribution: "Dùng chung cho nhiều hành động trong bước này",
+    subagent: (description: string) => `Agent con: ${description}`,
+    startTodo: (content: string) => `Bắt đầu việc cần làm: ${content}`,
+    completeTodo: (content: string) => `Hoàn thành việc cần làm: ${content}`,
+    updateTodo: (content: string) => `Cập nhật việc cần làm: ${content}`,
+    removeTodo: (content: string) => `Xóa việc cần làm: ${content}`,
+  },
+
+  contextUsage: {
+    label: "Ngữ cảnh",
+    title: "Cửa sổ ngữ cảnh",
+    badgeAriaLabel: (percentage: string) =>
+      `Cửa sổ ngữ cảnh đã dùng ${percentage}%`,
+    breakdownTitle: "Thành phần ngữ cảnh",
+    ringAriaLabel: (percentage: string) =>
+      `Thành phần ngữ cảnh, đã dùng ${percentage}% cửa sổ`,
+    ringAriaLabelNoWindow: (tokens: string) =>
+      `Thành phần ngữ cảnh, đã dùng ${tokens} token`,
+    ringAriaLabelEmpty: "Thành phần ngữ cảnh, chưa có dữ liệu",
+    usedOfWindow: (used: string, total: string) => `Đã dùng ${used} / ${total}`,
+    usedOnly: (used: string) => `Đã dùng ${used} token`,
+    remaining: (remaining: string) => `Còn lại ${remaining}`,
+    shareOfWindow: "Tỷ lệ trong cửa sổ ngữ cảnh",
+    shareOfUsed: "Tỷ lệ trong số token đã dùng",
+    empty:
+      "Chưa có dữ liệu thành phần. Hãy gửi một tin nhắn để thu thập dữ liệu.",
+    categories: {
+      systemPrompt: "Prompt hệ thống",
+      tools: "Công cụ",
+      skills: "Kỹ năng",
+      memoryContext: "Bộ nhớ và ngữ cảnh",
+      conversation: "Cuộc trò chuyện",
+    },
+    subcategories: {
+      builtinTools: "Tích hợp sẵn",
+      mcpTools: "MCP",
+      memory: "Bộ nhớ",
+      taskState: "Trạng thái tác vụ",
+      otherInjection: "Bổ sung của hệ thống",
+      conversationMessages: "Tin nhắn",
+      toolResults: "Kết quả công cụ",
+    },
+  },
+
+  // Shortcuts
+  workspaceSearch: {
+    title: "Tìm kiếm cuộc trò chuyện",
+    description: "Tìm cuộc trò chuyện và tin nhắn, hoặc chạy một lệnh.",
+    placeholder: "Tìm trong tiêu đề và tin nhắn…",
+    open: "Tìm kiếm",
+    all: "Tất cả",
+    threads: "Cuộc trò chuyện",
+    messages: "Tin nhắn",
+    includeArchived: "Bao gồm mục đã lưu trữ",
+    archived: "Đã lưu trữ",
+    recent: "Cuộc trò chuyện gần đây",
+    searching: "Đang tìm kiếm…",
+    indexing:
+      "Đang chuẩn bị tìm kiếm tin nhắn… Kết quả sẽ sớm xuất hiện tại đây.",
+    unavailable:
+      "Tìm kiếm tin nhắn không khả dụng trên bản cài đặt này. Bạn có thể tìm theo tiêu đề cuộc trò chuyện.",
+    unsupported: "Không thể tìm kiếm trong chế độ xem này.",
+    error: "Không thể hoàn tất tìm kiếm. Hãy thử lại.",
+    empty:
+      "Không có kết quả phù hợp. Hãy thử từ khóa khác hoặc bao gồm các cuộc trò chuyện đã lưu trữ.",
+    more: "Hiển thị thêm kết quả",
+    retry: "Thử lại",
+    hint: "↑ ↓ để di chuyển · Enter để mở · > để chạy lệnh",
+    user: "Bạn",
+    assistant: "Trợ lý",
+    context: "Ngữ cảnh tin nhắn",
+    returnToLatest: "Quay lại tin nhắn mới nhất",
+    loadingContext: "Đang tải ngữ cảnh tin nhắn…",
+    messageUnavailable:
+      "Tin nhắn này không còn khả dụng. Hãy quay lại cuộc trò chuyện để xem lịch sử hiện tại.",
+    matchedMessage: "Tin nhắn được tìm thấy",
+    earlier: "Tin nhắn trước đó",
+    later: "Tin nhắn sau đó",
+    untitled: "Cuộc trò chuyện chưa đặt tên",
+  },
+  shortcuts: {
+    searchActions: "Tìm thao tác...",
+    noResults: "Không tìm thấy kết quả.",
+    actions: "Thao tác",
+    keyboardShortcuts: "Phím tắt",
+    keyboardShortcutsDescription:
+      "Thao tác nhanh hơn trong VassilFlow bằng phím tắt.",
+    openCommandPalette: "Mở bảng lệnh",
+    toggleSidebar: "Bật/tắt thanh bên",
+  },
+
+  // Cài đặt
+  settings: {
+    title: "Cài đặt",
+    description: "Điều chỉnh giao diện và cách VassilFlow hoạt động cho bạn.",
+    models: {
+      connectionSettings: "Cài đặt kết nối",
+      importTitle: "Tải và thêm mô hình",
+      importDescription:
+        "Tải danh mục của nhà cung cấp, chọn mô hình, sau đó kiểm tra và thêm chúng. Mỗi lần kiểm tra có thể phát sinh phí từ nhà cung cấp. Chỉ những mô hình vượt qua bài kiểm tra lệnh gọi công cụ dạng streaming mới được bật.",
+      savedConnection: "Dùng kết nối đã lưu",
+      newConnection: "Kết nối mới",
+      fetchModels: "Tải danh sách mô hình",
+      searchModels: "Tìm kiếm mô hình…",
+      selectVisible: "Chọn các mục đang hiển thị",
+      clearSelection: "Bỏ chọn",
+      alreadyConfigured: "Đã cấu hình",
+      noCatalogResults:
+        "Không có mô hình phù hợp. Hãy thử từ khóa khác hoặc thêm mô hình thủ công.",
+      catalogTruncated:
+        "Danh mục này bị giới hạn ở 2.000 mô hình hoặc 20 trang. Bạn vẫn có thể thêm thủ công các ID mô hình khác.",
+      discovery_unsupported:
+        "Endpoint này không hỗ trợ tự động phát hiện mô hình. Hãy thêm ID mô hình thủ công.",
+      discovery_failed:
+        "Không thể tải danh mục. Hãy kiểm tra kết nối và thử lại.",
+      importUncertain:
+        "Chưa xác nhận được kết quả. Hãy thử lại để kiểm tra mô hình này đã được lưu hay chưa.",
+      importStopped:
+        "Đã dừng. Các mô hình đã hoàn tất đều được lưu; hãy thử lại để đối chiếu yêu cầu cuối cùng.",
+      stopImport: "Dừng",
+      closeCatalog: "Xong",
+      catalogCount: (visible, total, selected) =>
+        `${visible} / ${total} mô hình · đã chọn ${selected}`,
+      testAndAdd: (count) => `Kiểm tra và thêm (${count})`,
+      title: "Mô hình",
+      description:
+        "Quản lý các mô hình dùng chung cho người dùng. Mô hình từ cấu hình máy chủ chỉ có thể xem.",
+      adminOnly:
+        "Chỉ quản trị viên mới có thể quản lý mô hình dùng chung. Tính năng này không khả dụng trong bản demo.",
+      add: "Thêm mô hình",
+      loading: "Đang tải mô hình…",
+      failed: "Không thể hoàn tất yêu cầu.",
+      reload: "Tải lại",
+      empty: "Chưa cấu hình mô hình nào.",
+      yaml: "Cấu hình máy chủ · chỉ đọc",
+      enabled: "Đã bật",
+      disabled: "Đã tắt",
+      conflict: "Tên này đã được cấu hình máy chủ dành riêng.",
+      edit: "Chỉnh sửa mô hình",
+      enable: "Bật",
+      disable: "Tắt",
+      formDescription:
+        "Chọn nhà cung cấp rồi nhập khóa API và ID mô hình. Thao tác kiểm tra gửi một yêu cầu lệnh gọi công cụ dạng streaming ngắn và có thể phát sinh phí từ nhà cung cấp.",
+      provider: "Nhà cung cấp",
+      name: "Tên duy nhất",
+      displayName: "Tên hiển thị",
+      endpoint: "Base URL",
+      modelId: "ID mô hình",
+      keepKey: "Để trống để giữ khóa đã lưu",
+      optionalKey: "Không bắt buộc với endpoint không cần xác thực",
+      clearKey: "Xóa khóa API đã lưu",
+      contextWindow: "Cửa sổ ngữ cảnh (không bắt buộc)",
+      maxTokens: "Số token đầu ra tối đa (không bắt buộc)",
+      vision: "Hỗ trợ đầu vào hình ảnh",
+      cancel: "Hủy",
+      test: "Kiểm tra kết nối",
+      working: "Đang xử lý…",
+      save: "Lưu",
+      saved: "Đã lưu mô hình",
+      success: "Đã vượt qua bài kiểm tra streaming và lệnh gọi công cụ.",
+      tool_call_missing:
+        "Endpoint đã phản hồi nhưng không trả về lệnh gọi công cụ. Hãy kiểm tra khả năng hỗ trợ công cụ của mô hình.",
+      connection_failed:
+        "Kiểm tra kết nối thất bại. Hãy kiểm tra endpoint, thông tin xác thực, ID mô hình và khả năng hỗ trợ streaming/công cụ.",
+      customProvider: "Tùy chỉnh tương thích OpenAI",
+      apiKey: "Khóa API",
+      advanced: "Cài đặt nâng cao",
+      providerDefault: "Mặc định của nhà cung cấp",
+      requiredKey: "Nhập khóa API của nhà cung cấp",
+      providerChanged:
+        "Kết nối đã thay đổi. Hãy nhập khóa API mới; khóa đã lưu sẽ không được dùng lại.",
+      missing_api_key:
+        "Nhà cung cấp này yêu cầu khóa API. Hãy nhập khóa, hoặc tắt mô hình trước khi xóa khóa của nó.",
+      authentication_failed:
+        "Xác thực thất bại. Hãy kiểm tra khóa API cùng khu vực hoặc gói dịch vụ của nhà cung cấp.",
+      response_limit: "Phản hồi kiểm tra đã vượt quá giới hạn đầu ra an toàn.",
+      revisionConflict:
+        "Mô hình đã thay đổi hoặc tên của nó đã được dành riêng. Hãy tải lại danh sách và mở lại trình chỉnh sửa. Bản nháp của bạn vẫn được giữ.",
+      keyOrCapabilities:
+        "Hãy kiểm tra khóa API và các giá trị ghi đè năng lực. Mô hình cài sẵn phải được tắt trước khi xóa khóa.",
+      invalidModel:
+        "Cấu hình mô hình không hợp lệ. Hãy kiểm tra nhà cung cấp, ID mô hình và cài đặt nâng cao.",
+    },
+    users: {
+      title: "Quản lý người dùng",
+      description:
+        "Tạm ngưng hoặc khôi phục quyền đăng nhập của các tài khoản trên bản triển khai này. Tài khoản bị vô hiệu hóa sẽ bị mọi cơ chế xác thực từ chối; các phiên đang hoạt động của tài khoản đó kết thúc ngay lập tức.",
+      adminOnly:
+        "Chỉ quản trị viên mới có thể quản lý người dùng. Tính năng này không khả dụng trong bản demo.",
+      loading: "Đang tải người dùng…",
+      failed: "Không thể tải người dùng.",
+      reload: "Tải lại",
+      empty: "Chưa có người dùng nào.",
+      email: "Email",
+      role: "Vai trò",
+      status: "Trạng thái",
+      active: "Đang hoạt động",
+      disabled: "Đã vô hiệu hóa",
+      disable: "Vô hiệu hóa",
+      enable: "Kích hoạt",
+      updateFailed: "Không thể cập nhật tài khoản.",
+    },
+    sections: {
+      models: "Mô hình",
+      users: "Người dùng",
+      account: "Tài khoản",
+      appearance: "Giao diện",
+      channels: "Kênh",
+      memory: "Bộ nhớ",
+      subagents: "Agent con",
+      notification: "Thông báo",
+      harness: "Harness",
+      about: "Giới thiệu",
+    },
+    harness: {
+      title: "Harness",
+      description:
+        "Cách máy chủ này giám sát và kiểm tra các lượt chạy. Quản trị viên đặt các giá trị này trong config.yaml.",
+      readOnly:
+        "Chỉ xem. Muốn đổi giá trị, hãy sửa config.yaml rồi khởi động lại Gateway.",
+      loadFailed: "Không thể tải cài đặt harness.",
+      retry: "Thử lại",
+      unavailable: "Máy chủ này không cung cấp cài đặt harness.",
+      on: "Bật",
+      off: "Tắt",
+      rows: {
+        progressGuard: "Progress guard",
+        stepBudget: "Ngân sách bước kèm báo cáo cuối",
+        compactionRearm: "Kích hoạt lại nén ngữ cảnh",
+        handoffSections: "Mục bàn giao trong bản tóm tắt",
+        writeCheck: "Kiểm tra cú pháp sau mỗi lần ghi",
+        runVerdict: "Kết luận lượt chạy",
+        judge: "Đánh giá báo cáo của agent con",
+        dataPolicy: "Chính sách dữ liệu mô hình",
+        harnessSearch: "Tìm kiếm harness",
+        harnessApplyApproved: "Áp harness đã duyệt cho lượt chạy",
+        modelRouting: "Tự chọn mô hình",
+        autoDelegate: "Tự giao việc ngoài chế độ Ultra",
+        parallelSubtasks: "Tác vụ con chạy song song trên bảng công việc",
+      },
+      parallelSubtasksOff: "Từng việc một",
+      parallelSubtasksValue: (count: number) => `Tối đa ${count} việc cùng lúc`,
+      rearmOff: "Tắt (nén mỗi lần chạm ngưỡng)",
+      rearmValue: (percent: number) => `Sau khi lịch sử tăng thêm ${percent}%`,
+      dataPolicyAny: "Mọi mô hình đã cấu hình",
+      dataPolicyLocalOnly: "Chỉ mô hình cục bộ",
+    },
+    memory: {
+      title: "Bộ nhớ",
+      description:
+        "VassilFlow tự động học hỏi từ các cuộc trò chuyện của bạn ở chế độ nền. Bộ nhớ này giúp VassilFlow hiểu bạn hơn và mang lại trải nghiệm cá nhân hóa hơn.",
+      empty: "Không có dữ liệu bộ nhớ để hiển thị.",
+      rawJson: "JSON gốc",
+      exportButton: "Xuất bộ nhớ",
+      exportSuccess: "Đã xuất bộ nhớ",
+      importButton: "Nhập bộ nhớ",
+      importConfirmTitle: "Nhập bộ nhớ?",
+      importConfirmDescription:
+        "Thao tác này sẽ ghi đè bộ nhớ hiện tại của bạn bằng bản sao lưu JSON đã chọn.",
+      importFileLabel: "Tệp đã chọn",
+      importInvalidFile:
+        "Không thể đọc tệp bộ nhớ đã chọn. Vui lòng chọn một tệp JSON xuất hợp lệ.",
+      importSuccess: "Đã nhập bộ nhớ",
+      manualFactSource: "Thủ công",
+      addFact: "Thêm dữ kiện",
+      addFactTitle: "Thêm dữ kiện vào bộ nhớ",
+      editFactTitle: "Chỉnh sửa dữ kiện trong bộ nhớ",
+      addFactSuccess: "Đã tạo dữ kiện",
+      editFactSuccess: "Đã cập nhật dữ kiện",
+      clearAll: "Xóa toàn bộ bộ nhớ",
+      clearAllConfirmTitle: "Xóa toàn bộ bộ nhớ?",
+      clearAllConfirmDescription:
+        "Thao tác này sẽ xóa mọi bản tóm tắt và dữ kiện đã lưu. Không thể hoàn tác.",
+      clearAllSuccess: "Đã xóa toàn bộ bộ nhớ",
+      factDeleteConfirmTitle: "Xóa dữ kiện này?",
+      factDeleteConfirmDescription:
+        "Dữ kiện này sẽ bị xóa khỏi bộ nhớ ngay lập tức. Không thể hoàn tác.",
+      factDeleteSuccess: "Đã xóa dữ kiện",
+      factContentLabel: "Nội dung",
+      factCategoryLabel: "Danh mục",
+      factConfidenceLabel: "Độ tin cậy",
+      factContentPlaceholder: "Mô tả dữ kiện bạn muốn lưu vào bộ nhớ",
+      factCategoryPlaceholder: "context",
+      factConfidenceHint: "Nhập một số từ 0 đến 1.",
+      factSave: "Lưu dữ kiện",
+      factValidationContent: "Nội dung dữ kiện không được để trống.",
+      factValidationConfidence: "Độ tin cậy phải là một số từ 0 đến 1.",
+      noFacts: "Chưa có dữ kiện nào được lưu.",
+      summaryReadOnly:
+        "Hiện tại các phần tóm tắt chỉ có thể xem. Bạn có thể thêm, chỉnh sửa hoặc xóa từng dữ kiện, hoặc xóa toàn bộ bộ nhớ.",
+      memoryFullyEmpty: "Chưa có bộ nhớ nào được lưu.",
+      factPreviewLabel: "Dữ kiện sẽ bị xóa",
+      searchPlaceholder: "Tìm kiếm bộ nhớ",
+      filterAll: "Tất cả",
+      filterFacts: "Dữ kiện",
+      filterSummaries: "Tóm tắt",
+      noMatches: "Không tìm thấy bộ nhớ phù hợp.",
+      markdown: {
+        overview: "Tổng quan",
+        userContext: "Ngữ cảnh người dùng",
+        work: "Công việc",
+        personal: "Cá nhân",
+        topOfMind: "Mối quan tâm hiện tại",
+        cognitiveStyle: "Phong cách tư duy",
+        historyBackground: "Lịch sử",
+        recentMonths: "Những tháng gần đây",
+        earlierContext: "Ngữ cảnh trước đó",
+        longTermBackground: "Bối cảnh dài hạn",
+        updatedAt: "Cập nhật lúc",
+        facts: "Dữ kiện",
+        empty: "(trống)",
+        table: {
+          category: "Danh mục",
+          confidence: "Độ tin cậy",
+          confidenceLevel: {
+            veryHigh: "Rất cao",
+            high: "Cao",
+            normal: "Bình thường",
+            unknown: "Không rõ",
+          },
+          content: "Nội dung",
+          source: "Nguồn",
+          unknown: "Không rõ",
+          createdAt: "Ngày tạo",
+          view: "Xem",
+        },
+      },
+    },
+    appearance: {
+      themeTitle: "Chủ đề",
+      themeDescription:
+        "Chọn để giao diện theo thiết bị của bạn hoặc giữ cố định.",
+      system: "Hệ thống",
+      light: "Sáng",
+      dark: "Tối",
+      systemDescription: "Tự động khớp với tùy chọn của hệ điều hành.",
+      lightDescription: "Bảng màu sáng với độ tương phản cao hơn cho ban ngày.",
+      darkDescription: "Bảng màu tối giúp giảm chói để tập trung.",
+      languageTitle: "Ngôn ngữ",
+      languageDescription:
+        "Chọn ngôn ngữ giao diện và ngôn ngữ ưu tiên cho câu trả lời.",
+    },
+    tools: {
+      adminRequired: "Cần quyền quản trị viên để quản lý công cụ MCP.",
+      empty: "Chưa cấu hình công cụ MCP nào.",
+      addServer: "Thêm máy chủ",
+      addServerDescription:
+        "Dán định nghĩa JSON do máy chủ MCP công bố. Chấp nhận cả map máy chủ thuần lẫn map được bọc trong `mcpServers`. Tên đã tồn tại phải được thay đổi qua Chỉnh sửa.",
+      addServerPlaceholder: `{
+  "mcpServers": {
+    "my-server": {
+      "command": "npx",
+      "args": ["-y", "@my-org/my-mcp-server"]
+    }
+  }
+}`,
+      serverDefinitionLabel: "Định nghĩa JSON của máy chủ MCP",
+      definitionEmpty: "Hãy dán định nghĩa máy chủ MCP.",
+      definitionInvalidJson: "Hãy nhập JSON hợp lệ.",
+      definitionRootNotObject:
+        "Hãy nhập một đối tượng JSON mô tả một hoặc nhiều máy chủ MCP.",
+      definitionNoServers: "Không tìm thấy máy chủ MCP nào trong định nghĩa.",
+      definitionServerNotObject:
+        'Cấu hình của máy chủ "{name}" phải là một đối tượng JSON.',
+      editServer: "Chỉnh sửa máy chủ MCP",
+      editServerDescription:
+        'Chỉnh sửa toàn bộ định nghĩa JSON của "{name}". Tên máy chủ là cố định; để đổi tên, hãy thêm máy chủ mới và xóa máy chủ này.',
+      editSingleServer: "Mỗi lần chỉ chỉnh sửa đúng một máy chủ MCP.",
+      editServerNameMismatch:
+        'Hãy giữ nguyên tên máy chủ hiện có "{name}" khi chỉnh sửa.',
+      serverAlreadyExists:
+        'Máy chủ MCP "{name}" đã tồn tại. Hãy dùng Chỉnh sửa.',
+      removeServer: "Xóa máy chủ MCP",
+      removeServerDescription:
+        'Xóa "{name}" khỏi cấu hình MCP? Các công cụ của máy chủ này sẽ không còn khả dụng cho agent.',
+      unnamedServer: "(tên trống)",
+    },
+    subagents: {
+      title: "Agent con",
+      description:
+        "Các worker có thể tái sử dụng mà Lead Agent và các Custom Agent được cho phép có thể giao phó những tác vụ có phạm vi giới hạn.",
+      executionNote:
+        "Mỗi lần gọi bắt đầu với một ngữ cảnh tạm thời mới, không có cuộc trò chuyện hay bộ nhớ lâu dài và không thể hỏi lại người dùng. System prompt thay đổi hành vi; công cụ và kỹ năng mới cấp năng lực thực tế.",
+      adminNote:
+        "Bạn có thể xem danh mục. Chỉ quản trị viên mới có thể thêm, chỉnh sửa, bật hoặc xóa agent con.",
+      create: "Thêm agent con",
+      empty: "Không có agent con nào khả dụng.",
+      sourceBuiltin: "Tích hợp sẵn",
+      sourceConfig: "config.yaml",
+      sourceManaged: "Được quản lý",
+      conflict: "Trùng tên — bị loại khỏi môi trường chạy",
+      overridden: "Một số giá trị khi chạy bị config.yaml ghi đè",
+      createTitle: "Thêm agent con được quản lý",
+      editTitle: "Chỉnh sửa agent con được quản lý",
+      name: "Tên",
+      nameHint: "Chỉ dùng chữ cái, chữ số và dấu gạch nối.",
+      displayName: "Tên hiển thị",
+      descriptionLabel: "Mô tả giao phó",
+      systemPrompt: "System prompt",
+      model: "Mô hình",
+      inheritModel: "Kế thừa từ bên gọi",
+      tools: "Công cụ được phép (phân tách bằng dấu phẩy)",
+      skills: "Kỹ năng (phân tách bằng dấu phẩy)",
+      listModeAll: "Kế thừa tất cả mục khả dụng",
+      listModeNone: "Không cho phép mục nào",
+      listModeSelected: "Chỉ cho phép các tên đã chọn",
+      listNamesPlaceholder: "Các tên phân tách bằng dấu phẩy",
+      maxTurns: "Số lượt tối đa",
+      timeout: "Thời gian chờ (giây)",
+      created: "Đã tạo agent con",
+      saved: "Đã lưu agent con",
+      deleted: "Đã xóa agent con",
+      deleteConfirm:
+        "Xóa agent con được quản lý này? Các Custom Agent có thể vẫn tham chiếu đến tên của nó, và việc tạo lại cùng tên sẽ kết nối lại các liên kết đó. Không thể hoàn tác.",
+      bindingTitle: "Quyền truy cập agent con",
+      bindingDescription:
+        "Chọn những agent con mà Custom Agent này được phép gọi. Máy chủ sẽ thực thi giới hạn này.",
+      allAllowed: "Tất cả agent con đã bật",
+      noneAllowed: "Không có agent con nào",
+      selectedAllowed: "Các agent con đã chọn",
+      missing: "Bị thiếu hoặc không khả dụng; bỏ chọn để gỡ bỏ",
+    },
+    channels: {
+      title: "Kênh",
+      description:
+        "Kết nối các tài khoản nhắn tin (IM) có thể gửi tin nhắn đến VassilFlow từ bên ngoài trình duyệt.",
+      disabled:
+        "Máy chủ này chưa bật kết nối kênh. Hãy yêu cầu quản trị viên bật channel_connections.",
+    },
+    integrations: {
+      title: "Tích hợp",
+      description:
+        "Kết nối các công cụ bên thứ ba và nền tảng làm việc để agent có thể sử dụng trực tiếp.",
+      refresh: "Làm mới",
+      install: "Cài đặt",
+      reinstall: "Cài đặt lại",
+      installing: "Đang cài đặt...",
+      ready: "Sẵn sàng",
+      pending: "Đang chờ",
+      available: "Khả dụng",
+      unavailable: "Không khả dụng",
+      connected: "Đã kết nối",
+      loadFailed: "Không thể tải trạng thái tích hợp",
+      adminRequired: "Cần quyền quản trị viên để cài đặt tích hợp.",
+      lark: {
+        title: "Lark / Feishu CLI",
+        description:
+          "Cài đặt các kỹ năng agent chính thức của Lark/Feishu và cho phép agent sử dụng Lark sau khi được ủy quyền.",
+        skillPack: "Gói kỹ năng",
+        gatewayCli: "Gateway CLI",
+        auth: "Xác thực",
+        sandboxRuntime: "Môi trường chạy sandbox",
+        sandboxRuntimeInitContainer: "Được cung cấp bởi init container",
+        sandboxRuntimeBroker: "Được cung cấp bởi broker sidecar",
+        sandboxRuntimeGatewayDownload: "Được cung cấp bởi Gateway",
+        sandboxRuntimeNotReady:
+          "Chưa sẵn sàng — lark-cli có thể bị thiếu khi trò chuyện",
+        notInstalled: "Chưa cài đặt",
+        skillsInstalled: (installed, expected) =>
+          `Đã cài đặt ${installed}/${expected} kỹ năng`,
+        installedVersion: (version) => `Đã cài đặt: ${version}`,
+        updateAvailable: (version) =>
+          `Có bản cập nhật: ${version} — quản trị viên cài đặt lại để cập nhật Gateway CLI được quản lý và gói kỹ năng`,
+        runtimeVersionMismatch:
+          "Phiên bản gói kỹ năng khác với lark-cli trong môi trường chạy Gateway; quản trị viên cài đặt lại sẽ cố gắng cập nhật Gateway CLI được quản lý và đồng bộ lại gói kỹ năng",
+        authNotConfigured: "Chưa kết nối",
+        authConfigured:
+          "Đã cấu hình thông tin xác thực (chưa xác minh trực tiếp)",
+        authConfiguredFor: (user) =>
+          `${user} · đã cấu hình thông tin xác thực (chưa xác minh trực tiếp)`,
+        connect: "Kết nối Lark",
+        authStarting: "Đang mở liên kết kết nối...",
+        checkingConnection: "Đang kiểm tra kết nối...",
+        connectedAction: "Kết nối lại Lark",
+        requestPermissions: "Yêu cầu quyền",
+        alreadyConnected:
+          "Lark đã được kết nối. Nếu ủy quyền hết hạn, hãy làm mới trạng thái và kết nối lại.",
+        changeAppButton: "Đổi ứng dụng Lark",
+        changeAppTitle: "Chuyển sang ứng dụng Lark khác",
+        changeAppDescription:
+          "Trỏ tài khoản VassilFlow của bạn sang một ứng dụng Lark/Feishu khác. Thay đổi này chỉ ảnh hưởng đến tài khoản của bạn; người dùng khác không bị thay đổi.",
+        changeAppIdLabel: "App ID",
+        changeAppSecretLabel: "App Secret",
+        changeAppAuthResetNote:
+          "Việc chuyển đổi sẽ thu hồi ủy quyền của ứng dụng trước đó. Tiếp theo bạn sẽ ủy quyền cho ứng dụng mới.",
+        changeAppSubmit: "Chuyển ứng dụng",
+        changeAppReRegister: "Đăng ký lại trong trình duyệt",
+        changeAppSwitched:
+          "Đã chuyển ứng dụng Lark. Hãy kết nối lại để ủy quyền cho ứng dụng mới.",
+        brandFeishu: "Feishu",
+        brandLark: "Lark",
+        connectionStarted: "Đã mở liên kết kết nối",
+        connectionReady: "Kết nối đã sẵn sàng. Đang mở trang ủy quyền...",
+        authStarted:
+          "Đã mở trang ủy quyền. VassilFlow sẽ tự động phát hiện khi hoàn tất.",
+        authorizationStillPending:
+          'Ủy quyền chưa hoàn tất. Hãy hoàn tất trong trình duyệt; VassilFlow vẫn tiếp tục kiểm tra tự động. Bạn có thể nhấn "Tôi đã hoàn tất ủy quyền" nếu trang không cập nhật.',
+        permissionTitle: "Phạm vi ủy quyền",
+        permissionDescription:
+          "Theo mặc định, VassilFlow chỉ hoàn tất bước đăng nhập cơ bản và không yêu cầu bất kỳ quyền nghiệp vụ nào. Hãy chọn các lĩnh vực bạn cần tại đây; người dùng đã kết nối có thể ủy quyền lại để bổ sung (các phạm vi được cộng dồn).",
+        authDomains: {
+          calendar: {
+            label: "Lịch",
+            description:
+              "Sự kiện, lịch rảnh/bận, phản hồi tham dự và đặt phòng họp.",
+          },
+          im: {
+            label: "Tin nhắn",
+            description:
+              "Gửi/trả lời tin nhắn, quản lý nhóm chat, tìm kiếm lịch sử, tải xuống tệp đa phương tiện.",
+          },
+          docs: {
+            label: "Tài liệu",
+            description: "Tạo, đọc, cập nhật và tìm kiếm tài liệu.",
+          },
+          drive: {
+            label: "Drive",
+            description:
+              "Tải lên/tải xuống tệp, tìm kiếm tài liệu và wiki, quản lý bình luận.",
+          },
+          sheets: {
+            label: "Trang tính",
+            description: "Đọc, ghi, nối thêm, tìm kiếm và xuất bảng tính.",
+          },
+          base: {
+            label: "Base",
+            description:
+              "Bảng Bitable, trường, bản ghi, chế độ xem, bảng điều khiển và quy trình làm việc.",
+          },
+          wiki: {
+            label: "Wiki",
+            description: "Không gian tri thức, nút và tài liệu wiki.",
+          },
+          task: {
+            label: "Công việc",
+            description:
+              "Công việc, danh sách công việc, công việc con, bình luận và lời nhắc.",
+          },
+          mail: {
+            label: "Thư",
+            description:
+              "Duyệt, tìm kiếm, đọc, gửi, trả lời, chuyển tiếp thư và quản lý thư nháp.",
+          },
+          vc: {
+            label: "Cuộc họp",
+            description: "Hồ sơ cuộc họp, biên bản và bản ghi hình.",
+          },
+          minutes: {
+            label: "Biên bản",
+            description: "Nội dung biên bản cuộc họp và bản ghi lời thoại.",
+          },
+          note: {
+            label: "Ghi chú",
+            description: "Ghi chú cuộc họp và nội dung liên quan.",
+          },
+          slides: {
+            label: "Trang trình bày",
+            description: "Bài thuyết trình và nội dung trang trình bày.",
+          },
+          markdown: {
+            label: "Markdown",
+            description: "Tạo, tải, vá và ghi đè các tệp .md gốc trên Drive.",
+          },
+          mindnotes: {
+            label: "Sơ đồ tư duy",
+            description: "Nội dung sơ đồ tư duy.",
+          },
+          contact: {
+            label: "Danh bạ",
+            description:
+              "Tra cứu người dùng theo tên/email/số điện thoại và xem hồ sơ.",
+          },
+          approval: {
+            label: "Phê duyệt",
+            description:
+              "Truy vấn và xử lý tác vụ phê duyệt; hủy và CC phiên phê duyệt.",
+          },
+          attendance: {
+            label: "Chấm công",
+            description: "Truy vấn lịch sử chấm công cá nhân.",
+          },
+          okr: {
+            label: "OKR",
+            description:
+              "Mục tiêu, kết quả then chốt, liên kết mục tiêu, chỉ số và tiến độ.",
+          },
+          event: {
+            label: "Sự kiện",
+            description:
+              "Đăng ký và xử lý sự kiện thời gian thực của nền tảng.",
+          },
+          apps: {
+            label: "Ứng dụng",
+            description:
+              "Tạo ứng dụng Spark/Miaoda, xuất bản trang web và quản lý phạm vi truy cập.",
+          },
+          all: {
+            label: "Tất cả",
+            description:
+              "Yêu cầu mọi lĩnh vực nghiệp vụ mà lark-cli hỗ trợ. Chỉ dùng khi không rõ quyền nào đang thiếu.",
+          },
+        },
+        customScopeLabel: "Phạm vi OAuth chính xác",
+        customScopePlaceholder: "Ví dụ: calendar:calendar.event:read",
+        customScopeDescription:
+          "Nâng cao: nếu lỗi báo thiếu một phạm vi, hãy dán phạm vi đó vào đây. Ví dụ: calendar:calendar.event:read, calendar:calendar.free_busy:read.",
+        openConnectionLinkTitle: "Tiếp tục kết nối Lark",
+        openConnectionLinkDescription:
+          "Lần kết nối đầu tiên cần một bước xác nhận của Lark trên trình duyệt. Hãy mở liên kết bên dưới và hoàn tất lời nhắc, sau đó quay lại đây để tiếp tục ủy quyền.",
+        openAuthLinkTitle: "Ủy quyền Lark trong trình duyệt",
+        openAuthLinkDescription:
+          "Mở liên kết bên dưới để ủy quyền. VassilFlow tiếp tục kiểm tra tự động và sẽ lưu kết nối sau khi được chấp thuận.",
+        waitingAuthTitle: "Đang chờ ủy quyền Lark",
+        waitingAuthDescription:
+          "Hãy hoàn tất ủy quyền trên trang trình duyệt vừa mở. VassilFlow sẽ tự động cập nhật bảng này; nút bên dưới chỉ là phương án dự phòng.",
+        openAuthLink: "Mở liên kết",
+        copyAuthLink: "Sao chép liên kết",
+        completeAuth: "Tôi đã hoàn tất ủy quyền",
+        continueAuth: "Tôi đã xác nhận trên trình duyệt, tiếp tục",
+        preparingAuthorization: "Đang chuẩn bị ủy quyền...",
+        completingAuth: "Đang kiểm tra...",
+        authExpiresIn: (seconds) =>
+          `Liên kết này sẽ hết hạn sau khoảng ${seconds} giây.`,
+        installingTitle: "Đang cài đặt gói kỹ năng chính thức",
+        installingDescription:
+          "Quá trình này thường hoàn tất trong 30 giây; mạng chậm có thể mất khoảng 1 phút. Trạng thái sẽ tự động làm mới khi cài đặt xong.",
+        installNextTitle: "Hãy cài đặt gói kỹ năng chính thức trước",
+        installNextDescription:
+          "Sau khi cài đặt, /lark-doc, /lark-im, /lark-sheets và các kỹ năng liên quan sẽ xuất hiện trong chỉ mục kỹ năng.",
+        cliNextTitle: "Cài đặt Gateway CLI",
+        cliNextDescription:
+          "Gói kỹ năng đã được cài đặt nhưng Gateway không tìm thấy lark-cli. Quản trị viên cài đặt lại sẽ cố gắng tải xuống Gateway CLI được quản lý; các bản triển khai ngoại tuyến có thể dùng image tích hợp sẵn @larksuite/cli.",
+        configuredTitle: "Thông tin xác thực Lark đã được cấu hình cục bộ",
+        configuredDescription:
+          "Đã có thông tin xác thực nhưng tính hợp lệ hiện tại chưa được kiểm tra với Lark. Hãy kết nối lại để làm mới và xác minh trực tiếp ủy quyền.",
+        connectedTitle: "Ủy quyền Lark đã được xác minh trực tiếp",
+        connectedDescription:
+          "Ủy quyền của người dùng hiện tại đã được xác minh với Lark trong quá trình kết nối này. Hãy kết nối lại bất cứ khi nào bạn cần làm mới hoặc bổ sung quyền.",
+        authNextTitle: "Tiếp theo, hãy hoàn tất ủy quyền trên trình duyệt",
+        authNextDescription:
+          "Nhấn “Kết nối Lark”; VassilFlow sẽ kiểm tra trạng thái hiện tại trước và chỉ mở trang ủy quyền trên trình duyệt khi chưa kết nối hoặc đã hết hạn.",
+      },
+    },
+    skills: {
+      diagnosticsTitle: "Không thể tải",
+      diagnosticsScope:
+        "Chỉ hiển thị lỗi cú pháp YAML trong các kỹ năng tùy chỉnh của riêng bạn. Sau khi sửa tệp SKILL.md, hãy tải lại kỹ năng. Thiếu frontmatter, lỗi xác thực metadata và tệp không đọc được hoặc không phải UTF-8 sẽ không được báo cáo. Các gói dùng chung và gói liên kết bên ngoài không được bao gồm.",
+      diagnosticsInvalid: "Frontmatter YAML không hợp lệ.",
+      diagnosticsQuote:
+        "Đặt trong dấu ngoặc kép các giá trị chứa dấu hai chấm theo sau là khoảng trắng.",
+      diagnosticsRefresh: "Tải lại kỹ năng",
+      diagnosticsRefreshing: "Đang tải lại kỹ năng…",
+      diagnosticsFailed:
+        "Không thể kiểm tra lỗi YAML của kỹ năng tùy chỉnh. Hãy tải lại để thử lại.",
+      diagnosticsReloadFailed: "Không thể tải lại kỹ năng. Hãy thử lại.",
+      exportPrevious: "50 tệp trước",
+      exportNotices: {
+        skill_export_yaml_alias:
+          "Không hỗ trợ xuất YAML alias. Hãy thay các alias bằng giá trị cụ thể trong SKILL.md.",
+        skill_export_yaml_complexity:
+          "Các khai báo YAML lồng nhau quá sâu hoặc quá phức tạp để xuất.",
+        skill_export_invalid_declaration:
+          "Đã bỏ qua một khai báo thông tin xác thực sai định dạng; hãy kiểm tra SKILL.md.",
+        skill_export_link: "Không thể xuất các tệp hoặc thư mục liên kết.",
+        skill_export_unsupported_node:
+          "Chỉ hỗ trợ tệp và thư mục thông thường; không thể xuất hard link và tệp đặc biệt.",
+        skill_export_invalid_path:
+          "Đường dẫn này không di động được hoặc xung đột với đường dẫn khác.",
+        skill_export_nested_skill:
+          "Trình cài đặt không chấp nhận các tệp SKILL.md lồng nhau.",
+        skill_export_executable_binary:
+          "Trình cài đặt không chấp nhận tệp nhị phân thực thi.",
+        skill_export_invalid_frontmatter:
+          "SKILL.md phải có khai báo hợp lệ và tên phải khớp với thư mục kỹ năng.",
+        skill_export_sensitive_filename:
+          "Tên tệp này có thể chứa thông tin xác thực cục bộ hoặc metadata của kho mã.",
+        skill_export_platform_declarations:
+          "Hãy cấu hình các công cụ và thông tin xác thực đã khai báo trong môi trường đích.",
+      },
+      exportSkill: "Xuất",
+      exportTitle: "Xuất kỹ năng",
+      exportDescription:
+        "Tải xuống kỹ năng đã lưu hiện tại dưới dạng tệp .skill.",
+      exportLoading: "Đang chuẩn bị danh sách tệp…",
+      exportFiles: "Tệp",
+      exportDirectories: "Thư mục",
+      exportSize: "Kích thước chưa nén",
+      exportContents: "Nội dung gói",
+      exportMore: "50 tệp tiếp theo",
+      exportRequirements: "Yêu cầu đã khai báo",
+      exportCompatibility: "Khả năng tương thích",
+      exportTools: "Công cụ được phép",
+      exportSecrets: "Tên thông tin xác thực",
+      exportOptional: "không bắt buộc",
+      exportRequired: "bắt buộc",
+      exportUndeclared: "Chưa khai báo",
+      exportNone: "Không có",
+      exportScope:
+        "Bao gồm mọi tệp bên trong kỹ năng này. Cài đặt tài khoản, cuộc trò chuyện và lịch sử bên ngoài thư mục kỹ năng không được bao gồm. Hãy cấu hình lại công cụ và thông tin xác thực ở nơi đích.",
+      exportWarnings: "Kiểm tra nội dung gói",
+      exportWarningDescription:
+        "Các lưu ý này dựa trên tên tệp và khai báo. Bí mật được ghi bên trong tệp của gói vẫn được giữ nguyên. Đây không phải là quét bảo mật.",
+      exportBlocked: "Không thể xuất gói này",
+      exportDownload: "Tải xuống .skill",
+      exportDownloading: "Đang chuẩn bị tải xuống…",
+      exportHandedOff: "Đã chuyển tệp cho trình duyệt để tải xuống.",
+      exportChanged:
+        "Kỹ năng đã thay đổi. Hãy làm mới danh sách tệp trước khi tải xuống.",
+      exportRefresh: "Làm mới danh sách tệp",
+      exportFailed: "Không thể xuất kỹ năng này. Hãy thử lại.",
+      exportBusy: "Đang có hai lượt xuất chạy. Hãy thử lại sau ít phút.",
+      exportTimeout:
+        "Chuẩn bị gói đã hết thời gian chờ. Hãy thử lại sau ít phút.",
+      exportLimit: "Gói vượt quá giới hạn xuất.",
+      exportNotFound:
+        "Kỹ năng tùy chỉnh này không còn tồn tại. Hãy làm mới danh sách kỹ năng.",
+      createSkill: "Tạo kỹ năng",
+      emptyTitle: "Chưa có kỹ năng agent nào",
+      emptyDescription:
+        "Đặt các thư mục kỹ năng agent của bạn vào thư mục `/skills/custom` trong thư mục gốc của VassilFlow.",
+      emptyButton: "Tạo kỹ năng đầu tiên",
+      adminRequired: "Cần quyền quản trị viên để quản lý kỹ năng agent.",
+      installAdminRequired: "Cần quyền quản trị viên để cài đặt kỹ năng agent.",
+      installFromFile: "Cài đặt .skill",
+      installingArchive: "Đang cài đặt...",
+      invalidArchive: "Hãy chọn tệp có phần mở rộng .skill.",
+      archiveTooLarge: "Tệp nén kỹ năng phải có dung lượng tối đa 100 MiB.",
+      installFailed: "Không thể cài đặt tệp nén kỹ năng.",
+    },
+    notification: {
+      title: "Thông báo",
+      description:
+        "VassilFlow chỉ gửi thông báo hoàn tất khi cửa sổ không ở trạng thái hoạt động. Điều này đặc biệt hữu ích với các tác vụ chạy lâu, giúp bạn chuyển sang việc khác và nhận thông báo khi xong.",
+      requestPermission: "Yêu cầu quyền thông báo",
+      deniedHint:
+        "Quyền thông báo đã bị từ chối. Bạn có thể bật lại trong cài đặt trang web của trình duyệt để nhận cảnh báo khi hoàn tất.",
+      testButton: "Gửi thông báo thử",
+      testTitle: "VassilFlow",
+      testBody: "Đây là một thông báo thử.",
+      notSupported: "Trình duyệt của bạn không hỗ trợ thông báo.",
+      disableNotification: "Tắt thông báo",
+      channels: {
+        title: "Thông báo tác vụ định kỳ",
+        description:
+          "Chọn những ứng dụng đã kết nối sẽ nhận cập nhật về tác vụ định kỳ. Tắt các mục này không ảnh hưởng đến việc trò chuyện. Thông báo đang chờ và các lần thử lại sẽ bị hủy, và việc bật lại sẽ không gửi lại các cập nhật cũ. Những thông báo đang được gửi vẫn có thể đến.",
+        providers: {
+          feishu: "Feishu / Lark",
+          wecom: "WeCom",
+          wechat: "WeChat",
+          qq: "QQ",
+        },
+        toggleLabel: (provider: string) =>
+          `Thông báo tác vụ định kỳ qua ${provider}`,
+        eventsTitle: "Thông báo lượt chạy tác vụ và mục tiêu",
+        eventsDescription:
+          "Lời nhắc IM tùy chọn cho các lượt chạy tác vụ web hoặc tác vụ nền thông thường và mục tiêu trên các ứng dụng đã bật ở trên (mặc định tắt).",
+        events: {
+          run_completed: "Tác vụ hoặc mục tiêu đã hoàn tất",
+          run_failed: "Tác vụ hoặc mục tiêu thất bại",
+          human_input_requested: "Cần bạn phản hồi",
+        },
+        eventToggleLabel: (event: string) => `Thông báo: ${event}`,
+        loading: "Đang tải tùy chọn thông báo…",
+        saving: "Đang lưu…",
+        loadFailed: "Không thể tải tùy chọn thông báo. Vui lòng thử lại.",
+        saveFailed:
+          "Không thể lưu thay đổi này. Cài đặt trước đó vẫn đang hiển thị; vui lòng thử lại.",
+        unavailable: "Dịch vụ này chưa hỗ trợ tùy chọn thông báo.",
+        empty:
+          "Hãy kết nối một ứng dụng hỗ trợ thông báo tác vụ định kỳ trong Cài đặt → Kênh.",
+        retry: "Thử lại",
+      },
+    },
+    account: {
+      profileTitle: "Hồ sơ",
+      email: "Email",
+      role: "Vai trò",
+      ssoProvider: "SSO",
+      changePasswordTitle: "Đổi mật khẩu",
+      changePasswordDescription: "Cập nhật mật khẩu tài khoản của bạn.",
+      ssoPasswordDescription: "Mật khẩu do nhà cung cấp SSO của bạn quản lý.",
+      ssoPasswordMessage:
+        "Tài khoản này đăng nhập bằng {provider}, vì vậy VassilFlow không thể quản lý hoặc đổi mật khẩu tại đây. Hãy dùng phần cài đặt tài khoản của nhà cung cấp SSO.",
+      currentPassword: "Mật khẩu hiện tại",
+      newPassword: "Mật khẩu mới",
+      confirmNewPassword: "Xác nhận mật khẩu mới",
+      passwordMismatch: "Mật khẩu mới không khớp",
+      passwordTooShort: "Mật khẩu phải có ít nhất 8 ký tự",
+      passwordChangedSuccess: "Đổi mật khẩu thành công",
+      networkError: "Lỗi mạng. Vui lòng thử lại.",
+      updating: "Đang cập nhật...",
+      updatePassword: "Cập nhật mật khẩu",
+      signOut: "Đăng xuất",
+    },
+    acknowledge: {
+      emptyTitle: "Lời cảm ơn",
+      emptyDescription: "Thông tin ghi công và lời cảm ơn sẽ hiển thị tại đây.",
+    },
+  },
+  login: {
+    signInTitle: "Đăng nhập vào tài khoản của bạn",
+    createAccountTitle: "Tạo tài khoản mới",
+    email: "Email",
+    emailPlaceholder: "you@example.com",
+    password: "Mật khẩu",
+    passwordPlaceholder: "•••••••",
+    rememberMe: "Duy trì đăng nhập",
+    rememberMeDescription:
+      "Giữ phiên trình duyệt này khi có thể. VassilFlow chỉ lưu email của bạn, không bao giờ lưu mật khẩu.",
+    pleaseWait: "Vui lòng chờ...",
+    signIn: "Đăng nhập",
+    createAccount: "Tạo tài khoản",
+    createAdminAccount: "Tạo tài khoản quản trị viên",
+    adminSetupRequiredTitle: "Cần thiết lập quản trị viên",
+    adminSetupRequiredDescription:
+      "VassilFlow cần có một tài khoản quản trị viên trước khi có thể tạo các tài khoản thông thường mới.",
+    orContinueWith: "Hoặc tiếp tục với",
+    ssoHint:
+      "Nếu tài khoản của bạn dùng đăng nhập một lần (SSO), hãy đăng nhập bằng tùy chọn bên dưới.",
+    continueWith: (provider: string) => `Tiếp tục với ${provider}`,
+    noAccountSignUp: "Chưa có tài khoản? Đăng ký",
+    haveAccountSignIn: "Đã có tài khoản? Đăng nhập",
+    backToHome: "← Về trang chủ",
+    networkError: "Lỗi mạng. Vui lòng thử lại.",
+    serviceUnavailableTitle: "Dịch vụ tạm thời không khả dụng",
+    serviceUnavailableDescription:
+      "Gateway phản hồi quá lâu. Hãy kiểm tra xem Gateway có đang chạy không, rồi thử lại.",
+    retry: "Thử lại",
+    authFailed: "Xác thực thất bại.",
+    errors: {
+      sso_failed:
+        "Đăng nhập SSO thất bại. Vui lòng thử lại hoặc đăng nhập bằng email.",
+      sso_cancelled: "Đăng nhập SSO đã bị hủy.",
+      sso_account_exists:
+        "Đã có tài khoản dùng email này. Vui lòng đăng nhập bằng mật khẩu hoặc liên hệ quản trị viên.",
+      sso_not_allowed:
+        "Tài khoản của bạn không được phép đăng nhập bằng SSO. Hãy liên hệ quản trị viên.",
+      account_disabled:
+        "Tài khoản này đã bị vô hiệu hóa. Hãy liên hệ quản trị viên.",
+      invalid_email: "Vui lòng nhập địa chỉ email hợp lệ.",
+      password_too_short: "Mật khẩu phải có ít nhất 6 ký tự.",
+      registration_password_too_short: "Mật khẩu phải có ít nhất 8 ký tự.",
+    },
+  },
+  workBoard: {
+    description:
+      "Giao việc cho các agent và nhóm của bạn. Một agent đánh giá sẽ kiểm tra từng kết quả trước khi được tính là hoàn thành.",
+    disabledTitle: "Bảng công việc đang tắt",
+    disabledDescription:
+      "Quản trị viên có thể bật tính năng này bằng work_board.enabled trong config.yaml. Tính năng cần có cơ sở dữ liệu và sandbox cục bộ.",
+    loadFailed: "Không thể tải bảng công việc.",
+    retry: "Thử lại",
+    sections: {
+      label: "Các mục công việc",
+      board: "Bảng",
+      agents: "Agent",
+      teams: "Nhóm",
+      inbox: "Hộp thư đến",
+    },
+    columns: {
+      backlog: "Tồn đọng",
+      todo: "Cần làm",
+      in_progress: "Đang thực hiện",
+      in_review: "Đang đánh giá",
+      blocked: "Bị chặn",
+      done: "Hoàn thành",
+      cancelled: "Đã hủy",
+    },
+    priorities: {
+      urgent: "Khẩn cấp",
+      high: "Cao",
+      medium: "Trung bình",
+      low: "Thấp",
+    },
+    filters: {
+      label: "Lọc theo người được giao",
+      all: "Tất cả",
+      agents: "Agent",
+      teams: "Nhóm",
+      mine: "Của tôi",
+    },
+    projectFilter: "Dự án",
+    allProjects: "Tất cả dự án",
+    noProject: "Không có dự án",
+    agentsWorking: (count) => `${count} agent đang làm việc`,
+    showCancelled: "Hiện mục đã hủy",
+    hideCancelled: "Ẩn mục đã hủy",
+    newItem: "Hạng mục mới",
+    emptyColumn: "Chưa có gì ở đây",
+    dropHere: "Thả vào đây",
+    emptyTitle: "Chưa có hạng mục công việc nào",
+    emptyDescription:
+      "Tạo một hạng mục, giao cho một agent hoặc một nhóm, rồi bắt đầu. Thẻ sẽ di chuyển trên bảng theo tiến độ công việc và đánh giá.",
+    moveFailed: "Không thể di chuyển hạng mục",
+    moveNotAllowed:
+      "Chỉ các cột Tồn đọng, Cần làm, Hoàn thành và Đã hủy nhận thẻ. Bảng tự di chuyển thẻ ở các cột còn lại.",
+    boardLabel: "Bảng công việc",
+    columnLabel: (column, count) => `${column}, ${count} hạng mục`,
+    dragInstructions:
+      "Để di chuyển thẻ, nhấn phím cách, dùng các phím mũi tên để đến một cột, rồi nhấn phím cách lần nữa. Nhấn Escape để hủy.",
+    card: {
+      waitingForYou: "Đang chờ bạn",
+      updated: (time) => `Cập nhật ${time}`,
+      subtasks: (done, total) => `${done}/${total} tác vụ con`,
+      tokens: (count) => `${count} token`,
+      unknownModel: "Không rõ mô hình",
+      unassigned: "Chưa giao",
+      assignedToAgent: (name) => `Agent: ${name}`,
+      assignedToTeam: (name) => `Nhóm: ${name}`,
+      assignedToYou: "Bạn",
+      priority: (priority) => `Mức ưu tiên: ${priority}`,
+      open: (key, title) => `Mở ${key}: ${title}`,
+    },
+    dialog: {
+      title: "Hạng mục công việc mới",
+      description:
+        "Mô tả công việc. Khi bắt đầu, người được giao sẽ chạy hạng mục trên luồng riêng của nó.",
+      titleLabel: "Tiêu đề",
+      titlePlaceholder: "Cần làm gì?",
+      descriptionLabel: "Mô tả",
+      descriptionPlaceholder: "Chi tiết, tiêu chí nghiệm thu, các tệp cần xem…",
+      project: "Dự án",
+      priority: "Mức ưu tiên",
+      status: "Cột",
+      assignee: "Người được giao",
+      assigneeNone: "Chưa có ai",
+      assigneeMe: "Tôi",
+      agentsGroup: "Agent",
+      teamsGroup: "Nhóm",
+      reviewer: "Agent đánh giá",
+      reviewerNone: "Không có người đánh giá",
+      reviewerHint:
+        "Người đánh giá đọc mọi kết quả và phê duyệt hoặc trả lại kèm ghi chú.",
+      sourceThread: "ID luồng nguồn (không bắt buộc)",
+      sourceThreadPlaceholder:
+        "Luồng chứa các tệp làm điểm xuất phát cho công việc",
+      sourceThreadHint:
+        "Các tệp của luồng được sao chép vào không gian làm việc của hạng mục. Bản thân luồng không bao giờ bị ghi đè.",
+      create: "Tạo hạng mục",
+      creating: "Đang tạo…",
+      created: "Đã tạo hạng mục",
+      createFailed: "Không thể tạo hạng mục",
+      noAgents:
+        "Bạn chưa có agent tùy chỉnh nào. Hãy tạo một agent trong mục Agent để giao việc cho nó.",
+    },
+    sheet: {
+      loading: "Đang tải hạng mục…",
+      notFound: "Hạng mục này không còn tồn tại.",
+      description: "Mô tả",
+      noDescription: "Không có mô tả.",
+      assignee: "Người được giao",
+      reviewer: "Người đánh giá",
+      noReviewer: "Không có",
+      project: "Dự án",
+      priority: "Mức ưu tiên",
+      status: "Trạng thái",
+      phase: "Giai đoạn",
+      start: "Bắt đầu",
+      resume: "Bắt đầu lại",
+      stop: "Dừng",
+      starting: "Đang bắt đầu…",
+      stopping: "Đang dừng…",
+      started: "Đã bắt đầu hạng mục",
+      stopped: "Đã dừng hạng mục và chuyển sang Cần làm",
+      startFailed: "Không thể bắt đầu hạng mục",
+      stopFailed: "Không thể dừng hạng mục",
+      startNeedsAssignee:
+        "Hãy giao cho một agent hoặc một nhóm trước khi bắt đầu hạng mục.",
+      blockedReason: "Lý do bị chặn",
+      waitingForYou:
+        "Hạng mục đang chờ bạn. Nếu agent đã đặt câu hỏi, hãy trả lời trong luồng của hạng mục, rồi bắt đầu lại.",
+      subtasks: "Tác vụ con",
+      noSubtasks: "Không có tác vụ con.",
+      history: "Lịch sử",
+      noHistory: "Chưa có hoạt động nào.",
+      openThread: "Mở luồng",
+      homeThread: "Luồng chính",
+      sourceThread: "Luồng nguồn",
+      usage: "Mô hình đã dùng",
+      usageRow: (model, tokens, runs) =>
+        `${model}: ${tokens} token, ${runs} lượt chạy`,
+      delete: "Xóa",
+      deleting: "Đang xóa…",
+      deleteTitle: (key) => `Xóa ${key}?`,
+      deleteBody:
+        "Hạng mục và các tác vụ con của nó sẽ bị gỡ khỏi bảng. Các luồng của chúng vẫn được giữ lại.",
+      deleted: "Đã xóa hạng mục",
+      deleteFailed: "Không thể xóa hạng mục",
+      stopBeforeDelete: "Hãy dừng hạng mục trước khi xóa.",
+    },
+    history: {
+      started: "Đã bắt đầu",
+      resumed: "Đã bắt đầu lại",
+      work: (round) => `Vòng làm việc ${round}`,
+      review: (round) => `Đánh giá vòng ${round}`,
+      done: "Hoàn thành",
+      blocked: "Bị chặn",
+      planned: (count) => `Đã lập kế hoạch ${count} tác vụ con`,
+      planRejected: (attempt) =>
+        `Lần lập kế hoạch thứ ${attempt} không dùng được`,
+      replanned: (key, count) =>
+        `Đã lập lại kế hoạch sau ${key}: ${count} tác vụ con`,
+      needsUser: "Trưởng nhóm hỏi bạn",
+      replaced: "Đã được thay bằng kế hoạch mới",
+      merged: (key) => `Đã hợp nhất ${key}`,
+      mergeConflict: "Hai tác vụ con sửa cùng một tệp",
+      combinedReview: "Đánh giá kết quả đã gộp",
+      after: (keys) => `sau ${keys}`,
+      stopped: "Đã dừng",
+      interrupted: "Bị gián đoạn do khởi động lại",
+      unknown: (kind) => kind,
+      by: (agent) => `bởi ${agent}`,
+      runStatus: (status) => `Lượt chạy: ${status}`,
+      verdict: (verdict) => `Kiểm tra: ${verdict}`,
+      changedFiles: (count) => `${count} tệp đã thay đổi`,
+      approved: "Đã phê duyệt",
+      changesRequested: "Yêu cầu chỉnh sửa",
+      noDecision: "Chưa có quyết định",
+      reply: "Phản hồi",
+      notes: "Ghi chú",
+    },
+    roster: {
+      description:
+        "Các agent tùy chỉnh của bạn, việc chúng đang làm và số lượt chúng đã chạy.",
+      search: "Tìm agent",
+      sortLabel: "Sắp xếp agent",
+      sortLastActivity: "Hoạt động gần nhất",
+      sortRuns: "Lượt chạy",
+      tableLabel: "Agent",
+      columns: {
+        agent: "Agent",
+        state: "Trạng thái",
+        model: "Mô hình",
+        teams: "Nhóm",
+        current: "Công việc hiện tại",
+        runs: "Lượt chạy",
+        failed: "Thất bại",
+        lastActivity: "Hoạt động gần nhất",
+        tokens: "Token",
+      },
+      working: "Đang làm việc",
+      idle: "Rảnh",
+      never: "Chưa bao giờ",
+      defaultModel: "Mặc định",
+      none: "—",
+      emptyTitle: "Chưa có agent tùy chỉnh nào",
+      emptyDescription:
+        "Tạo một agent tùy chỉnh để giao hạng mục công việc và thêm nó vào nhóm.",
+      createAgent: "Tạo agent",
+      noMatches: "Không có agent nào khớp với tìm kiếm.",
+      openAgent: (name) => `Trò chuyện với ${name}`,
+      teamRole: (team, role) => `${team} · ${role}`,
+    },
+    teams: {
+      description:
+        "Một nhóm có một trưởng nhóm chia hạng mục thành các tác vụ con, các thành viên thực hiện chúng và một người đánh giá (không bắt buộc).",
+      newTeam: "Nhóm mới",
+      emptyTitle: "Chưa có nhóm nào",
+      emptyDescription:
+        "Tạo một nhóm để giao các hạng mục lớn hơn cho một agent trưởng nhóm và các thành viên.",
+      lead: "Trưởng nhóm",
+      reviewer: "Người đánh giá",
+      noReviewer: "Không có",
+      members: "Thành viên",
+      noMembers: "Chưa có thành viên.",
+      memberCount: (count) => `${count} thành viên`,
+      edit: (name) => `Sửa ${name}`,
+      delete: (name) => `Xóa ${name}`,
+      deleteTitle: (name) => `Xóa nhóm ${name}?`,
+      deleteBody:
+        "Nhóm sẽ bị gỡ bỏ. Không thể xóa nhóm còn hạng mục công việc đang mở.",
+      deleting: "Đang xóa…",
+      deleted: "Đã xóa nhóm",
+      deleteFailed: "Không thể xóa nhóm",
+      saved: "Đã lưu nhóm",
+      saveFailed: "Không thể lưu nhóm",
+      createTitle: "Nhóm mới",
+      editTitle: "Sửa nhóm",
+      dialogDescription:
+        "Trưởng nhóm lập kế hoạch các tác vụ con và giao từng tác vụ cho một thành viên. Người đánh giá kiểm tra mọi kết quả.",
+      name: "Tên",
+      namePlaceholder: "Nhóm web",
+      descriptionLabel: "Mô tả",
+      descriptionPlaceholder: "Nhóm này phụ trách việc gì",
+      leadPlaceholder: "Chọn agent trưởng nhóm",
+      memberAgent: "Agent thành viên",
+      memberRole: "Vai trò",
+      rolePlaceholder: "Frontend, kiểm thử, tài liệu…",
+      addMember: "Thêm thành viên",
+      removeMember: (index) => `Gỡ thành viên ${index}`,
+      save: "Lưu nhóm",
+      saving: "Đang lưu…",
+      needAgents:
+        "Nhóm được tạo từ các agent tùy chỉnh của bạn. Hãy tạo một agent trong mục Agent trước.",
+    },
+    inbox: {
+      description:
+        "Những việc đang chờ bạn: hạng mục công việc bị chặn, cuộc trò chuyện tạm dừng để chờ câu trả lời và đề xuất cần phê duyệt.",
+      emptyTitle: "Không có gì đang chờ bạn",
+      emptyDescription:
+        "Các hạng mục bị chặn và cuộc trò chuyện cần bạn trả lời sẽ xuất hiện tại đây.",
+      kinds: {
+        work_item: "Hạng mục công việc",
+        thread: "Cuộc trò chuyện",
+        lesson: "Đề xuất harness",
+      },
+      waitingForInput: "Đang chờ câu trả lời của bạn",
+      approval: "Đang chờ bạn phê duyệt",
+      openItem: "Mở hạng mục",
+      openThread: "Mở cuộc trò chuyện",
+      lessonHint: "Xem xét đề xuất này tại nơi quản lý tìm kiếm harness.",
+      waitingForYou: "Đang chờ bạn",
+    },
+  },
+};

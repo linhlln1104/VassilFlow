@@ -74,17 +74,17 @@ export function getSpeechRecognitionConstructor(
 }
 
 /**
- * The UI ships in English and Chinese only, so a speaker of any other language
- * uses the English UI: follow the browser language there.
+ * The UI ships in English, Chinese and Vietnamese, so a speaker of any other
+ * language uses the English UI: follow the browser language there.
  */
 export function getSpeechRecognitionLanguage(
   locale: string,
   browserLanguage = "",
 ): string {
   const uiLanguage = normalizeBCP47Locale(locale);
-  return uiLanguage.startsWith("zh")
-    ? "zh-CN"
-    : normalizeBCP47Locale(browserLanguage || uiLanguage);
+  if (uiLanguage.startsWith("zh")) return "zh-CN";
+  if (uiLanguage.startsWith("vi")) return "vi-VN";
+  return normalizeBCP47Locale(browserLanguage || uiLanguage);
 }
 
 export function shouldRestartSpeechRecognition(

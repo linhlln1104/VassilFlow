@@ -1498,13 +1498,51 @@ def test_undecodable_manifest_is_treated_as_missing(tmp_path: Path) -> None:
     assert _read_manifest(tmp_path) is None
 
 
-def test_undecodable_skill_states_file_is_treated_as_empty(projection_env) -> None:
-    """An undecodable states file reads as 'no overrides', not as a crash."""
-    state_file = projection_env.paths.user_skills_dir("alice") / "_skill_states.json"
-    state_file.parent.mkdir(parents=True, exist_ok=True)
-    state_file.write_bytes(b"\xff\xfe")
+def test_unreadable_user_state_excludes_user_skills_until_repaired(projection_env) -> None:
+    """Projection signatures distinguish an unreadable file from no overrides."""
+    env = projection_env
+    _write_skill(env.skills_root / "public", "demo")
+    _write_skill(env.storage.get_user_custom_root(), "private")
+    view = ensure_skill_projections(env.storage)
+    assert (view.custom / "private" / "SKILL.md").is_file()
 
-    assert projection_env.storage._read_skill_states() == {}
+    state_file = env.paths.user_skills_dir("alice") / "_skill_states.json"
+    state_file.write_bytes(b"\xff\xfe")
+    view = ensure_skill_projections(env.storage)
+    assert not (view.custom / "private").exists()
+    assert (view.public / "demo" / "SKILL.md").is_file()
+
+    state_file.write_bytes(b"{}")
+    view = ensure_skill_projections(env.storage)
+    assert (view.custom / "private" / "SKILL.md").is_file()
+
+
+@pytest.mark.parametrize("thread", [False, True])
+def test_transient_read_failure_during_rebuild_cannot_cache_an_empty_catalog(projection_env, monkeypatch, thread):
+    env = projection_env
+    _write_skill(env.storage.get_user_custom_root(), "private")
+    target = env.storage._skill_states_file
+    target.write_bytes(b"{}")
+    original = open
+    reads = []
+
+    def fail_second_read(path, *args, **kwargs):
+        if path == target:
+            reads.append(path)
+            if len(reads) == 2:
+                raise OSError("temporarily unreadable")
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as locked:
+        locked.setattr("builtins.open", fail_second_read)
+        if thread:
+            ensure_thread_skill_projection(env.storage, "thread-recovery", {"private"})
+        else:
+            rebuild_skill_projections(env.storage)
+    assert len(reads) >= 2
+
+    restored = ensure_thread_skill_projection(env.storage, "thread-recovery", {"private"}) if thread else ensure_skill_projections(env.storage)
+    assert (restored.custom / "private" / "SKILL.md").is_file()
 
 
 @pytest.fixture

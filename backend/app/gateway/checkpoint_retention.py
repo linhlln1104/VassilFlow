@@ -57,6 +57,7 @@ from app.gateway.checkpoint_lineage import (
     checkpoint_configurable,
     is_duration_only_checkpoint,
 )
+from vassilflow.runtime.checkpointer.sqlite_saver import drain_sqlite_write, sqlite_checkpoint_writer
 
 __all__ = [
     "RetentionPolicy",
@@ -224,11 +225,12 @@ async def _thread_storage_stats(saver: Any, thread_id: str) -> dict[str, int]:
             ("write_rows", "write_bytes", "SELECT COUNT(*), COALESCE(SUM(LENGTH(value)), 0) FROM writes WHERE thread_id = ?"),
         )
         stats: dict[str, int] = {}
-        for row_key, bytes_key, sql in sqls:
-            async with saver.conn.execute(sql, (thread_id,)) as cursor:
-                row = await cursor.fetchone()
-            stats[row_key] = int(row[0])
-            stats[bytes_key] = int(row[1] or 0)
+        async with saver.lock:
+            for row_key, bytes_key, sql in sqls:
+                async with saver.conn.execute(sql, (thread_id,)) as cursor:
+                    row = await cursor.fetchone()
+                stats[row_key] = int(row[0])
+                stats[bytes_key] = int(row[1] or 0)
         stats["blob_rows"] = 0
         stats["blob_bytes"] = 0
         stats["logical_checkpoint_bytes"] = stats["checkpoint_bytes"]
@@ -260,10 +262,13 @@ async def _checkpoint_has_writes(saver: Any, key: tuple[str, str], thread_id: st
     if isinstance(saver, InMemorySaver):
         return bool(saver.writes.get((thread_id, ns, cp_id)))
     if isinstance(saver, AsyncSqliteSaver):
-        async with saver.conn.execute(
-            "SELECT 1 FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ? LIMIT 1",
-            (thread_id, ns, cp_id),
-        ) as cursor:
+        async with (
+            saver.lock,
+            saver.conn.execute(
+                "SELECT 1 FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ? LIMIT 1",
+                (thread_id, ns, cp_id),
+            ) as cursor,
+        ):
             return await cursor.fetchone() is not None
     async with saver._cursor() as cursor:
         await cursor.execute(
@@ -291,10 +296,13 @@ async def _checkpoint_ids_with_writes(saver: Any, thread_id: str) -> set[tuple[s
     if isinstance(saver, InMemorySaver):
         return {(ns, cp_id) for (stored_thread, ns, cp_id), writes in saver.writes.items() if stored_thread == thread_id and writes}
     if isinstance(saver, AsyncSqliteSaver):
-        async with saver.conn.execute(
-            "SELECT DISTINCT checkpoint_ns, checkpoint_id FROM writes WHERE thread_id = ?",
-            (thread_id,),
-        ) as cursor:
+        async with (
+            saver.lock,
+            saver.conn.execute(
+                "SELECT DISTINCT checkpoint_ns, checkpoint_id FROM writes WHERE thread_id = ?",
+                (thread_id,),
+            ) as cursor,
+        ):
             rows = await cursor.fetchall()
         # aiosqlite rows are plain tuples; the Postgres rows below are not.
         return {(row[0] or "", row[1]) for row in rows}
@@ -320,15 +328,15 @@ async def _delete_checkpoint_rows(saver: Any, thread_id: str, key: tuple[str, st
         saver.writes.pop((thread_id, ns, cp_id), None)
         return
     if isinstance(saver, AsyncSqliteSaver):
-        await saver.conn.execute(
-            "DELETE FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?",
-            (thread_id, ns, cp_id),
-        )
-        await saver.conn.execute(
-            "DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?",
-            (thread_id, ns, cp_id),
-        )
-        await saver.conn.commit()
+
+        async def delete_rows() -> None:
+            async with sqlite_checkpoint_writer(saver) as conn:
+                params = (thread_id, ns, cp_id)
+                await conn.execute("DELETE FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?", params)
+                await conn.execute("DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?", params)
+                await conn.commit()
+
+        await drain_sqlite_write(delete_rows())
         return
     # Reachable only for the allowlisted Postgres saver (see
     # ``_ensure_supported_saver``).

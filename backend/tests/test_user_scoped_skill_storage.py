@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import zipfile
 from pathlib import Path
@@ -17,6 +18,7 @@ from vassilflow.skills.storage import get_or_new_user_skill_storage, reset_skill
 from vassilflow.skills.storage.local_skill_storage import LocalSkillStorage
 from vassilflow.skills.storage.user_scoped_skill_storage import UserScopedSkillStorage
 from vassilflow.skills.types import SkillCategory
+from vassilflow.utils.atomic_write import _WINDOWS_SHARING_RETRY_DELAYS
 
 
 def _skill_content(name: str, description: str = "Demo skill") -> str:
@@ -567,6 +569,71 @@ class TestSkillStateAtomicWrite:
     """P2-2: ``_write_skill_states`` must be atomic so a crash mid-write
     cannot silently re-enable every skill the user had disabled.
     """
+
+    def test_failed_read_preserves_other_toggles_and_denies_access(self, user_storage: UserScopedSkillStorage, skills_root: Path, caplog) -> None:
+        for name in ("first", "second"):
+            user_storage.write_custom_skill(name, "SKILL.md", _skill_content(name))
+            user_storage.set_skill_enabled_state(name, False)
+        public = skills_root / "public" / "demo"
+        public.mkdir()
+        (public / "SKILL.md").write_text(_skill_content("demo"), encoding="utf-8", newline="\n")
+        target = user_storage._skill_states_file
+        saved = target.read_bytes()
+        original = open
+        denied = []
+
+        def deny_state_reads(path, *args, **kwargs):
+            if path == target:
+                denied.append(path)
+                raise PermissionError("private-value")
+            return original(path, *args, **kwargs)
+
+        attempts = 1 + len(_WINDOWS_SHARING_RETRY_DELAYS) if os.name == "nt" else 1
+        with patch("builtins.open", deny_state_reads):
+            listed = {skill.name: skill.enabled for skill in user_storage.load_skills()}
+            assert len(denied) == attempts  # One retry budget for the whole catalog.
+            assert listed == {"demo": True, "first": False, "second": False}
+            assert [s.name for s in user_storage.load_skills(enabled_only=True)] == ["demo"]
+            with pytest.raises(OSError):
+                user_storage.set_skill_enabled_state("second", True)
+            assert len(denied) == 3 * attempts
+
+        assert "PermissionError" in caplog.text
+        assert "private-value" not in caplog.text
+        assert target.read_bytes() == saved
+        user_storage.set_skill_enabled_state("second", True)
+        assert user_storage.get_skill_enabled_state("first") is False
+        assert user_storage.get_skill_enabled_state("second") is True
+
+    @pytest.mark.parametrize("invalid", [b"\xff", b"{", b"[]", b'{"first": null}', b'{"first": {}}', b'{"first": {"enabled": "false"}}'])
+    def test_corrupt_state_cannot_be_overwritten(self, user_storage: UserScopedSkillStorage, invalid: bytes) -> None:
+        target = user_storage._skill_states_file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(invalid)
+        assert user_storage.get_skill_enabled_state("first") is False
+        with pytest.raises(OSError):
+            user_storage.set_skill_enabled_state("second", True)
+        assert target.read_bytes() == invalid
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows retries sharing violations")
+    def test_short_read_denial_retries_with_saved_state(self, user_storage: UserScopedSkillStorage) -> None:
+        user_storage.set_skill_enabled_state("first", False)
+        user_storage.set_skill_enabled_state("second", False)
+        target = user_storage._skill_states_file
+        original = open
+        denied = []
+
+        def deny_once(path, *args, **kwargs):
+            if path == target and not denied:
+                denied.append(path)
+                raise PermissionError("busy")
+            return original(path, *args, **kwargs)
+
+        with patch("builtins.open", deny_once):
+            user_storage.set_skill_enabled_state("second", True)
+        assert denied == [target]
+        assert user_storage.get_skill_enabled_state("first") is False
+        assert user_storage.get_skill_enabled_state("second") is True
 
     def test_writes_via_tempfile_then_replace(self, user_storage: UserScopedSkillStorage, base_dir: Path) -> None:
         states = {"report-gen": {"enabled": False}}

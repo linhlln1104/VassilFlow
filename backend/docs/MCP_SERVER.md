@@ -605,10 +605,10 @@ token and refresh token in the `mcp_oauth_tokens` table (migration
 - Gateway replicas share one chain. Before refreshing, a replica re-reads the
   row and uses a peer's still-valid access token. Otherwise it claims the
   refresh with a 30-second lease, so only one replica calls the token endpoint
-  and the others wait for its result. The holder renews the lease while the
-  token request runs (HTTP timeouts bound each read, not the whole response)
-  and abandons a request after 120 seconds. No row lock is held during the
-  token request.
+  and the others wait for its result. The holder renews the lease throughout
+  the token request and the database write. The request has a 120-second
+  deadline and holds no row lock. Once the provider returns a new token,
+  cancellation waits for the write to finish so a peer can use the new token.
 - If the new tokens cannot be stored (the database is briefly unavailable),
   the process keeps using them, retries storing them every few seconds, and
   stores them before its next refresh, so nobody falls back to the refresh

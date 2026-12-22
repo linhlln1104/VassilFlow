@@ -94,6 +94,10 @@ def _collect_live_tests(
             "-rs",
             "-p",
             "no:cacheprovider",
+            # Without this, pytest lists every parent directory, and a temporary
+            # directory that another program removes meanwhile fails the collection.
+            "--confcutdir",
+            str(temp_repo),
             str(temp_tests / "test_client_live.py"),
         ],
         cwd=temp_repo / "backend",
@@ -330,3 +334,28 @@ def test_windows_workflow_collects_all_five_policy_checks() -> None:
         "tests/test_client_live_policy.py::test_ci_blocks_live_collection_even_with_opt_in",
         "tests/test_client_live_policy.py::test_opt_in_without_config_reports_missing_config",
     }, output
+
+
+@pytest.mark.parametrize("module_name", ["test_client_e2e", "test_create_vassilflow_agent_live"])
+def test_model_calling_tests_need_the_opt_in_even_with_a_key(monkeypatch, module_name):
+    # A key kept in the environment for the app must not turn the offline suite
+    # into calls to a real model.
+    import importlib
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    monkeypatch.delenv(LIVE_OPT_IN, raising=False)
+    monkeypatch.delenv("CI", raising=False)
+    module = importlib.reload(importlib.import_module(module_name))
+
+    assert module.requires_llm.mark.args[0] is True
+
+
+def test_e2e_never_sends_an_openai_key_to_the_default_endpoint(monkeypatch):
+    import test_client_e2e
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    monkeypatch.delenv("E2E_API_KEY", raising=False)
+    monkeypatch.delenv("E2E_BASE_URL", raising=False)
+    assert test_client_e2e._e2e_api_key() == ""
+    monkeypatch.setenv("E2E_BASE_URL", "https://api.openai.com/v1")
+    assert test_client_e2e._e2e_api_key() == "sk-test-not-real"

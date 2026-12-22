@@ -243,3 +243,44 @@ export async function searchThreadsByArchive({
   }
   return (await response.json()) as AgentThread[];
 }
+
+/** Run verdict built from harness-recorded evidence (backend/docs/RUN_VERIFICATION.md). */
+export type RunVerificationResponse = {
+  run_id: string;
+  recorded: boolean;
+  verdict:
+    | "success"
+    | "failed"
+    | "partial"
+    | "unverified"
+    | "waiting"
+    | "interrupted"
+    | null;
+  reasons: string[];
+  status: string;
+  stop_reason: string | null;
+  files_written: number;
+  files_checked: number;
+  files_failing: { path: string; error: string }[];
+  files_failing_count: number;
+  missing_references?: { path: string; missing: string }[];
+  missing_references_count?: number;
+  api_mismatches?: { path: string; call: string }[];
+  api_mismatches_count?: number;
+  tests: { passed?: number; failed?: number; after_last_write?: string | null };
+};
+
+export async function fetchRunVerification(
+  threadId: string,
+  runId: string,
+): Promise<RunVerificationResponse | null> {
+  const response = await fetchWithAuth(
+    `${getBackendBaseURL()}/api/threads/${encodeURIComponent(threadId)}/runs/${encodeURIComponent(runId)}/verification`,
+    { method: "GET" },
+  );
+  if (!response.ok) {
+    // An older Gateway has no such route; the verdict is advisory.
+    return null;
+  }
+  return (await response.json()) as RunVerificationResponse;
+}

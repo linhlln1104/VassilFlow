@@ -29,6 +29,7 @@ from vassilflow.config.file_signature import get_config_signature as _get_config
 from vassilflow.config.file_signature import read_config_with_signature as _read_config_with_signature
 from vassilflow.config.guardrails_config import GuardrailsConfig, load_guardrails_config_from_dict
 from vassilflow.config.harness_guard_config import HarnessGuardConfig
+from vassilflow.config.harness_search_config import HarnessSearchConfig
 from vassilflow.config.hitl_approval_config import HitlApprovalConfig
 from vassilflow.config.input_polish_config import InputPolishConfig
 from vassilflow.config.knowledge_base_config import KnowledgeBaseConfig
@@ -37,7 +38,9 @@ from vassilflow.config.mcp_agent_auth_config import BindingId, McpAgentCredentia
 from vassilflow.config.mcp_tasks_config import McpTasksConfig
 from vassilflow.config.memory_config import MemoryConfig, load_memory_config_from_dict
 from vassilflow.config.model_config import ModelConfig
+from vassilflow.config.model_policy_config import ModelPolicyConfig
 from vassilflow.config.pii_redaction_config import PiiRedactionConfig
+from vassilflow.config.progress_guard_config import ProgressGuardConfig
 from vassilflow.config.projects_config import ProjectsConfig
 from vassilflow.config.prompt_overlay import PromptOverlay
 from vassilflow.config.read_before_write_config import ReadBeforeWriteConfig
@@ -69,6 +72,8 @@ from vassilflow.config.tool_search_config import ToolSearchConfig, load_tool_sea
 from vassilflow.config.typesafe_config import TypeSafeConfig, load_typesafe_config_from_dict
 from vassilflow.config.verification_config import VerificationConfig
 from vassilflow.config.voice_input_config import VoiceInputConfig
+from vassilflow.config.work_board_config import WorkBoardConfig
+from vassilflow.config.write_check_config import WriteCheckConfig
 from vassilflow.env import load_selected_env_file
 from vassilflow.extensions.loader import ExtensionSpec
 
@@ -341,6 +346,11 @@ class AppConfig(BaseModel):
     )
     loop_detection: LoopDetectionConfig = Field(default_factory=LoopDetectionConfig, description="Loop detection middleware configuration")
     tool_progress: ToolProgressConfig = Field(default_factory=ToolProgressConfig, description="Tool progress state machine middleware configuration")
+    progress_guard: ProgressGuardConfig = Field(default_factory=ProgressGuardConfig, description="Lead-agent progress guard: step budget wrap-up, research stall notices and degenerate argument rejection")
+    model_policy: ModelPolicyConfig = Field(default_factory=ModelPolicyConfig, description="Data policy for which models may be called (any or local_only)")
+    harness_search: HarnessSearchConfig = Field(default_factory=HarnessSearchConfig, description="Harness search experiments and the per-project harness library")
+    work_board: WorkBoardConfig = Field(default_factory=WorkBoardConfig, description="Work board, agent teams, agent roster and inbox")
+    write_check: WriteCheckConfig = Field(default_factory=WriteCheckConfig, description="Post-write syntax check of source files and the run.verification verdict")
     verification: VerificationConfig = Field(default_factory=VerificationConfig, description="Subagent result verification (receipts, checklist, judge)")
     hitl_approval: HitlApprovalConfig = Field(default_factory=HitlApprovalConfig, description="Human-in-the-loop approval for high-risk tool calls")
     computer_use: ComputerUseConfig = Field(default_factory=ComputerUseConfig, description="Optional per-thread Computer Use sidecar (disabled by default)")

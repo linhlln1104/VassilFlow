@@ -794,6 +794,7 @@ class ScheduledTaskService:
             metadata = {"scheduled_task_id": task["id"], "scheduled_task_run_id": task_run_id, "scheduled_trigger": trigger, "scheduled_context_mode": task.get("context_mode")}
             if task.get("origin_thread_id") is not None:
                 metadata["scheduled_tool_created"] = True  # informational only
+                metadata["scheduled_origin_thread_id"] = task["origin_thread_id"]
             # The stop rule is composed only here, never stored in the prompt.
             prompt = launch_prompt(task["prompt"], task.get("stop_condition"), can_stop=await self._can_stop_itself())
             notes = task.get("standing_notes") or []

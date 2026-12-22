@@ -394,6 +394,22 @@ Configuration checks and agent-storage migrations use the installed backend envi
 
 On Windows, run the local development flow from Git Bash. Native `cmd.exe` and PowerShell shells are not supported for the bash-based service scripts, and WSL is not guaranteed because some scripts rely on Git for Windows utilities such as `cygpath`.
 
+On Windows, the development launcher uses the Proactor event loop with
+SQLite so Workflows and stdio tools can start subprocesses during hot reload.
+For a direct SQLite launch with `--reload`, add `--loop asyncio:ProactorEventLoop`.
+When the local launcher detects the PostgreSQL extra on Git Bash, it uses
+Winloop for both PostgreSQL socket readers and subprocesses. An explicit `UVICORN_LOOP`
+setting takes precedence. Refresh the locked dependencies before using
+`--skip-install` after upgrading.
+
+For a direct Uvicorn launch with PostgreSQL on native Windows, run these
+commands from `backend/` in Git Bash.
+
+```bash
+uv sync --locked --all-packages --extra postgres
+uv run --no-sync uvicorn app.gateway.app:app --host 127.0.0.1 --port 8001 --loop winloop:new_event_loop
+```
+
 The documented root `make` commands invoke repository `.sh` files through Bash
 explicitly. They therefore continue to work from source archives or filesystems
 that do not preserve POSIX executable bits. When calling a script directly from

@@ -137,6 +137,20 @@ def test_create_list_get_project(tmp_path):
         assert fetched.json()["id"] == project["id"]
 
 
+def test_a_project_can_require_local_models(tmp_path):
+    app = _build_projects_app(tmp_path)
+    with TestClient(app) as client:
+        project = client.post("/api/projects", json={"name": "Open"}).json()
+        assert project["data_policy"] == "any"
+        assert client.post("/api/projects", json={"name": "Secret", "data_policy": "local_only"}).json()["data_policy"] == "local_only"
+        url = f"/api/projects/{project['id']}"
+        assert client.patch(url, json={"data_policy": "local_only"}).json()["data_policy"] == "local_only"
+        # An edit of something else keeps it.
+        assert client.patch(url, json={"name": "Renamed"}).json()["data_policy"] == "local_only"
+        assert client.patch(url, json={"data_policy": "any"}).json()["data_policy"] == "any"
+        assert client.patch(url, json={"data_policy": "cloud"}).status_code == 422
+
+
 def test_get_patch_delete_foreign_project_returns_404(tmp_path):
     app = _build_projects_app(tmp_path)
     with TestClient(app) as client:

@@ -45,3 +45,7 @@ opaque worker origin, so further authenticated module fetches are unavailable.
 samples process-tree RSS/UI heap, records long tasks/heartbeat gaps, and tests
 adversarial XML, stalled conversion phases, cancellation, no main-thread XML parsing,
 successful rendering and image/header/footer preservation with Blob URL cleanup.
+On Linux the suite sums RSS from `ps` for the browser process tree. On Windows
+it queries Chromium for its process IDs and samples their working sets with one
+PowerShell reader per browser. Both platforms enforce the same memory growth
+and responsiveness limits.

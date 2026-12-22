@@ -54,6 +54,7 @@ import {
   isHiddenFromUIMessage,
 } from "../messages/utils";
 import type { FileInMessage } from "../messages/utils";
+import { modelChoiceContext } from "../models/strategies";
 import { PROJECTS_QUERY_KEY } from "../projects/api";
 import type { LocalSettings } from "../settings";
 import { getThreadEffortOverride } from "../settings/store";
@@ -70,6 +71,7 @@ import { uuid } from "../utils/uuid";
 
 import {
   branchThreadFromTurn,
+  fetchRunVerification,
   fetchThreadTokenUsage,
   moveThreadToProject,
   patchThreadMetadata,
@@ -85,6 +87,7 @@ import {
   messageIdentity,
   trustedMessageSeq,
 } from "./message-order";
+import { progressGuardNotice } from "./progress-guard";
 import {
   fetchRunInputState,
   fetchRunInputs,
@@ -92,6 +95,7 @@ import {
   submitRunInput,
   type RunInputMode,
 } from "./run-inputs";
+import { runVerificationNotice } from "./run-verification";
 import {
   hasRenderedThreadStateUpdate,
   reduceThreadStateUpdates,
@@ -427,7 +431,7 @@ export function buildRunContext({
 }): Record<string, unknown> {
   const ownedSettings = Object.fromEntries(
     Object.entries(settings).filter(
-      ([key]) => key !== "conversation_references",
+      ([key]) => key !== "conversation_references" && key !== "model_name",
     ),
   );
   const explicitThinking =
@@ -444,12 +448,19 @@ export function buildRunContext({
   if (explicitThinking === undefined)
     modeDefaultFields.push("thinking_enabled");
   if (explicitEffort === undefined) modeDefaultFields.push("reasoning_effort");
+  // Thinking and Pro leave delegation to the server (subagents.auto_delegate).
+  // Flash asks for a direct answer, and Ultra asks for delegation.
+  if (settings.mode === "thinking" || settings.mode === "pro")
+    modeDefaultFields.push("subagent_enabled");
   return {
     ...extraContext,
     ...ownedSettings,
-    ...(typeof extraContext?.model_name === "string"
-      ? { model_name: extraContext.model_name }
-      : {}),
+    // A model named for this turn beats the chat's saved model or strategy.
+    ...modelChoiceContext(
+      typeof extraContext?.model_name === "string"
+        ? extraContext.model_name
+        : settings.model_name,
+    ),
     ...(conversationReferences?.length
       ? { conversation_references: [...conversationReferences] }
       : {}),
@@ -2695,6 +2706,16 @@ export function useThreadStream({
         if (typeof e.message === "string" && e.message.trim()) {
           toast(e.message);
         }
+        return;
+      }
+
+      if (eventType === "progress_guard") {
+        const notice = progressGuardNotice(event, t);
+        if (notice?.severity === "warning") {
+          toast.warning(notice.message);
+        } else if (notice) {
+          toast.info(notice.message);
+        }
       }
     },
     onError(error, run) {
@@ -2778,6 +2799,24 @@ export function useThreadStream({
         listeners.current.onFinish?.(state.values);
       } catch (error) {
         console.error("Thread onFinish listener failed:", error);
+      }
+      const verifiedThreadId = threadIdRef.current;
+      if (run && verifiedThreadId && !isMock) {
+        // The worker persists the verdict before it ends the stream. It is
+        // advisory: a failed read shows nothing rather than a guess.
+        void fetchRunVerification(verifiedThreadId, run.run_id)
+          .then((payload) => {
+            const notice = runVerificationNotice(payload, t);
+            if (!notice) return;
+            const show = {
+              success: toast.success,
+              info: toast.info,
+              warning: toast.warning,
+              error: toast.error,
+            }[notice.severity];
+            show(notice.message, { duration: 10000 });
+          })
+          .catch(() => undefined);
       }
       pendingPreparedReplayRef.current = null;
       pendingUsageBaselineMessageIdsRef.current = new Set(

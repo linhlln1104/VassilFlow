@@ -156,6 +156,13 @@ for (const [query, option, chip, kwargs] of [
     await input.fill(`Before @${query}`);
     await page.getByRole("option", { name: option, exact: true }).click();
     await expect(page.getByTestId(chip)).toBeVisible();
+    if (chip === "project-attachment-chip") {
+      // Attaching a file creates the thread and temporarily locks the editor
+      // while it loads history and restores the draft under the new key.
+      await expect(page).not.toHaveURL(/\/new/);
+      await expect(input).toBeEditable();
+      await expect(input).toHaveText("Before ▤report.pdf ");
+    }
     await input.press("End");
     await input.press("Backspace");
     await input.press("Escape");

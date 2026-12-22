@@ -131,6 +131,14 @@ class ReasoningCapabilities(BaseModel):
         return self
 
 
+class ModelRoutingProfile(BaseModel):
+    """What the operator declares about a model for ``model_policy.routing``."""
+
+    model_config = ConfigDict(extra="forbid")
+    quality: int | None = Field(default=None, ge=1, le=5, description="Your own rating of the model's results, 5 is best. Unrated models rank last.")
+    tool_calling: bool = Field(default=True, description="Whether the model can call tools. An agent needs them, so a strategy never picks a model declared false.")
+
+
 class ModelConfig(BaseModel):
     """Config section for a model"""
 
@@ -153,6 +161,14 @@ class ModelConfig(BaseModel):
         ),
     )
     description: str | None = Field(..., default_factory=lambda: None, description="Description for the model")
+    locality: Literal["local", "remote", "unknown"] = Field(
+        default="unknown",
+        description="Where the model runs, as declared by the operator: 'local' (on infrastructure you control, e.g. a "
+        "model server on this host or your network), 'remote' (a third-party API) or 'unknown'. It is never inferred from "
+        "the endpoint, because a local address can proxy to a cloud API. model_policy.data_policy 'local_only' allows "
+        "only 'local'.",
+    )
+    routing: ModelRoutingProfile | None = Field(default=None, description="Facts a model strategy ranks by; see model_policy.routing.")
     use: str = Field(
         ...,
         description="Class path of the model provider(e.g. langchain_openai.ChatOpenAI)",

@@ -515,8 +515,10 @@ def prepare_project_extraction(messages: list, thread_id: str | None, user_id: s
     repository = repo or get_project_memory_repository()
     project_id = capture.get("project_id")
     state = repository.get(project_id, user_id)
+    project_only = capture.get(rule_proposals.PROJECT_ONLY) is True
     if state is None or not state["enabled"] or state["revision"] != capture.get("revision"):
-        return None
+        # Without project memory this conversation has nowhere to go.
+        return {"skip": True} if project_only else None
     versions = state.get(RULE_VERSIONS, {})
     ordinary = [{k: v for k, v in fact.items() if k != "_source"} for fact in ordinary_project_facts(state["facts"], versions)]
     # Admission checked these IDs for the originating turn. The active
@@ -536,6 +538,7 @@ def prepare_project_extraction(messages: list, thread_id: str | None, user_id: s
         return repository.apply(project_id, user_id, thread_id, state["revision"], updates, min_confidence=min_confidence, proposals=proposals, fact_sources=fact_sources, paired_proposals=paired_proposals)
 
     return {
+        "project_only": project_only,
         "instruction": (
             "An explicit Project memory pool is available for this conversation. In addition to user facts, "
             "include durable, descriptive project facts in newFacts with scope=project. This is the sole exception "

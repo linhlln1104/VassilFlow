@@ -10,7 +10,7 @@
       "usage": [
         {
           "title": "打开脚本工作流",
-          "description": "进入工作流页面，准备一个受支持的 JavaScript 工作流及其输入参数。"
+          "description": "准备 JavaScript 工作流及输入参数。保存版本时，名称限 1–80 个字符，只能使用 A–Z、a–z、0–9、下划线和连字符。"
         },
         {
           "title": "提交并查看执行过程",
@@ -22,7 +22,7 @@
         }
       ],
       "requirements": [
-        "管理员已配置可调用的 Agent 和持久化存储；Gateway 运行在 Linux 或 macOS。"
+        "管理员需配置可调用的 Agent 和持久化存储。Gateway 可在 Linux、macOS 或 Windows 上运行。Windows 需要允许工作进程加入作业对象。"
       ]
     },
     "en-US": {
@@ -31,7 +31,7 @@
       "usage": [
         {
           "title": "Open Script workflows",
-          "description": "Open the workflow page and prepare a supported JavaScript workflow and its input arguments."
+          "description": "Prepare a JavaScript workflow and its input arguments. Saved names allow 1–80 characters (A–Z, a–z, 0–9, underscores or hyphens)."
         },
         {
           "title": "Run and inspect",
@@ -43,7 +43,7 @@
         }
       ],
       "requirements": [
-        "The administrator must configure allowed Agents and persistent storage on a Linux or macOS Gateway."
+        "The administrator must configure allowed Agents and persistent storage on a Linux, macOS or Windows Gateway. On Windows the worker must be allowed to join a Job Object."
       ]
     }
   },

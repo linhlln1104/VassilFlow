@@ -91,32 +91,31 @@ def run_single_query(
         )
 
         triggered = False
-        start_time = time.time()
-        buffer = ""
+        deadline = time.monotonic() + timeout
+        buffer = b""
         # Track state for stream event detection
         pending_tool_name = None
         accumulated_json = ""
 
         try:
-            while time.time() - start_time < timeout:
+            while (remaining := deadline - time.monotonic()) > 0:
                 # Process exit does not imply its stdout pipe has been drained.
                 # Read through EOF so completed CLI responses still reach the parser.
-                ready, _, _ = select.select([process.stdout], [], [], 1.0)
-                if not ready:
+                chunk = _read_stdout(process.stdout.fileno(), remaining)
+                if chunk is None:
                     continue
 
-                chunk = os.read(process.stdout.fileno(), 8192)
                 if chunk:
-                    buffer += chunk.decode("utf-8", errors="replace")
+                    buffer += chunk
                 elif buffer:
                     # Accept a final JSON event without a terminal newline.
-                    buffer += "\n"
+                    buffer += b"\n"
                 else:
                     break
 
-                while "\n" in buffer:
-                    line, buffer = buffer.split("\n", 1)
-                    line = line.strip()
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    line = line.decode("utf-8", errors="replace").strip()
                     if not line:
                         continue
 
@@ -174,14 +173,37 @@ def run_single_query(
                     break
         finally:
             # Clean up process on any exit path (return, exception, timeout)
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+            try:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+            finally:
+                process.stdout.close()
 
         return triggered
     finally:
         if command_file.exists():
             command_file.unlink()
+
+
+def _read_stdout(fd: int, remaining: float) -> bytes | None:
+    """Read one chunk, returning None while idle and empty bytes at EOF."""
+    if os.name == "nt":
+        # Windows select only accepts sockets. Peek before reading so a
+        # silent child or a partial JSON line cannot block the timeout.
+        import _winapi
+        import msvcrt
+
+        try:
+            available, _ = _winapi.PeekNamedPipe(msvcrt.get_osfhandle(fd))
+        except BrokenPipeError:
+            return b""
+        if not available:
+            time.sleep(min(0.01, remaining))
+            return None
+    elif not select.select([fd], [], [], min(1.0, remaining))[0]:
+        return None
+    return os.read(fd, 8192)
 
 
 def run_eval(

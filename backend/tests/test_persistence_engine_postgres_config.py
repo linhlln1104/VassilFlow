@@ -354,10 +354,9 @@ async def test_init_engine_sqlite_omits_postgres_kwargs_and_keeps_wal_listener(t
 
     def _capture_listener(target, event_name):
         assert target is mock_engine.sync_engine
-        assert event_name == "connect"
 
         def _decorator(fn):
-            registered["listener"] = fn
+            registered[event_name] = fn
             return fn
 
         return _decorator
@@ -381,7 +380,8 @@ async def test_init_engine_sqlite_omits_postgres_kwargs_and_keeps_wal_listener(t
             cursor = MagicMock()
             dbapi_connection = MagicMock()
             dbapi_connection.cursor.return_value = cursor
-            listener = registered["listener"]
+            assert set(registered) == {"connect", "invalidate"}
+            listener = registered["connect"]
             listener(dbapi_connection, None)
             assert [entry.args[0] for entry in cursor.execute.call_args_list] == [
                 "PRAGMA journal_mode=WAL;",

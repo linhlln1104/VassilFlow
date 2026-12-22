@@ -65,18 +65,76 @@ export const builtinSkillPresentation: Readonly<
   },
 };
 
-export function presentSkill(skill: Skill, locale: string) {
-  const presentation =
-    skill.category === "public" &&
-    Object.hasOwn(builtinSkillPresentation, skill.name)
-      ? builtinSkillPresentation[skill.name]
-      : undefined;
-  return {
-    title: locale === "zh-CN" && presentation ? presentation.title : skill.name,
+// Vietnamese card copy for the same curated skills; the icon comes from the
+// map above. A skill missing here shows its source name and description.
+export const builtinSkillPresentationVi: Readonly<
+  Record<string, { title: string; description: string }>
+> = {
+  "deep-research": {
+    title: "Nghiên cứu chuyên sâu",
     description:
-      locale === "zh-CN" && presentation
-        ? presentation.description
-        : skill.description,
+      "Tra cứu và đối chiếu tài liệu cho các câu hỏi phức tạp, rồi tổng hợp thành báo cáo nghiên cứu có dẫn nguồn.",
+  },
+  "data-analysis": {
+    title: "Phân tích dữ liệu",
+    description:
+      "Phân tích bảng tính và dữ liệu có cấu trúc, tìm ra xu hướng và trình bày kết luận rõ ràng bằng biểu đồ.",
+  },
+  "academic-paper-review": {
+    title: "Thẩm định bài báo khoa học",
+    description:
+      "Làm rõ phương pháp, đóng góp và hạn chế của bài báo, kèm nhận xét có cấu trúc và đề xuất cải thiện.",
+  },
+  "frontend-design": {
+    title: "Thiết kế giao diện",
+    description:
+      "Thiết kế và xây dựng trang web cùng giao diện tương tác, cân bằng giữa thẩm mỹ và trải nghiệm sử dụng.",
+  },
+  "image-generation": {
+    title: "Tạo hình ảnh",
+    description:
+      "Tạo hình ảnh từ mô tả, biến ý tưởng thành tư liệu trực quan có thể xem và dùng ngay.",
+  },
+  "podcast-generation": {
+    title: "Sản xuất podcast",
+    description:
+      "Biến tài liệu và chủ đề thành nội dung podcast, từ kịch bản đến bản âm thanh hoàn chỉnh.",
+  },
+  "skill-creator": {
+    title: "Tạo kỹ năng",
+    description:
+      "Đóng gói cách làm việc của bạn thành kỹ năng tái sử dụng, giúp agent đảm nhận các tác vụ mới.",
+  },
+  "skill-reviewer": {
+    title: "Đánh giá kỹ năng",
+    description:
+      "Kiểm tra chất lượng và các vấn đề tiềm ẩn của gói kỹ năng, kèm đề xuất cải thiện cụ thể.",
+  },
+  "systematic-literature-review": {
+    title: "Tổng quan tài liệu hệ thống",
+    description:
+      "Tra cứu và sắp xếp tài liệu nghiên cứu một cách hệ thống, làm rõ chủ đề, bằng chứng và các câu hỏi còn bỏ ngỏ.",
+  },
+};
+
+export function presentSkill(skill: Skill, locale: string) {
+  const curated =
+    skill.category === "public" &&
+    Object.hasOwn(builtinSkillPresentation, skill.name);
+  const presentation = curated
+    ? builtinSkillPresentation[skill.name]
+    : undefined;
+  const localized =
+    locale === "zh-CN"
+      ? presentation
+      : locale === "vi-VN" &&
+          curated &&
+          Object.hasOwn(builtinSkillPresentationVi, skill.name)
+        ? builtinSkillPresentationVi[skill.name]
+        : undefined;
+  return {
+    title: localized ? localized.title : skill.name,
+    description: localized ? localized.description : skill.description,
     icon: presentation?.icon,
   };
 }

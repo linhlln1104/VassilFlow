@@ -6,7 +6,8 @@ touches exactly this row and never affects membership (threads reference
 ``threads_meta.project_id``). ``instructions`` is user-authored project
 context; Phase 1 stores and PATCHes it, Phase 2 injects it. There is
 no sharing/agent-config column. ``memory`` stores bounded project facts, the
-automatic-extraction switch and the user-edit fencing revision.
+automatic-extraction switch and the user-edit fencing revision. ``data_policy``
+is ``local_only`` or None; None follows the deployment's ``model_policy``.
 
 ``ProjectDocumentRow``: one row per project shelf document. ``stored_relpath``
 is a server-generated content address relative to ``users/{user_id}/projects/``
@@ -40,6 +41,7 @@ class ProjectRow(Base):
     memory: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     presentation: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    data_policy: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

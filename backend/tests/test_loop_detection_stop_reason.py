@@ -86,7 +86,11 @@ async def test_worker_surfaces_stop_reason_from_loop_detection():
 
     fetched = await run_manager.get(record.run_id)
     assert fetched is not None
-    assert fetched.status == RunStatus.success
+    assert fetched.status == RunStatus.error
+    assert fetched.error
+    failures = [c.args[2] for c in bridge.publish.await_args_list if c.args[1] == "error"]
+    assert failures == [{"name": "RunError", "message": fetched.error}]
+    bridge.publish_end.assert_awaited_once_with(record.run_id)
     assert fetched.stop_reason == "loop_capped"
 
 
@@ -153,7 +157,11 @@ async def test_worker_surfaces_stop_reason_from_token_budget():
 
     fetched = await run_manager.get(record.run_id)
     assert fetched is not None
-    assert fetched.status == RunStatus.success
+    assert fetched.status == RunStatus.error
+    assert fetched.error
+    failures = [c.args[2] for c in bridge.publish.await_args_list if c.args[1] == "error"]
+    assert failures == [{"name": "RunError", "message": fetched.error}]
+    bridge.publish_end.assert_awaited_once_with(record.run_id)
     assert fetched.stop_reason == "token_capped"
 
 
@@ -217,15 +225,20 @@ async def test_worker_surfaces_stop_reason_from_safety_finish_reason():
 
     fetched = await run_manager.get(record.run_id)
     assert fetched is not None
-    assert fetched.status == RunStatus.success
+    assert fetched.status == RunStatus.error
+    assert fetched.error
+    failures = [c.args[2] for c in bridge.publish.await_args_list if c.args[1] == "error"]
+    assert failures == [{"name": "RunError", "message": fetched.error}]
+    bridge.publish_end.assert_awaited_once_with(record.run_id)
     assert fetched.stop_reason == "safety_capped"
 
 
 @pytest.mark.asyncio
-async def test_worker_surfaces_stop_reason_from_model_length_finish_reason():
-    """The worker persists ``stop_reason=model_length_capped`` when the
-    provider caps a terminal assistant response with ``finish_reason=length``."""
+@pytest.mark.parametrize("reason", ["model_length_capped", "model_stream_interrupted"])
+async def test_worker_surfaces_stop_reason_from_model_length_finish_reason(reason):
+    """Both truncated and interrupted tool calls fail the run and its stream."""
     from vassilflow.agents.middlewares.model_length_finish_reason_middleware import ModelLengthFinishReasonMiddleware
+    from vassilflow.models.response_errors import STREAM_TRUNCATED_METADATA_KEY
 
     mw = ModelLengthFinishReasonMiddleware()
     captured_runtime: list[Any] = [None]
@@ -240,13 +253,12 @@ async def test_worker_surfaces_stop_reason_from_model_length_finish_reason():
 
             msg = AIMessage(
                 content=('<tool_call><invoke name="write_file"><path>/mnt/user-data/outputs/report.md</path><content># partial'),
-                tool_calls=[],
-                invalid_tool_calls=[],
-                response_metadata={"finish_reason": "length"},
+                tool_calls=[{"name": "write_file", "id": "incomplete", "args": {"content": "partial"}}],
+                response_metadata={"finish_reason": "length"} if reason == "model_length_capped" else {STREAM_TRUNCATED_METADATA_KEY: True},
             )
-            mw._apply({"messages": [msg]}, runtime)
-
-            yield {"messages": [msg]}
+            result = mw._apply({"messages": [msg]}, runtime)
+            assert result and not result["messages"][0].tool_calls
+            yield result
 
     run_manager = RunManager()
     record = await run_manager.create("thread-1")
@@ -266,12 +278,16 @@ async def test_worker_surfaces_stop_reason_from_model_length_finish_reason():
     )
 
     assert captured_runtime[0] is not None
-    assert captured_runtime[0].context.get("stop_reason") == "model_length_capped"
+    assert captured_runtime[0].context.get("stop_reason") == reason
 
     fetched = await run_manager.get(record.run_id)
     assert fetched is not None
-    assert fetched.status == RunStatus.success
-    assert fetched.stop_reason == "model_length_capped"
+    assert fetched.status == RunStatus.error
+    assert fetched.error
+    failures = [c.args[2] for c in bridge.publish.await_args_list if c.args[1] == "error"]
+    assert failures == [{"name": "RunError", "message": fetched.error}]
+    bridge.publish_end.assert_awaited_once_with(record.run_id)
+    assert fetched.stop_reason == reason
 
 
 @pytest.mark.asyncio
@@ -329,5 +345,9 @@ async def test_worker_surfaces_stop_reason_from_subagent_limit():
 
     fetched = await run_manager.get(record.run_id)
     assert fetched is not None
-    assert fetched.status == RunStatus.success
+    assert fetched.status == RunStatus.error
+    assert fetched.error
+    failures = [c.args[2] for c in bridge.publish.await_args_list if c.args[1] == "error"]
+    assert failures == [{"name": "RunError", "message": fetched.error}]
+    bridge.publish_end.assert_awaited_once_with(record.run_id)
     assert fetched.stop_reason == "subagent_limit_capped"

@@ -7,6 +7,9 @@ function node(tag, text = '', attrs = {}) {
 function mount(root, context) {
   const t = (en, zh) => context.locale?.startsWith('zh') ? zh : en;
   let disposed = false, selected = null, generation = 0, timer;
+  let inspection = 0, listing = 0, selectedLabel = null, launching = false;
+  const runButtons = new Map();
+  const runLabel = run => `${run.run_id.slice(0,8)} · ${run.status}`;
   const blobUrls = new Set();
   function releaseFiles(){for(const url of blobUrls)URL.revokeObjectURL(url);blobUrls.clear();}
   const sheet = node('link', '', {rel:'stylesheet',href:new URL('./style.css',import.meta.url).href});
@@ -19,6 +22,16 @@ function mount(root, context) {
   let definition = null, libraryGeneration = 0, definitionBlocked = false;
   const definitions = node('select','',{ariaLabel:t('Saved workflow version','已保存工作流版本')});
   const definitionName = node('input','',{ariaLabel:t('Workflow name','工作流名称'),placeholder:'inspection'});
+  const nameRule = t('Use 1–80 characters (A–Z, a–z, 0–9, underscores or hyphens).','名称限 1–80 个字符，只能使用 A–Z、a–z、0–9、下划线和连字符。');
+  const nameHint = node('small',nameRule,{id:'workflow-name-hint'});
+  nameHint.setAttribute('aria-live','polite');
+  definitionName.setAttribute('aria-describedby',nameHint.id);
+  function clearNameError() {
+    if(!definitionName.hasAttribute('aria-invalid'))return;
+    definitionName.removeAttribute('aria-invalid');
+    nameHint.textContent=nameRule;
+  }
+  definitionName.oninput=clearNameError;
   const library = node('div');
   async function loadDefinitions() {
     const result = await call('definitions',{});
@@ -32,19 +45,25 @@ function mount(root, context) {
       if(chosen){
         const item=await call('get_definition',chosen);
         if(version!==libraryGeneration)return;
-        script.value=item.script;definitionName.value=item.name;definition=chosen;definitionBlocked=false;
+        script.value=item.script;definitionName.value=item.name;clearNameError();definition=chosen;definitionBlocked=false;
       }
     } catch(e){if(version===libraryGeneration)notice.textContent=e.message;}
-    finally{if(version===libraryGeneration)submit.disabled=definitionBlocked;}
+    finally{if(version===libraryGeneration)submit.disabled=launching||definitionBlocked;}
   };
-  script.oninput=()=>{libraryGeneration++;definition=null;definitions.value='';definitionBlocked=false;submit.disabled=false;};
+  script.oninput=()=>{libraryGeneration++;definition=null;definitions.value='';definitionBlocked=false;submit.disabled=launching;};
   library.append(definitions,definitionName,button(t('Save workflow version','保存工作流版本'),async()=>{
+    if(!/^[A-Za-z0-9_-]{1,80}$/.test(definitionName.value)){
+      definitionName.setAttribute('aria-invalid','true');
+      nameHint.textContent=t(`Invalid workflow name. ${nameRule} Try kiem-tra-42.`,`工作流名称无效。${nameRule}例如 kiem-tra-42。`);
+      definitionName.focus();
+      return;
+    }
     const version=libraryGeneration, source=script.value;
     const saved=await call('save_definition',{name:definitionName.value,script:source});
     await loadDefinitions();
-    if(version===libraryGeneration && script.value===source){definition=saved;definitionBlocked=false;submit.disabled=false;definitions.value=JSON.stringify(saved);}
+    if(version===libraryGeneration && script.value===source){definition=saved;definitionBlocked=false;submit.disabled=launching;definitions.value=JSON.stringify(saved);}
     notice.textContent=t(`Saved ${saved.name} · ${saved.version}`,`已保存 ${saved.name} · ${saved.version}`);
-  }));
+  }),nameHint);
   const form = node('form');
   const submit = node('button',t('Launch workflow','启动工作流'),{type:'submit'});
   form.append(node('label',t('Inspectable JavaScript script','可检查的 JavaScript 脚本')),script,node('label',t('Arguments (JSON object)','参数（JSON 对象）')),args,submit);
@@ -61,22 +80,41 @@ function mount(root, context) {
     b.onclick=async()=>{b.disabled=true;try{await action();}catch(e){if(!disposed)notice.textContent=e.message;}finally{b.disabled=false;}};
     return b;
   }
-  async function list() {
-    const version=generation;
-    const result=await call('list',{});
-    if(!alive(version))return;
-    navigation.replaceChildren(node('h3',t('Recent workflows','最近工作流')));
-    for(const run of result.runs) navigation.append(button(`${run.run_id.slice(0,8)} · ${run.status}`,async()=>{selected=run.run_id;generation++;clearTimeout(timer);await show();}));
+  function selectRun(id) {
+    selected=id;selectedLabel=null;generation++;clearTimeout(timer);
+    releaseFiles();detail.replaceChildren();notice.replaceChildren();
   }
-  async function show() {
-    const version=generation, id=selected;
-    if(!id)return;
-    const run=await call('get',{run_id:id});
-    if(!alive(version)||id!==selected)return;
+  async function list() {
+    // Changing selection does not invalidate additions or removals in the list.
+    const request=++listing;
+    const result=await call('list',{});
+    if(request!==listing)return;
+    navigation.replaceChildren(node('h3',t('Recent workflows','最近工作流')));
+    runButtons.clear();
+    for(const run of result.runs) {
+      const label=run.run_id===selected && selectedLabel ? selectedLabel : runLabel(run);
+      const entry=button(label,async()=>{selectRun(run.run_id);await show();});
+      runButtons.set(run.run_id,entry);
+      navigation.append(entry);
+    }
+  }
+  async function show(version=generation) {
+    if(!alive(version)||!selected)return;
+    clearTimeout(timer);
+    // A checkpoint action can overtake a pending read for the same selection.
+    const id=selected, request=++inspection;
+    const current=()=>alive(version)&&id===selected&&request===inspection;
+    let run;
+    try {run=await call('get',{run_id:id});}
+    catch(e){if(current())throw e;return;}
+    if(!current())return;
+    selectedLabel=runLabel(run);
+    const entry=runButtons.get(id);
+    if(entry)entry.textContent=selectedLabel;
     releaseFiles();
     detail.replaceChildren(node('h3',`${run.run_id} · ${run.status}`));
-    if(['paused','waiting_approval'].includes(run.status))detail.append(button(t('Refresh checkpoint','刷新检查点'),()=>show()),node('p',t('After restart, recover this workflow before continuing its checkpoint.','重启后请先恢复工作流，再继续此检查点。')));
-    if(run.status==='recoverable')detail.append(button(t('Recover workflow','恢复工作流'),async()=>{await call('recover',{run_id:id});await show();}),button(t('Cancel workflow','取消工作流'),async()=>{await call('cancel',{run_id:id});await show();}));
+    if(['paused','waiting_approval'].includes(run.status))detail.append(button(t('Refresh checkpoint','刷新检查点'),()=>show(version)),node('p',t('After restart, recover this workflow before continuing its checkpoint.','重启后请先恢复工作流，再继续此检查点。')));
+    if(run.status==='recoverable')detail.append(button(t('Recover workflow','恢复工作流'),async()=>{await call('recover',{run_id:id});await show(version);}),button(t('Cancel workflow','取消工作流'),async()=>{await call('cancel',{run_id:id});await show(version);}));
     if(run.error)detail.append(node('p',run.error));
     detail.append(node('h4',t('Script','脚本')),node('pre',run.script),node('h4',t('Arguments and execution limits','参数和执行上限')),node('pre',JSON.stringify({definition:run.definition,configuration_revision:run.configuration_revision,args:run.args,limits:run.limits,script_hash:run.script_hash,args_hash:run.args_hash},null,2)));
     for(const step of run.steps){
@@ -95,7 +133,7 @@ function mount(root, context) {
       const canDecide=checkpoint.status==='pending' && run.status==='waiting_approval';
       if(checkpoint.status==='pending' && checkpoint.kind==='pause' && run.status==='paused'){
         review.append(button(t('Resume this checkpoint','继续此检查点'),async()=>{
-          await call('resume',{run_id:id,step_id:checkpoint.step_id,attempt:checkpoint.attempt,fingerprint:run.fingerprint});await show();
+          await call('resume',{run_id:id,step_id:checkpoint.step_id,attempt:checkpoint.attempt,fingerprint:run.fingerprint});await show(version);
         }));
       }
       if(checkpoint.kind==='humanCheckpoint'){
@@ -130,25 +168,29 @@ function mount(root, context) {
             review.append(node('a',t('Download this exact version','下载此确切版本'),{href:url,download:output.name}));
           } else review.append(node('pre',JSON.stringify(output.output,null,2)));
           if(canDecide)for(const decision of ['approve','reject'])review.append(button(decision==='approve'?t('Approve this version','确认此版本'):t('Reject this version','拒绝此版本'),async()=>{
-            await call('decide',{run_id:id,step_id:checkpoint.step_id,attempt:checkpoint.attempt,artifact_version:checkpoint.artifact_version,decision});await show();
+            await call('decide',{run_id:id,step_id:checkpoint.step_id,attempt:checkpoint.attempt,artifact_version:checkpoint.artifact_version,decision});await show(version);
           }));
         }));
       }
     }
     detail.append(node('h4',t('Progress','进度')),node('pre',run.logs.join('\n')),node('h4',t('Final result','最终结果')),node('pre',JSON.stringify(run.result,null,2)));
     if(['queued','running','cancelling','paused','waiting_approval'].includes(run.status)){
-      detail.append(button(t('Cancel workflow','取消工作流'),async()=>{await call('cancel',{run_id:id});await show();}));
-      clearTimeout(timer);if(['queued','running','cancelling'].includes(run.status))timer=setTimeout(()=>show().catch(e=>{if(!disposed)notice.textContent=e.message;}),2000);
+      detail.append(button(t('Cancel workflow','取消工作流'),async()=>{await call('cancel',{run_id:id});await show(version);}));
+      if(['queued','running','cancelling'].includes(run.status))timer=setTimeout(()=>show(version).catch(e=>{if(alive(version))notice.textContent=e.message;}),2000);
     }else{
-      detail.append(button(t('Delete retained record','删除保留记录'),async()=>{await call('delete',{run_id:id});selected=null;generation++;detail.replaceChildren();await list();}));
-      await list();
+      detail.append(button(t('Delete retained record','删除保留记录'),async()=>{
+        await call('delete',{run_id:id});
+        if(selected===id)selectRun(null);
+        runButtons.get(id)?.remove();runButtons.delete(id);
+        await list();
+      }));
     }
   }
   let pendingRequest=null;
   async function inspectAccepted(id) {
     const version=generation;
     notice.replaceChildren(node('span',t(`Workflow accepted: ${id}`,`工作流已接受：${id}`)));
-    try {await list();await show();}
+    try {await list();await show(version);}
     catch(e) {
       if(!alive(version)||selected!==id)return;
       notice.append(node('span',` · ${e.message}`),button(t('Retry inspection','重试检查'),()=>inspectAccepted(id)));
@@ -156,8 +198,9 @@ function mount(root, context) {
   }
   form.onsubmit=async event=>{
     event.preventDefault();
-    if(definitionBlocked)return;
-    submit.disabled=true;notice.textContent='';
+    if(launching||definitionBlocked)return;
+    const version=generation;
+    launching=true;submit.disabled=true;notice.textContent='';
     try{
       const value=JSON.parse(args.value);
       if(!value || Array.isArray(value)||typeof value!=='object')throw Error(t('Arguments must be an object','参数必须是对象'));
@@ -167,8 +210,9 @@ function mount(root, context) {
       const result=await call('launch',{request_id:pendingRequest.id,...source,args:value});
       // Keep the identity for unchanged input, including after accepted-launch
       // refresh failures. Refresh retries must never submit another launch.
-      selected=result.run_id;generation++;clearTimeout(timer);await inspectAccepted(result.run_id);
-    }catch(e){if(!disposed)notice.textContent=e.message;}finally{submit.disabled=definitionBlocked;}
+      if(!alive(version)){await list();return;}
+      selectRun(result.run_id);await inspectAccepted(result.run_id);
+    }catch(e){if(alive(version))notice.textContent=e.message;}finally{launching=false;submit.disabled=definitionBlocked;}
   };
   loadDefinitions().catch(e=>{if(!disposed)notice.textContent=e.message;});
   list().catch(e=>{if(!disposed)notice.textContent=e.message;});

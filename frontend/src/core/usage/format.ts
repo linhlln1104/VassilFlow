@@ -1,9 +1,39 @@
-import type { ModelUsage } from "./types";
+import type { ModelOutcome, ModelUsage } from "./types";
 
 export function modelUsageRows(models: Record<string, ModelUsage>) {
   return Object.entries(models)
     .map(([name, usage]) => ({ name, ...usage }))
     .sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name));
+}
+
+/** The verdict counts of a model as columns that add up to its runs. */
+export function outcomeColumns({ runs, verdicts }: ModelOutcome) {
+  const count = (verdict: string) => verdicts[verdict] ?? 0;
+  const passed = count("success");
+  const failed = count("failed");
+  const incomplete = count("partial");
+  const checked = passed + failed + incomplete;
+  return {
+    passed,
+    failed,
+    incomplete,
+    checked,
+    unchecked: Math.max(0, runs - checked),
+  };
+}
+
+/** "67% (2/3)": the share with the counts behind it, or null without any. */
+export function formatShare(
+  part: number,
+  whole: number,
+  locale: string,
+): string | null {
+  if (whole <= 0) return null;
+  const share = (part / whole).toLocaleString(locale, {
+    style: "percent",
+    maximumFractionDigits: 0,
+  });
+  return `${share} (${part.toLocaleString(locale)}/${whole.toLocaleString(locale)})`;
 }
 
 /** Day buckets are calendar dates, not UTC instants to shift a second time. */

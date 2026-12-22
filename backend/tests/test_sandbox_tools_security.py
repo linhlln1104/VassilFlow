@@ -2362,3 +2362,246 @@ def test_non_local_sandbox_allows_writable_paths(monkeypatch, path: str) -> None
     assert write_file_tool.func(runtime=runtime, description="write", path=path, content="hello world") == "OK"
     assert str_replace_tool.func(runtime=runtime, description="replace", path=path, old_str="world", new_str="deer") == "OK"
     assert written == [(path, "hello world"), (path, "hello deer")]
+
+
+@pytest.mark.parametrize(
+    ("name", "kwargs", "error_type"),
+    [
+        ("write_file", {"content": "x"}, "permission"),
+        ("str_replace", {"old_str": "absent", "new_str": "x"}, "not_found"),
+        ("glob", {"pattern": "**/*.md"}, "not_found"),
+        ("grep", {"pattern": "test"}, "not_found"),
+        ("ls", {}, "not_found"),
+    ],
+)
+def test_addressable_sandbox_failure_is_structured(tmp_path, monkeypatch, name, kwargs, error_type):
+    from langchain_core.messages import ToolMessage
+
+    from vassilflow.sandbox import tools
+    from vassilflow.sandbox.local.local_sandbox import PathMapping
+
+    thread_data = {**_THREAD_DATA, "outputs_path": str(tmp_path), "uploads_path": str(tmp_path.parent / "uploads"), "workspace_path": str(tmp_path.parent / "workspace")}
+    runtime = SimpleNamespace(state={"sandbox": {"sandbox_id": "local"}, "thread_data": thread_data}, context={}, tool_call_id="call-42")
+    sandbox = LocalSandbox("local", [PathMapping("/mnt/user-data/outputs", str(tmp_path))])
+    monkeypatch.setattr(tools, "ensure_sandbox_initialized", lambda runtime: sandbox)
+    monkeypatch.setattr(tools, "ensure_thread_directories_exist", lambda runtime: None)
+    if name == "write_file":
+
+        def deny(*args):
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(sandbox, "write_file", deny)
+    if name == "str_replace":
+        (tmp_path / "target").write_text("Error: ordinary file content", encoding="utf8")
+    result = getattr(tools, name + "_tool").func(runtime=runtime, path="/mnt/user-data/outputs/target", **kwargs)
+    assert isinstance(result, ToolMessage)
+    assert (result.name, result.tool_call_id, result.status) == (name, "call-42", "error")
+    assert result.additional_kwargs[tools.TOOL_META_KEY]["error_type"] == error_type
+    assert str(tmp_path) not in result.content
+
+
+@pytest.mark.parametrize("override", [{"is_subagent": True}, {"non_interactive": True}, {"is_bootstrap": True}, {"agent_name": "custom"}, {"channel_name": "github"}, {"thread_id": ""}, {"_hitl_disabled_resume_escape": True}])
+def test_project_tools_require_operator_grant_and_interactive_owner(monkeypatch, override):
+    import json
+
+    from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
+    from vassilflow.sandbox import project_tools as project
+
+    config = SimpleNamespace(sandbox=SimpleNamespace(use="vassilflow.sandbox.local:LocalSandboxProvider"))
+    ctx = {"thread_id": "t1", PROJECT_CONTEXT_KEY: {"project_id": "p1"}}
+    grant = {"user_id": "u1", "project_id": "p1", "image_id": "sha256:" + "b" * 64}
+    for invalid in ["", "{}", "broken", json.dumps([{**grant, "image_id": "python:latest"}])]:
+        monkeypatch.setenv("VASSILFLOW_PROJECT_TEST_RUNNERS", invalid)
+        assert project.project_tools(ctx, "u1", config) == []
+    monkeypatch.setenv("VASSILFLOW_PROJECT_TEST_RUNNERS", json.dumps([grant]))
+    assert project.project_tools(ctx, "u1", config) == [project.run_project_tests, project.export_project_zip]
+    assert project.project_tools(ctx, "u2", config) == []
+    assert project.project_tools({**ctx, PROJECT_CONTEXT_KEY: {"project_id": "p2"}}, "u1", config) == []
+    assert project.project_tools({**ctx, **override}, "u1", config) == []
+    assert project.project_tools(ctx, "u1", SimpleNamespace(sandbox=SimpleNamespace(use="other:Provider"))) == []
+    for tool in project.project_tools(ctx, "u1", config):
+        assert set(tool.tool_call_schema.model_json_schema()["properties"]) == {"path", "description"}
+
+
+@pytest.mark.parametrize("override", [{"is_subagent": True}, {"is_bootstrap": True}, {"channel_name": "github"}, {"thread_id": ""}, {"_hitl_disabled_resume_escape": True}])
+def test_a_host_started_run_gets_only_the_test_runner_of_its_pinned_project(monkeypatch, override):
+    """Harness search rollouts and work board steps: any agent, tests only, same operator grant."""
+    import json
+
+    from vassilflow.config import hitl_approval_config as policy
+    from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
+    from vassilflow.sandbox import project_tools as project
+
+    config = SimpleNamespace(sandbox=SimpleNamespace(use="vassilflow.sandbox.local:LocalSandboxProvider"))
+    monkeypatch.setattr(policy, "os", SimpleNamespace(name="nt", environ=os.environ))
+    monkeypatch.setenv("VASSILFLOW_WINDOWS_PROJECT_OWNER", "u1")
+    monkeypatch.setenv("VASSILFLOW_PROJECT_TEST_RUNNERS", json.dumps([{"user_id": "u1", "project_id": "p1", "image_id": "sha256:" + "b" * 64}]))
+    rollout = {"thread_id": "t1", PROJECT_TEST_CONTEXT_KEY: "p1"}
+    board = {**rollout, "agent_name": "dev", PROJECT_CONTEXT_KEY: {"project_id": "p1"}}
+    for ctx in (rollout, board):
+        assert project.project_tools(ctx, "u1", config) == [project.run_project_tests]
+        assert project.project_tools(ctx, "u2", config) == []
+        assert project.project_tools({**ctx, PROJECT_TEST_CONTEXT_KEY: "p2"}, "u1", config) == []
+        assert project.project_tools({**ctx, **override}, "u1", config) == []
+        # The tool itself re-checks: no ZIP export through a test pin.
+        assert project._project_image(ctx, "u1", testing=True) and not project._project_image(ctx, "u1")
+
+
+def test_the_project_test_runner_queues_for_a_slot_and_honours_cancel(monkeypatch):
+    from vassilflow.sandbox import project_runner
+
+    monkeypatch.setattr(project_runner, "_execute", lambda *args: "ran")
+    monkeypatch.setattr(project_runner, "_SLOTS", threading.BoundedSemaphore(1))
+    project_runner._SLOTS.acquire()
+    timer = threading.Timer(0.3, project_runner._SLOTS.release)
+    timer.start()
+    assert project_runner.run_pytest("image", b"", threading.Event()) == "ran"
+    timer.join()
+    project_runner._SLOTS.acquire()
+    cancelled = threading.Event()
+    cancelled.set()
+    with pytest.raises(InterruptedError):
+        project_runner.run_pytest("image", b"", cancelled)
+    monkeypatch.setattr(project_runner, "_SLOT_WAIT", 0)
+    with pytest.raises(TimeoutError):
+        project_runner.run_pytest("image", b"", threading.Event())
+
+
+def test_pytest_runner_limits_and_local_only_command(tmp_path):
+    from vassilflow.sandbox import project_runner
+
+    args = project_runner._command("sha256:" + "0" * 64, tmp_path / "id")
+    for flag in ["--network=none", "--read-only", "--user=65534:65534", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--rm", "--pull=never", "--pids-limit=64", "--memory=512m"]:
+        assert flag in args
+    assert not any(arg.startswith(("--mount", "--volume", "--publish", "--privileged", "--env-file")) for arg in args)
+    with pytest.raises(ValueError):
+        project_runner._command("--privileged", tmp_path / "id")
+    cancelled = threading.Event()
+    cancelled.set()
+    with pytest.raises(InterruptedError):
+        project_runner.run_pytest("sha256:" + "0" * 64, b"", cancelled)
+
+
+def test_project_snapshot_limits_and_hard_links(tmp_path, monkeypatch):
+    from vassilflow.sandbox import project_tools as project
+
+    source = tmp_path / "project"
+    source.mkdir()
+    target = source / "test.py"
+    target.write_bytes(b"123")
+    with monkeypatch.context() as patcher:
+        patcher.setattr(project, "_MAX_BYTES", 2)
+        with pytest.raises(OverflowError):
+            project._snapshot(source, thread_data=_THREAD_DATA)
+    os.link(target, tmp_path / "alias")
+    with pytest.raises(PermissionError):
+        project._snapshot(source, thread_data=_THREAD_DATA)
+
+
+def test_project_snapshot_never_follows_links(tmp_path):
+    from support.symlinks import link_directory
+
+    from vassilflow.sandbox import project_tools as project
+
+    source = tmp_path / "project"
+    source.mkdir()
+    link_directory(source / "link", tmp_path)
+    with pytest.raises(PermissionError):
+        project._snapshot(source, thread_data=_THREAD_DATA)
+
+
+@pytest.mark.parametrize("project_id", ["p1", "other-project"])
+def test_windows_project_access_follows_interactive_owner_and_image_policy(monkeypatch, project_id):
+    from vassilflow.config import hitl_approval_config as policy
+    from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
+    from vassilflow.sandbox import project_tools as project
+
+    config = SimpleNamespace(sandbox=SimpleNamespace(use="vassilflow.sandbox.local:LocalSandboxProvider"))
+    ctx = {"thread_id": "t1", PROJECT_CONTEXT_KEY: {"project_id": project_id}}
+    monkeypatch.setattr(policy, "os", SimpleNamespace(name="nt", environ=os.environ))
+    monkeypatch.delenv("VASSILFLOW_PROJECT_TEST_RUNNERS", raising=False)
+    monkeypatch.setenv("VASSILFLOW_WINDOWS_PROJECT_OWNER", "default")
+    assert not project.project_tools(ctx, "default", config)
+    monkeypatch.setenv("VASSILFLOW_WINDOWS_PROJECT_OWNER", "u1")
+    monkeypatch.setenv("VASSILFLOW_WINDOWS_SERVICE_IMAGE", "latest")
+    assert [tool.name for tool in project.project_tools(ctx, "u1", config)] == ["publish_to_desktop", "windows_project_command"]
+    monkeypatch.setenv("VASSILFLOW_WINDOWS_SERVICE_IMAGE", "sha256:" + "a" * 64)
+    tools = project.project_tools(ctx, "u1", config)
+    assert len(tools) == 4
+    for tool in tools:
+        assert not {"runtime", "user_id", "image", "script", "destination", "project_id", "port"} & set(tool.tool_call_schema.model_json_schema()["properties"])
+    assert not project.project_tools(ctx, "u2", config)
+    assert not project.project_tools({"thread_id": "t1"}, "u1", config)
+    for flag in ("non_interactive", "is_subagent", "agent_name", "channel_name", "is_bootstrap"):
+        assert not project.project_tools({**ctx, flag: True}, "u1", config)
+
+
+def test_windows_copy_is_exclusive_and_rejects_shortcuts(tmp_path, monkeypatch):
+    from vassilflow.sandbox import project_tools, project_windows
+
+    monkeypatch.setattr(project_windows, "_desktop", lambda: tmp_path)
+    folder = tmp_path / "input"
+    folder.mkdir()
+    (folder / "file.txt").write_bytes(b"test")
+    data, *_ = project_tools._snapshot(folder, thread_data=_THREAD_DATA)
+    cancelled = threading.Event()
+    project_windows._publish(data, ("export", "copy"), cancelled)
+    saved = tmp_path / "export" / "copy" / "file.txt"
+    assert saved.read_bytes() == b"test"
+    saved.write_bytes(b"old copy")
+    with pytest.raises(FileExistsError):
+        project_windows._publish(data, ("export", "copy"), cancelled)
+    assert saved.read_bytes() == b"old copy"
+    (folder / "shortcut.LNK").write_bytes(b"test")
+    data, *_ = project_tools._snapshot(folder, thread_data=_THREAD_DATA)
+    with pytest.raises(PermissionError):
+        project_windows._publish(data, ("export", "new"), cancelled)
+    assert not (tmp_path / "export" / "new").exists()
+
+
+def test_windows_service_never_exposes_docker_network_or_shell(tmp_path):
+    from vassilflow.sandbox import project_service as service
+
+    image = "sha256:" + "a" * 64
+    for invalid in ("app:app --host", "--privileged", "app:app;bash", "../app:app", "a:b()"):
+        with pytest.raises(ValueError):
+            service.service_command(image, tmp_path / "cid", invalid)
+    for entry in ("static", "app.main:app"):
+        args = service.service_command(image, tmp_path / "cid", entry)
+        assert {"--rm", "--network=none", "--user=65534:65534", "--pull=never", "--read-only", "--cap-drop=ALL", "--memory=512m"} <= set(args)
+        assert not any(arg.startswith(("--mount", "--volume", "--publish", "--privileged", "--env-file")) for arg in args)
+        assert args[-1] == entry
+    with pytest.raises(PermissionError):
+        service.stop_service(("other", "thread", "incarnation", "project"), "f" * 16)
+
+
+@pytest.mark.parametrize("site", ["same-site", "cross-site"])
+def test_windows_preview_allows_top_level_navigation_only(site):
+    from vassilflow.sandbox.project_service import _allowed_request
+
+    host = "127.0.0.1:50199"
+    nav = {"Host": host, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": site}
+    assert _allowed_request(host, "GET", nav)
+    assert not _allowed_request(host, "GET", {**nav, "Sec-Fetch-Mode": "cors"})
+    assert not _allowed_request(host, "GET", {**nav, "Sec-Fetch-Dest": "iframe"})
+    assert not _allowed_request(host, "GET", {**nav, "Host": "example.org"})
+    assert not _allowed_request(host, "POST", nav)
+    assert not _allowed_request(host, "POST", {"Host": host, "Origin": "http://127.0.0.1:2026"})
+    assert _allowed_request(host, "POST", {"Host": host, "Origin": "http://" + host, "Sec-Fetch-Site": "same-origin"})
+
+
+@pytest.mark.parametrize("invalid", ["bad", "[]", '{"list":"Get-Date"}', '{"x":"line1\\nline2"}', '{"cmd test":"dir"}', '{"x":42}'])
+def test_windows_command_registry_is_operator_controlled(monkeypatch, invalid):
+    from vassilflow.sandbox import project_windows as win
+
+    env = "VASSILFLOW_WINDOWS_PROJECT_COMMANDS"
+    monkeypatch.setenv(env, invalid)
+    assert win._commands() == win._COMMANDS
+    monkeypatch.setenv(env, '{"project_size":"Get-ChildItem -File -Recurse | Measure-Object Length -Sum"}')
+    assert "project_size" in win.windows_tools()[1].description
+    assert "Measure-Object" not in win.windows_tools()[1].description
+    assert "project_size" not in win.windows_project_command.description
+    with pytest.raises(PermissionError):
+        win._powershell(b"", "project_size", "Get-Date", threading.Event())
+    with pytest.raises(PermissionError):
+        win._powershell(b"", "unknown", "Get-Date", threading.Event())

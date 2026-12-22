@@ -36,7 +36,10 @@ with a reason when the binary is missing.
   behavior changes.
 - **Scripts run as copies in a temporary checkout.** Never swap sources in the
   working tree during a test, and never let a test read the developer's own
-  `config.yaml`, `.env` or runtime home.
+  `config.yaml`, `.env` or runtime home. `conftest.py` gives the session a
+  temporary home and hides the repository's `config.yaml`, but the default
+  `sqlite_dir` is relative to the working directory: a test that opens SQLite
+  passes a temporary `sqlite_dir`, or it opens the developer's database.
 
 ## Concurrency and timing
 

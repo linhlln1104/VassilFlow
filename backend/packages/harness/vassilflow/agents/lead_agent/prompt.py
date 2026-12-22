@@ -23,7 +23,8 @@ from vassilflow.config.subagents_config import (
 )
 from vassilflow.constants import DEFAULT_SKILLS_CONTAINER_PATH
 from vassilflow.skills.describe import format_skills_readonly_guidance
-from vassilflow.skills.storage import get_or_new_skill_storage, get_or_new_user_skill_storage
+from vassilflow.skills.storage import UserScopedSkillStorage, get_or_new_skill_storage, get_or_new_user_skill_storage
+from vassilflow.skills.storage.user_scoped_skill_storage import skill_state_snapshot
 from vassilflow.skills.types import Skill, SkillCategory
 from vassilflow.subagents import get_available_subagent_names
 from vassilflow.tools.builtins.tool_search import get_deferred_tools_prompt_section
@@ -47,7 +48,7 @@ _ENABLED_SKILLS_BY_CONFIG_CACHE_MAXSIZE = 256
 _ENABLED_SKILLS_REFRESH_WAIT_TIMEOUT_SECONDS = 5.0
 _enabled_skills_lock = threading.Lock()
 _enabled_skills_cache: list[Skill] | None = None
-_enabled_skills_by_config_cache: "OrderedDict[tuple[int, str], tuple[object, list[Skill]]]" = OrderedDict()  # noqa: UP037
+_enabled_skills_by_config_cache: OrderedDict[tuple[int, str | None], tuple[object, frozenset[str] | None, list[Skill]]] = OrderedDict()
 _enabled_skills_refresh_active = False
 _enabled_skills_refresh_version = 0
 _enabled_skills_refresh_event = threading.Event()
@@ -59,7 +60,7 @@ class _EnabledSkillsLoad:
 
 
 # A record's identity is the user's current generation while loads are in flight.
-_enabled_skills_in_flight: dict[str, _EnabledSkillsLoad] = {}
+_enabled_skills_in_flight: dict[str | None, _EnabledSkillsLoad] = {}
 
 
 @dataclass
@@ -321,35 +322,41 @@ def get_enabled_skills_for_config(
         return _get_enabled_skills()
 
     _check_shared_skills_cache_reset()
-    cache_scope = user_id or "default"
-    cache_key = (id(app_config), cache_scope)
+    user_storage = get_or_new_user_skill_storage(user_id, app_config=app_config) if user_id else None
+    # A transient settings failure does not publish a reset. Recheck the
+    # small settings file outside the lock, without rescanning SKILL.md.
+    with skill_state_snapshot(user_storage) as disabled:
+        return _get_cached_config_skills(app_config, user_id, user_storage, disabled)
+
+
+def _get_cached_config_skills(app_config: AppConfig, user_id: str | None, user_storage: SkillStorage | None, disabled: frozenset[str] | None) -> list[Skill]:
+    # The literal user "default" has a private catalog. None is global.
+    cache_key = (id(app_config), user_id)
     with _enabled_skills_lock:
         cached = _enabled_skills_by_config_cache.get(cache_key)
         if cached is not None:
-            cached_config, cached_skills = cached
-            if cached_config is app_config:
+            cached_config, cached_disabled, cached_skills = cached
+            if cached_config is app_config and cached_disabled == disabled:
                 # LRU touch: move the entry to the end so it survives the
                 # next eviction cycle.
                 _enabled_skills_by_config_cache.move_to_end(cache_key)
                 return list(cached_skills)
         load_version = _enabled_skills_refresh_version
-        load = _enabled_skills_in_flight.setdefault(cache_scope, _EnabledSkillsLoad())
+        load = _enabled_skills_in_flight.setdefault(user_id, _EnabledSkillsLoad())
         load.pending += 1
 
     skills = None
     try:
-        if user_id:
-            skills = list(get_or_new_user_skill_storage(user_id, app_config=app_config).load_skills(enabled_only=True))
-        else:
-            skills = list(get_or_new_skill_storage(app_config=app_config).load_skills(enabled_only=True))
+        storage = user_storage if user_storage is not None else get_or_new_skill_storage(app_config=app_config)
+        skills = list(storage.load_skills(enabled_only=True))
     finally:
         with _enabled_skills_lock:
             load.pending -= 1
-            if _enabled_skills_in_flight.get(cache_scope) is load:
+            if _enabled_skills_in_flight.get(user_id) is load:
                 if load.pending == 0:
-                    del _enabled_skills_in_flight[cache_scope]
+                    del _enabled_skills_in_flight[user_id]
                 if skills is not None and _enabled_skills_refresh_version == load_version:
-                    _enabled_skills_by_config_cache[cache_key] = (app_config, skills)
+                    _enabled_skills_by_config_cache[cache_key] = (app_config, disabled, skills)
                     # Evict the least-recently-used entries when we exceed the cap.
                     while len(_enabled_skills_by_config_cache) > _ENABLED_SKILLS_BY_CONFIG_CACHE_MAXSIZE:
                         _enabled_skills_by_config_cache.popitem(last=False)
@@ -1004,7 +1011,12 @@ def get_skills_prompt_section(
     all_skills = storage.load_skills(enabled_only=False)
     disabled_skills = [s for s in all_skills if not s.enabled]
 
-    skills = get_enabled_skills_for_config(app_config, user_id=user_id, skill_storage=skill_storage)
+    # The user's full listing already incorporates the current settings.
+    # Reading again could advertise a skill as both enabled and disabled.
+    if isinstance(storage, UserScopedSkillStorage):
+        skills = [s for s in all_skills if s.enabled]
+    else:
+        skills = get_enabled_skills_for_config(app_config, user_id=user_id, skill_storage=skill_storage)
 
     if not skills and not disabled_skills and not skill_evolution_enabled:
         return ""
@@ -1159,7 +1171,9 @@ def apply_prompt_template(
     interaction_policy: RunInteractionPolicy | None = None,
     bash_available: bool = True,
     background_task_available: bool = False,
+    project_capabilities: frozenset[str] = frozenset(),
     batch_enabled: bool = True,
+    harness_overlay: object = None,
 ) -> str:
     interaction_policy = interaction_policy or RunInteractionPolicy.interactive()
     # Include subagent section only if enabled (from runtime parameter)
@@ -1276,6 +1290,28 @@ def apply_prompt_template(
         else "- No `bash` tool is bound: work out results directly and write them with `write_file` instead of saving helper scripts"
     )
 
+    workspace_scripts_guidance += (
+        "\n- A file saved to this chat stays in its workspace or outputs. Use only listed writable paths. "
+        "present_files delivers files for preview or download. It cannot install software, launch an app or publish a service."
+        "\n- Report tests as run only after observing their results for the current files. "
+        "Report a service as running only after a live check of its address. If a required capability is missing, "
+        "explain the limitation before proceeding. Leave failed or unverified work open."
+    )
+    if "run_project_tests" in project_capabilities:
+        workspace_scripts_guidance += (
+            "\n- Use run_project_tests directly to run pytest on the current Python project directory in an isolated offline copy. Read the exit code and failures, then test again after edits. The runner stops on completion."
+        )
+    if "export_project_zip" in project_capabilities:
+        workspace_scripts_guidance += "\n- For a downloadable project, use export_project_zip and present the returned path."
+    if "publish_to_desktop" in project_capabilities:
+        workspace_scripts_guidance += (
+            "\n- For an explicit request to copy a file or folder to the Windows Desktop, use publish_to_desktop. For Windows file listing or SHA-256, use windows_project_command. "
+            "Each uses a snapshot of this chat's workspace or outputs. Call one at a time. Wait for its approval card and verified result. Never retry a rejection, claim blanket permission or substitute bash."
+        )
+    if "deploy_project_service" in project_capabilities:
+        workspace_scripts_guidance += (
+            "\n- For a requested local service, use deploy_project_service on the app folder. Report its verified HTTP status, URL and lifetime. Use stop_project_service in this chat to remove it. Each action needs a fresh approval card."
+        )
     # Build and return the fully static system prompt.
     # Memory and current date are injected per-turn via DynamicContextMiddleware
     # as a <system-reminder> in the first HumanMessage, keeping this prompt
@@ -1298,5 +1334,13 @@ def apply_prompt_template(
         acp_section=acp_and_mounts_section,
         workspace_scripts_guidance=workspace_scripts_guidance,
     )
+    if harness_overlay is not None:
+        # Server-pinned per-run harness (harness search, approved project
+        # harness). It sits inside the operator overlay, which keeps the last word.
+        from vassilflow.harness_search.overlay import render_section
+
+        section = render_section(harness_overlay)
+        if section:
+            rendered_prompt = f"{rendered_prompt}\n\n{section}"
     overlay = getattr(app_config, "lead_prompt_overlay", None)
     return overlay.apply(rendered_prompt) if overlay is not None else rendered_prompt

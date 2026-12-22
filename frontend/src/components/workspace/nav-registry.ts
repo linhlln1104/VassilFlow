@@ -3,6 +3,8 @@ import {
   BotIcon,
   CalendarClock,
   ChartColumn,
+  InboxIcon,
+  SquareKanbanIcon,
   MessageSquarePlus,
   MessagesSquare,
   SearchIcon,
@@ -139,5 +141,35 @@ export const NAV_ITEMS: readonly NavItemDefinition[] = [
       href: "/workspace/capabilities",
       matches: (pathname) => pathname.startsWith("/workspace/capabilities"),
     },
+  },
+  {
+    key: "work",
+    configurable: true,
+    defaultGroup: "primary",
+    order: 60,
+    label: (t) => t.sidebar.work,
+    icon: SquareKanbanIcon,
+    target: {
+      kind: "link",
+      href: "/workspace/work",
+      matches: (pathname) =>
+        pathname.startsWith("/workspace/work") &&
+        !pathname.startsWith("/workspace/work/inbox"),
+    },
+    isEnabled: (ctx) => ctx.workBoard === true && !ctx.staticMode,
+  },
+  {
+    key: "inbox",
+    configurable: true,
+    defaultGroup: "primary",
+    order: 70,
+    label: (t) => t.sidebar.inbox,
+    icon: InboxIcon,
+    target: {
+      kind: "link",
+      href: "/workspace/work/inbox",
+      matches: (pathname) => pathname.startsWith("/workspace/work/inbox"),
+    },
+    isEnabled: (ctx) => ctx.workBoard === true && !ctx.staticMode,
   },
 ];

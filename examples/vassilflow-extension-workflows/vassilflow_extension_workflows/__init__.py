@@ -65,8 +65,8 @@ def install(registry, config):
     if not isinstance(agents, list) or len(agents) > 32 or any(not isinstance(a, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", a) for a in agents) or len(set(agents)) != len(agents):
         raise ValueError("agents must be a bounded, unique operator allowlist")
     resolved["agents"] = agents
-    if enabled and (os.name != "posix" or not agents or not isinstance(config.get("storage_path"), str) or not Path(config["storage_path"]).is_absolute()):
-        raise ValueError("Enabled workflows require POSIX, an absolute storage_path and allowed agents")
+    if enabled and (os.name not in {"posix", "nt"} or not agents or not isinstance(config.get("storage_path"), str) or not Path(config["storage_path"]).is_absolute()):
+        raise ValueError("Enabled workflows require POSIX or Windows, an absolute storage_path and allowed agents")
     workflows = Workflows(resolved)
     id_schema = {
         "type": "object",

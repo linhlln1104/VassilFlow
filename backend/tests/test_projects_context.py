@@ -36,12 +36,13 @@ def user_a():
 
 class TestResolveProjectContext:
     @pytest.mark.anyio
-    async def test_assigned_thread_resolves_pinned_snapshot(self, repos, user_a):
+    @pytest.mark.parametrize("allow_missing_thread", [False, True])
+    async def test_assigned_thread_resolves_pinned_snapshot(self, repos, user_a, allow_missing_thread):
         thread_store, project_repo = repos
         project = await project_repo.create(name="Roadmap", instructions="Prefer boring solutions.")
         await thread_store.create("t1", project_id=project["id"])
 
-        snapshot = await resolve_project_context(thread_store, project_repo, "t1")
+        snapshot = await resolve_project_context(thread_store, project_repo, "t1", allow_missing_thread=allow_missing_thread)
 
         assert snapshot == {
             "project_id": project["id"],
@@ -135,7 +136,8 @@ class TestResolveProjectContext:
         assert "unassigned" in caplog.text
 
     @pytest.mark.anyio
-    async def test_store_error_degrades_with_warning(self, user_a, caplog):
+    @pytest.mark.parametrize("allow_missing_thread", [False, True])
+    async def test_store_error_degrades_with_warning(self, user_a, caplog, allow_missing_thread):
         class _BoomStore:
             async def get(self, thread_id, **kwargs):
                 raise RuntimeError("database is down")
@@ -145,7 +147,7 @@ class TestResolveProjectContext:
                 raise AssertionError("must not be reached")
 
         with caplog.at_level(logging.WARNING):
-            snapshot = await resolve_project_context(_BoomStore(), _Repo(), "t1")
+            snapshot = await resolve_project_context(_BoomStore(), _Repo(), "t1", allow_missing_thread=allow_missing_thread)
 
         assert snapshot is None
         assert "unassigned" in caplog.text

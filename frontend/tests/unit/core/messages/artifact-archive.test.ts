@@ -21,6 +21,24 @@ function presentFiles(id: string, runId: string, filepaths: string[]): Message {
 }
 
 describe("artifact archive display placement", () => {
+  test("skips inherited history groups but keeps a new run in the branch", () => {
+    const files = [
+      "/mnt/user-data/outputs/a.txt",
+      "/mnt/user-data/outputs/b.txt",
+    ];
+    const groups = getMessageGroups([
+      presentFiles("parent", "branch-seed-thread-1-2", files),
+      presentFiles("legacy", "checkpoint-seed-thread-1-1", files),
+      presentFiles("local", "branch-run", files),
+    ]);
+
+    expect(getArtifactArchiveCandidatesByGroupIndex(groups)).toEqual([
+      undefined,
+      undefined,
+      { runId: "branch-run" },
+    ]);
+  });
+
   test("anchors one archive action after a run's final file presentation", () => {
     const groups = getMessageGroups([
       presentFiles("first", "run-1", ["/mnt/user-data/outputs/a.txt"]),

@@ -33,6 +33,8 @@ type SidecarContextValue = {
   activeReferences: SidecarReference[];
   conversationQuotes: SidecarReference[];
   parentThreadId: string;
+  /** The parent chat's project, whose data policy covers the side chat. */
+  projectId?: string | null;
   context: ThreadStreamOptions["context"];
   setContext: (context: ThreadStreamOptions["context"]) => void;
   isMock?: boolean;
@@ -59,11 +61,13 @@ const SidecarContextObject = createContext<SidecarContextValue | null>(null);
 export function SidecarProvider({
   children,
   parentThreadId,
+  projectId,
   context,
   isMock,
 }: {
   children: ReactNode;
   parentThreadId: string;
+  projectId?: string | null;
   context: ThreadStreamOptions["context"];
   isMock?: boolean;
 }) {
@@ -262,6 +266,7 @@ export function SidecarProvider({
       activeReferences,
       conversationQuotes,
       parentThreadId,
+      projectId,
       context: sidecarContext,
       setContext: setSidecarContext,
       isMock,
@@ -292,6 +297,7 @@ export function SidecarProvider({
       openSelectedText,
       openSidecar,
       parentThreadId,
+      projectId,
       restoreSidecarThread,
       sidecarContext,
       sidecarThreadId,

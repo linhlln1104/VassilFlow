@@ -52,6 +52,10 @@ make test-blocking-io
 - Always finish terminal cleanup of streams, journals and graph references.
 - Provider tool-call IDs are not ownership IDs; use server-generated execution
   IDs for registry, polling, cancellation and cleanup.
+- **The worker keeps its own server-owned key list.** It drops those keys from
+  the caller's context and re-pins the admitted values in
+  `_pin_admission_project_context`. A server-owned key added only to the
+  Gateway's strip list, such as the harness overlay, never reaches the agent.
 
 ## Run events and journal
 

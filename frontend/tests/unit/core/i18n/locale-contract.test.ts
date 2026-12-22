@@ -3,7 +3,11 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "@rstest/core";
 
-import { SUPPORTED_LOCALES } from "@/core/i18n/locale";
+import {
+  getLocaleByLang,
+  normalizeLocale,
+  SUPPORTED_LOCALES,
+} from "@/core/i18n/locale";
 
 describe("UI locale contract", () => {
   it("supports the same locales as the Gateway and DeerMem", () => {
@@ -17,5 +21,25 @@ describe("UI locale contract", () => {
     expect([...SUPPORTED_LOCALES].sort()).toEqual(
       Object.keys(contract.languages).sort(),
     );
+  });
+
+  it.each([
+    ["vi", "vi-VN"],
+    ["vi-VN", "vi-VN"],
+    ["VI-vn", "vi-VN"],
+    ["zh", "zh-CN"],
+    ["zh-TW", "zh-CN"],
+    ["en-GB", "en-US"],
+    ["fr-FR", "en-US"],
+    ["", "en-US"],
+    [null, "en-US"],
+  ] as const)("normalizes %s to %s", (input, expected) => {
+    expect(normalizeLocale(input)).toBe(expected);
+  });
+
+  it("maps a bare language code to its locale", () => {
+    expect(getLocaleByLang("vi")).toBe("vi-VN");
+    expect(getLocaleByLang("zh")).toBe("zh-CN");
+    expect(getLocaleByLang("fr")).toBe("en-US");
   });
 });

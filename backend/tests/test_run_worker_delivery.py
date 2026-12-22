@@ -1764,3 +1764,78 @@ async def test_delivery_failure_run_end_mirrors_the_error_status(monkeypatch):
     ends = await store.list_events("thread-1", record.run_id, event_types=["run.end"])
     assert len(ends) == 1
     assert ends[0]["metadata"]["status"] == "error"
+
+
+async def _verification_events(store: MemoryRunEventStore, thread_id: str, run_id: str) -> list[dict]:
+    events = await store.list_events(thread_id, run_id)
+    return [e for e in events if e["event_type"] == "run.verification"]
+
+
+@pytest.mark.anyio
+async def test_verification_verdict_is_built_from_recorded_evidence():
+    from vassilflow.runtime.runs.verification import RUN_EVIDENCE_CONTEXT_KEY
+
+    run_manager = RunManager()
+    record = await run_manager.create("thread-1")
+    store = MemoryRunEventStore()
+
+    class DummyAgent:
+        async def astream(self, graph_input, config=None, stream_mode=None, subgraphs=False):
+            # The write-check middleware records into the graph runtime's context,
+            # which is the worker's own runtime_ctx (config["context"] is a copy).
+            config["configurable"]["__pregel_runtime"].context[RUN_EVIDENCE_CONTEXT_KEY] = {
+                "seq": 2,
+                "writes": {"/w/app.js": {"seq": 1, "tool": "write_file"}},
+                "checks": {"/w/app.js": {"seq": 1, "ok": False, "error": "line 3: SyntaxError", "checker": "node"}},
+                "tests": [{"seq": 2, "tool": "bash", "outcome": "passed"}],
+            }
+            yield {"messages": []}
+
+    await run_agent(
+        _make_bridge(),
+        run_manager,
+        record,
+        ctx=RunContext(checkpointer=None, event_store=store),
+        agent_factory=lambda *, config: DummyAgent(),
+        graph_input={},
+        config={},
+    )
+    await asyncio.sleep(0)
+
+    verification = await _verification_events(store, "thread-1", record.run_id)
+    assert len(verification) == 1
+    content = verification[0]["content"]
+    assert verification[0]["category"] == "outputs"
+    assert content["verdict"] == "failed" and content["reasons"] == ["syntax_errors"]
+    assert content["files_failing"] == [{"path": "/w/app.js", "error": "line 3: SyntaxError"}]
+    assert (await run_manager.get(record.run_id)).status == RunStatus.success
+
+
+@pytest.mark.anyio
+async def test_verification_verdict_without_output_is_unverified_and_can_be_disabled():
+    from vassilflow.config.write_check_config import WriteCheckConfig
+
+    class DummyAgent:
+        async def astream(self, graph_input, config=None, stream_mode=None, subgraphs=False):
+            yield {"messages": []}
+
+    for verdict_enabled, expected in ((True, 1), (False, 0)):
+        run_manager = RunManager()
+        record = await run_manager.create("thread-1")
+        store = MemoryRunEventStore()
+        app_config = AppConfig(sandbox=SandboxConfig(use="test"), write_check=WriteCheckConfig(verdict_enabled=verdict_enabled))
+        await run_agent(
+            _make_bridge(),
+            run_manager,
+            record,
+            ctx=RunContext(checkpointer=None, event_store=store, app_config=app_config),
+            agent_factory=lambda *, config: DummyAgent(),
+            graph_input={},
+            config={},
+        )
+        await asyncio.sleep(0)
+        verification = await _verification_events(store, "thread-1", record.run_id)
+        assert len(verification) == expected
+        if expected:
+            assert verification[0]["content"]["verdict"] == "unverified"
+            assert verification[0]["content"]["reasons"] == ["no_checkable_output"]

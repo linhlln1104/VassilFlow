@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
 
-from vassilflow.models.response_errors import STREAM_TRUNCATED_METADATA_KEY, EmptyModelResponseError
+from vassilflow.models.response_errors import MAX_PROGRESS_LABEL_CHARS, PROGRESS_TOOLS, STREAM_TRUNCATED_METADATA_KEY, EmptyModelResponseError, RunawayToolDescriptionError
 
 
 class OpenAIEmptyChoicesMixin:
@@ -23,17 +23,91 @@ class OpenAIEmptyChoicesMixin:
         return super()._create_chat_result(response, generation_info=generation_info)
 
 
+class _ProgressLabel:
+    """Scan fragmented JSON once, retaining only the current top-level key."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.string = False
+        self.escaped = False
+        self.unicode_digits: str | None = None
+        self.key = ""
+        self.reading_key = False
+        self.expect_key = False
+        self.label = False
+        self.size = 0
+
+    def feed(self, fragment: str) -> None:
+        for char in fragment:
+            if self.string:
+                if self.unicode_digits is not None:
+                    self.unicode_digits += char
+                    if len(self.unicode_digits) < 4:
+                        continue
+                    try:
+                        char = chr(int(self.unicode_digits, 16))
+                    except ValueError:
+                        # Leave malformed escapes to the provider parser.
+                        char = "?"
+                    self.unicode_digits = None
+                elif self.escaped:
+                    self.escaped = False
+                    if char == "u":
+                        self.unicode_digits = ""
+                        continue
+                elif char == "\\":
+                    self.escaped = True
+                    continue
+                elif char == '"':
+                    self.string = False
+                    self.label = False
+                    self.expect_key = False
+                    continue
+                if self.reading_key and len(self.key) <= len("description"):
+                    self.key += char
+                if self.label:
+                    self.size += 1
+                    if self.size > MAX_PROGRESS_LABEL_CHARS:
+                        raise RunawayToolDescriptionError
+            elif char == '"':
+                self.string = True
+                self.reading_key = self.depth == 1 and self.expect_key
+                self.label = self.depth == 1 and not self.reading_key and self.key == "description"
+                if self.reading_key:
+                    self.key = ""
+                self.size = 0
+            elif char in "{[":
+                self.depth += 1
+                self.expect_key = self.depth == 1 and char == "{"
+            elif char in "}]":
+                self.depth -= 1
+            elif char == "," and self.depth == 1:
+                self.expect_key = True
+
+
 class _StreamEndTracker:
     """Track whether a streamed reply carried tool calls and whether it finished."""
 
     def __init__(self) -> None:
         self.saw_tool_call = False
         self.saw_finish_reason = False
+        self.labels: dict[int, _ProgressLabel] = {}
 
     def observe(self, chunk: ChatGenerationChunk) -> None:
         message = chunk.message
         if getattr(message, "tool_call_chunks", None):
             self.saw_tool_call = True
+            for part in message.tool_call_chunks:
+                index = part.get("index")
+                if index is None:
+                    index = 0
+                if not isinstance(index, int):
+                    continue
+                name = part.get("name")
+                if isinstance(name, str) and name in PROGRESS_TOOLS and index not in self.labels:
+                    self.labels[index] = _ProgressLabel()
+                if index in self.labels and isinstance(part.get("args"), str):
+                    self.labels[index].feed(part["args"])
         for metadata in (chunk.generation_info, getattr(message, "response_metadata", None)):
             if not isinstance(metadata, dict):
                 continue
@@ -65,17 +139,27 @@ class OpenAIStreamTruncationMixin:
 
     def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
         tracker = _StreamEndTracker()
-        for chunk in super()._stream(*args, **kwargs):
-            tracker.observe(chunk)
-            yield chunk
+        stream = super()._stream(*args, **kwargs)
+        try:
+            for chunk in stream:
+                tracker.observe(chunk)
+                yield chunk
+        finally:
+            if close := getattr(stream, "close", None):
+                close()
         if (marker := tracker.marker()) is not None:
             yield marker
 
     async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
         tracker = _StreamEndTracker()
-        async for chunk in super()._astream(*args, **kwargs):
-            tracker.observe(chunk)
-            yield chunk
+        stream = super()._astream(*args, **kwargs)
+        try:
+            async for chunk in stream:
+                tracker.observe(chunk)
+                yield chunk
+        finally:
+            if close := getattr(stream, "aclose", None):
+                await close()
         if (marker := tracker.marker()) is not None:
             yield marker
 

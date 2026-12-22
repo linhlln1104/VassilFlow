@@ -52,10 +52,9 @@ async def producer_pg():
 @pytest.mark.asyncio
 async def test_writer_first_takeover_waits_for_real_event_commit(producer_pg):
     db = producer_pg
-    writer, writer_pid = await db.actors.start("writer_locked")
+    (writer, writer_pid), (taker, taker_pid) = await db.actors.start_pair("writer_locked", "takeover")
     writer.send("go")
     assert (await receive(writer))["stage"] == "admitted"
-    taker, taker_pid = await db.actors.start("takeover")
     taker.send("go")
     await db.actors.blocked(taker_pid, writer_pid)
     writer.send("go")
@@ -68,10 +67,9 @@ async def test_writer_first_takeover_waits_for_real_event_commit(producer_pg):
 @pytest.mark.asyncio
 async def test_takeover_first_writer_waits_then_rejects_old_epoch(producer_pg):
     db = producer_pg
-    taker, taker_pid = await db.actors.start("takeover_locked")
+    (taker, taker_pid), (writer, writer_pid) = await db.actors.start_pair("takeover_locked", "writer")
     taker.send("go")
     assert (await receive(taker))["stage"] == "revoked_uncommitted"
-    writer, writer_pid = await db.actors.start("writer")
     writer.send("go")
     await db.actors.blocked(writer_pid, taker_pid)
     taker.send("go")
@@ -84,10 +82,9 @@ async def test_takeover_first_writer_waits_then_rejects_old_epoch(producer_pg):
 @pytest.mark.parametrize("delete", [False, True])
 async def test_delayed_journal_cannot_commit_after_recovery_publication(producer_pg, delete):
     db = producer_pg
-    writer, _ = await db.actors.start("writer_late")
+    (writer, _), (taker, _) = await db.actors.start_pair("writer_late", "takeover")
     writer.send("go")
     assert (await receive(writer))["stage"] == "before_admission"
-    taker, _ = await db.actors.start("takeover")
     taker.send("go")
     assert (await receive(taker))["taken"] is True
     if delete:
@@ -101,10 +98,9 @@ async def test_delayed_journal_cannot_commit_after_recovery_publication(producer
 @pytest.mark.asyncio
 async def test_delete_first_waiting_journal_cannot_resurrect_events(producer_pg):
     db = producer_pg
-    deleter, delete_pid = await db.actors.start("delete_locked")
+    (deleter, delete_pid), (writer, writer_pid) = await db.actors.start_pair("delete_locked", "writer")
     deleter.send("go")
     assert (await receive(deleter))["stage"] == "deleted_uncommitted"
-    writer, writer_pid = await db.actors.start("writer")
     writer.send("go")
     await db.actors.blocked(writer_pid, delete_pid)
     deleter.send("go")
@@ -125,10 +121,9 @@ async def test_fenced_write_uses_one_connection_and_never_needs_change_clock(pro
 @pytest.mark.asyncio
 async def test_writer_can_commit_while_deletion_holds_clock_waiting_for_thread(producer_pg):
     db = producer_pg
-    writer, writer_pid = await db.actors.start("writer_locked")
+    (writer, writer_pid), (deleter, delete_pid) = await db.actors.start_pair("writer_locked", "delete_waiting")
     writer.send("go")
     assert (await receive(writer))["stage"] == "admitted"
-    deleter, delete_pid = await db.actors.start("delete_waiting")
     deleter.send("go")
     assert (await receive(deleter))["stage"] == "clock_held"
     deleter.send("go")

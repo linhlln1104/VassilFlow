@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, rs } from "@rstest/core";
 
 import { enUS } from "@/core/i18n/locales/en-US";
+import { viVN } from "@/core/i18n/locales/vi-VN";
 import { zhCN } from "@/core/i18n/locales/zh-CN";
 import {
   briefReason,
@@ -15,6 +16,7 @@ import {
 const NOW = new Date("2026-10-06T04:00:00Z");
 const en = { locale: "en-US", labels: enUS.scheduledTasks.time, now: NOW };
 const zh = { locale: "zh-CN", labels: zhCN.scheduledTasks.time, now: NOW };
+const vi = { locale: "vi-VN", labels: viVN.scheduledTasks.time, now: NOW };
 
 describe("formatTaskTime", () => {
   it("reads tomorrow morning in the task's zone", () => {
@@ -57,6 +59,22 @@ describe("formatTaskTime", () => {
     );
     expect(formatTaskTime("2027-01-02T01:00:00Z", { ...zh, ...tz })).toBe(
       "2027年1月2日 09:00",
+    );
+  });
+
+  it("reads relative days, weekdays and day/month dates in Vietnamese", () => {
+    const tz = { timeZone: "Asia/Shanghai" };
+    expect(formatTaskTime("2026-10-07T01:00:00Z", { ...vi, ...tz })).toBe(
+      "Ngày mai 09:00",
+    );
+    expect(formatTaskTime("2026-10-09T01:00:00Z", { ...vi, ...tz })).toBe(
+      "T6 09:00",
+    );
+    expect(formatTaskTime("2026-10-20T01:00:00Z", { ...vi, ...tz })).toBe(
+      "20/10 09:00",
+    );
+    expect(formatTaskTime("2027-01-02T01:00:00Z", { ...vi, ...tz })).toBe(
+      "2/1/2027 09:00",
     );
   });
 

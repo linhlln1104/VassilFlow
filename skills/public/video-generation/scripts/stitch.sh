@@ -132,11 +132,20 @@ if [[ "$MODE" == "normalize" ]] && ! command -v ffprobe >/dev/null 2>&1; then
   exit 1
 fi
 
+# Git Bash skips automatic argv conversion for some names containing quotes.
+# The concat manifest is a file, so it never gets argv conversion at all.
+media_path() {
+  case "$OSTYPE" in
+    cygwin*|msys*) cygpath -am -- "$1" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
 resolve_abs_path() {
   local target="$1"
   local dir
   dir="$(cd "$(dirname "$target")" && pwd -P)"
-  printf '%s/%s\n' "$dir" "$(basename "$target")"
+  media_path "$dir/$(basename "$target")"
 }
 
 escape_concat_path() {
@@ -263,6 +272,7 @@ if [[ "$MODE" == "normalize" ]]; then
 fi
 
 OUT_DIR="$(dirname "$OUTPUT_FILE")"
+OUT_DIR="$(media_path "$OUT_DIR")"
 mkdir -p "$OUT_DIR"
 
 TMP_DIR="$(mktemp -d "${OUT_DIR}/.stitch-tmp.XXXXXX")"
@@ -279,6 +289,8 @@ FFMPEG_ARGS=(
   -nostdin
   -hide_banner
   -loglevel error
+  # Otherwise a read error in a later clip can leave a partial file with exit status 0.
+  -xerror
   -y
 )
 
@@ -334,7 +346,7 @@ fi
 
 FFMPEG_ARGS+=(-movflags +faststart "$TMP_OUTPUT")
 
-ffmpeg "${FFMPEG_ARGS[@]}"
+ffmpeg "${FFMPEG_ARGS[@]}" || exit 1
 
 if [[ ! -s "$TMP_OUTPUT" ]]; then
   echo "Error: ffmpeg completed without producing a non-empty output file" >&2

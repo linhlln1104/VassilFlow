@@ -1,0 +1,167 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import {
+  createAgentTeam,
+  createWorkItem,
+  deleteAgentTeam,
+  deleteWorkItem,
+  fetchAgentRoster,
+  fetchAgentTeams,
+  fetchWorkInbox,
+  fetchWorkItem,
+  fetchWorkItems,
+  startWorkItem,
+  stopWorkItem,
+  updateAgentTeam,
+  updateWorkItem,
+} from "./api";
+import { workItemsRefetchInterval } from "./board";
+import type {
+  AgentTeamPayload,
+  WorkItemCreatePayload,
+  WorkItemUpdatePayload,
+} from "./types";
+
+export const WORK_BOARD_QUERY_KEY = ["work-board"] as const;
+const ITEMS_KEY = [...WORK_BOARD_QUERY_KEY, "items"] as const;
+const TEAMS_KEY = [...WORK_BOARD_QUERY_KEY, "teams"] as const;
+const ROSTER_KEY = [...WORK_BOARD_QUERY_KEY, "agents"] as const;
+const INBOX_KEY = [...WORK_BOARD_QUERY_KEY, "inbox"] as const;
+
+/** The board's items; polls every few seconds while any item has a phase. */
+export function useWorkItems(
+  projectId: string | null,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: [...ITEMS_KEY, "list", { projectId }],
+    queryFn: () => fetchWorkItems(projectId),
+    enabled,
+    refetchInterval: ({ state }) => workItemsRefetchInterval(state.data?.items),
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** One item with its subtasks; polls while it or a subtask is active. */
+export function useWorkItem(
+  itemId: string | null,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: [...ITEMS_KEY, "detail", itemId],
+    queryFn: () => fetchWorkItem(itemId ?? ""),
+    enabled: enabled && Boolean(itemId),
+    retry: false,
+    refetchInterval: ({ state }) => {
+      const item = state.data;
+      if (!item) return false;
+      return workItemsRefetchInterval([item, ...item.subtasks]);
+    },
+    refetchIntervalInBackground: false,
+  });
+}
+
+function useInvalidateBoard() {
+  const queryClient = useQueryClient();
+  return () =>
+    queryClient.invalidateQueries({ queryKey: WORK_BOARD_QUERY_KEY });
+}
+
+export function useCreateWorkItem() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: (payload: WorkItemCreatePayload) => createWorkItem(payload),
+    onSuccess: () => invalidate(),
+  });
+}
+
+export function useUpdateWorkItem() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: ({
+      itemId,
+      payload,
+    }: {
+      itemId: string;
+      payload: WorkItemUpdatePayload;
+    }) => updateWorkItem(itemId, payload),
+    onSettled: () => invalidate(),
+  });
+}
+
+export function useDeleteWorkItem() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: (itemId: string) => deleteWorkItem(itemId),
+    onSuccess: () => invalidate(),
+  });
+}
+
+export function useStartWorkItem() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: (itemId: string) => startWorkItem(itemId),
+    onSettled: () => invalidate(),
+  });
+}
+
+export function useStopWorkItem() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: (itemId: string) => stopWorkItem(itemId),
+    onSettled: () => invalidate(),
+  });
+}
+
+export function useAgentTeams({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: TEAMS_KEY,
+    queryFn: fetchAgentTeams,
+    enabled,
+  });
+}
+
+export function useSaveAgentTeam() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: ({
+      teamId,
+      payload,
+    }: {
+      teamId: string | null;
+      payload: AgentTeamPayload;
+    }) =>
+      teamId ? updateAgentTeam(teamId, payload) : createAgentTeam(payload),
+    onSuccess: () => invalidate(),
+  });
+}
+
+export function useDeleteAgentTeam() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: (teamId: string) => deleteAgentTeam(teamId),
+    onSuccess: () => invalidate(),
+  });
+}
+
+/** The roster; refreshes every few seconds while an agent is working. */
+export function useAgentRoster({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: ROSTER_KEY,
+    queryFn: fetchAgentRoster,
+    enabled,
+    refetchInterval: ({ state }) =>
+      (state.data?.agents ?? []).some((agent) => agent.state === "working")
+        ? 5000
+        : false,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useWorkInbox({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: INBOX_KEY,
+    queryFn: fetchWorkInbox,
+    enabled,
+  });
+}

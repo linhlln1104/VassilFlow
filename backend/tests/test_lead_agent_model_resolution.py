@@ -111,6 +111,51 @@ def test_assembly_child_selection_requires_enabled_subagents(model_control_assem
     assert fallback.call_args.args == ("default",)
 
 
+@pytest.mark.parametrize(
+    "enabled,context,agent,tools_on,durable",
+    [
+        # A mode preset leaves the decision to the lead, with the plain `task` tool only.
+        (True, {"subagent_enabled": False, "mode_default_fields": ["thinking_enabled", "subagent_enabled"]}, None, True, False),
+        (False, {"subagent_enabled": False, "mode_default_fields": ["thinking_enabled", "subagent_enabled"]}, None, False, True),
+        # An explicit choice stays a choice, and so do API callers that say nothing.
+        (True, {"subagent_enabled": False, "mode_default_fields": ["thinking_enabled"]}, None, False, True),
+        (True, {}, None, False, True),
+        (True, {"subagent_enabled": True, "mode_default_fields": ["thinking_enabled"]}, None, True, True),
+        # An agent that may not delegate never does.
+        (True, {"subagent_enabled": False, "mode_default_fields": ["subagent_enabled"]}, {"allowed_subagents": []}, False, False),
+    ],
+)
+def test_auto_delegation_follows_the_mode_preset_and_the_agent_policy(model_control_assembly, monkeypatch, enabled, context, agent, tools_on, durable):
+    import vassilflow.tools as tools
+    from app.gateway.services import merge_run_context_overrides
+
+    app_config, *_ = model_control_assembly
+    app_config = app_config.model_copy(update={"subagents": app_config.subagents.model_copy(update={"auto_delegate": enabled})})
+    seen = {}
+    monkeypatch.setattr(tools, "get_available_tools", lambda **kwargs: seen.update(kwargs) or [])
+    background = MagicMock(return_value=[])
+    monkeypatch.setattr("vassilflow.agents.factory.coordination_task_tools", background)
+    if agent is not None:
+        monkeypatch.setattr(lead_agent_module, "load_agent_config", lambda *args, **kwargs: _make_agent_config(**agent))
+        context = {**context, "agent_name": "researcher"}
+    config: dict = {}
+    merge_run_context_overrides(config, context)
+    lead_agent_module._make_lead_agent(config, app_config=app_config)
+    assert seen["subagent_enabled"] is config["configurable"]["subagent_enabled"] is tools_on
+    assert seen.get("batch_enabled", True) is durable
+    assert background.call_args.kwargs["subagent_enabled"] is (tools_on and durable)
+
+
+def test_a_new_turn_drops_the_previous_delegation_preset():
+    from app.gateway.services import merge_run_context_overrides
+
+    config: dict = {}
+    merge_run_context_overrides(config, {"subagent_enabled": False, "mode_default_fields": ["subagent_enabled"]})
+    assert config["context"]["mode_default_fields"] == ["subagent_enabled"]
+    merge_run_context_overrides(config, {"thinking_enabled": True})
+    assert "subagent_enabled" not in config["context"] and "mode_default_fields" not in config["context"]
+
+
 class ConfiguredGuardMiddleware(AgentMiddleware):
     pass
 

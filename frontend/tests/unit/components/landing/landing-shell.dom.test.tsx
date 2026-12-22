@@ -172,6 +172,29 @@ describe("LanguageSwitch", () => {
     expect(document.cookie).toContain("locale=zh-CN");
   });
 
+  it("sends Vietnamese readers of /zh/docs to the English docs", async () => {
+    mocks.pathname = "/zh/docs/application/quick-start";
+    render(<LanguageSwitch locale="zh-CN" />);
+
+    const trigger = screen.getByRole("button", { name: "切换语言" });
+    fireEvent.pointerDown(trigger);
+    fireEvent.click(trigger);
+
+    const viItem = await screen.findByRole("menuitem", { name: /Tiếng Việt/ });
+    fireEvent.click(viItem);
+
+    expect(mocks.push).toHaveBeenCalledWith("/en/docs/application/quick-start");
+    expect(document.cookie).toContain("locale=vi-VN");
+  });
+
+  it("labels the trigger for the active Vietnamese locale", () => {
+    mocks.pathname = "/";
+    render(<LanguageSwitch locale="vi-VN" />);
+
+    const trigger = screen.getByRole("button", { name: "Chuyển ngôn ngữ" });
+    expect(trigger.textContent).toContain("VI");
+  });
+
   it("updates ?lang= on /blog routes while preserving other query params and hash", async () => {
     mocks.pathname = "/blog/releases/2_0_rc";
     window.history.replaceState(

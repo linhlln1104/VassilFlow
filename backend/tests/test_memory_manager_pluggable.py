@@ -198,3 +198,53 @@ def test_deermem_shutdown_flush_drains_a_pending_update() -> None:
     assert deermem._queue.pending_count == 0
     assert mock_updater.update_memory.call_count == 3
     reset_memory_manager()
+
+
+@pytest.mark.parametrize(
+    ("data_policy", "locality", "builds_own_model"),
+    [("any", None, True), ("local_only", None, False), ("local_only", "remote", False), ("local_only", "local", True)],
+)
+def test_local_only_policy_governs_the_backends_own_model(tmp_path, monkeypatch, data_policy, locality, builds_own_model) -> None:
+    """DeerMem builds its own model outside create_chat_model, so the host applies
+    model_policy.data_policy to that block. An undeclared or remote model under
+    local_only leaves the backend with no model (extraction stops) rather than
+    sending conversation text there or switching to another model."""
+    from types import SimpleNamespace
+
+    from vassilflow.config.model_policy_config import ModelPolicyConfig
+
+    monkeypatch.setattr("vassilflow.config.app_config.get_app_config", lambda: SimpleNamespace(model_policy=ModelPolicyConfig(data_policy=data_policy)))
+    host_default = MagicMock(side_effect=AssertionError("the host default must not replace a configured memory model"))
+    monkeypatch.setattr("vassilflow.agents.memory.manager._host_default_llm", host_default)
+    model = {"provider": "openai", "model": "memory-model", "base_url": "https://api.remote.example.test/v1", "api_key": "synthetic-test-key"}
+    if locality is not None:
+        model["locality"] = locality
+    set_memory_config(MemoryConfig(manager_class="deermem", backend_config={"storage_path": str(tmp_path), "model": model}))
+
+    manager = get_memory_manager()
+
+    assert (manager._llm is not None) is builds_own_model
+    # The declaration is host metadata; the backend's model block never carries it.
+    assert "locality" not in (manager._config.model.model_dump() if manager._config.model else {})
+    host_default.assert_not_called()
+
+
+@pytest.mark.parametrize("locality,backend_model,local", [("local", {}, True), ("remote", {}, False), ("remote", {"model": "m", "locality": "local"}, True), ("local", {"model": "m"}, False)])
+def test_the_shared_manager_ignores_the_project_of_the_chat_that_builds_it(tmp_path, monkeypatch, locality, backend_model, local) -> None:
+    from types import SimpleNamespace
+
+    import vassilflow.agents.memory.manager as manager_module
+    from vassilflow.config.model_policy_config import ModelPolicyConfig
+    from vassilflow.models.data_policy import local_only_project, project_model_policy
+
+    config = SimpleNamespace(model_policy=ModelPolicyConfig(), models=[SimpleNamespace(name="default", locality=locality)])
+    monkeypatch.setattr("vassilflow.config.app_config.get_app_config", lambda: config)
+    seen = []
+    monkeypatch.setattr(manager_module, "_host_default_llm", lambda: seen.append(local_only_project()) or object())
+    model = {**backend_model, "provider": "openai", "base_url": "http://127.0.0.1:1/v1", "api_key": "synthetic-test-key"} if backend_model else {}
+    set_memory_config(MemoryConfig(manager_class="deermem", backend_config={"storage_path": str(tmp_path), **({"model": model} if model else {})}))
+    with project_model_policy("p1"):
+        manager = get_memory_manager()
+        assert local_only_project() == "p1"
+    assert manager._llm is not None and seen == ([] if backend_model else [None])
+    assert manager_module._memory_model_local is local

@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import io
 import json
 import logging
@@ -2576,16 +2577,16 @@ async def _run_sync_tool_after_async_sandbox_init(
     func: Callable[..., str | ToolMessage] | None,
     runtime: Runtime,
     *args: object,
-    _error_result: Callable[[str, BaseException | None], str | ToolMessage] | None = None,
 ) -> str | ToolMessage:
     """Initialize lazily via async provider, then run sync tool body off-thread."""
+    tool_name = getattr(func, "__name__", "").removesuffix("_tool") or "sandbox"
     try:
         async with sandbox_authorization_scope_async(runtime):
             sandbox = await ensure_sandbox_initialized_async(runtime)
 
             if func is None:
                 text = "Error: Tool implementation not available"
-                return _error_result(text, None) if _error_result else text
+                return _sandbox_failure(runtime, tool_name, text)
 
             owner = sandbox_tool_owner(runtime)
             signal_cancel = None
@@ -2599,16 +2600,14 @@ async def _run_sync_tool_after_async_sandbox_init(
                     _ADMITTED_SANDBOX.reset(pin)
             return await run_sync_lifecycle_operation(func, runtime, *args, _on_cancel=signal_cancel)
     except SandboxCapacityExceededError as e:
-        # Built-in tool callbacks are named <tool name>_tool.
-        tool_name = getattr(func, "__name__", "").removesuffix("_tool") or None
         return _sandbox_capacity_result(runtime, e, tool_name)
     except SandboxError as e:
         text = f"Error: {e}"
-        return _error_result(text, e) if _error_result else text
+        return _sandbox_failure(runtime, tool_name, text, e)
     except Exception as e:
         detail = await run_sync_lifecycle_operation(_sanitize_error, e, runtime)
         text = f"Error: Unexpected error initializing sandbox: {detail}"
-        return _error_result(text, e) if _error_result else text
+        return _sandbox_failure(runtime, tool_name, text, e)
 
 
 def _execute_bash_command(
@@ -3137,7 +3136,7 @@ def bash_tool(runtime: Runtime, command: str, description: str = "") -> str | To
     try:
         sandbox = ensure_sandbox_initialized(runtime)
         if isinstance(sandbox, LocalSandbox) or is_local_sandbox(runtime):
-            return f"Error: {LOCAL_HOST_BASH_DISABLED_MESSAGE}"
+            return _sandbox_failure(runtime, "bash", f"Error: {LOCAL_HOST_BASH_DISABLED_MESSAGE}", category="permission")
         # Only the active skill's explicitly resolved secrets belong here.
         injected_env = read_active_secrets(getattr(runtime, "context", None)) or None
         identity_prefix = _channel_identity_prefix(runtime)
@@ -3170,11 +3169,11 @@ def bash_tool(runtime: Runtime, command: str, description: str = "") -> str | To
     except SandboxCapacityExceededError as e:
         return _sandbox_capacity_result(runtime, e, "bash")
     except SandboxError as e:
-        return mask_secret_values(f"Error: {e}", redaction_env)
+        return _sandbox_failure(runtime, "bash", mask_secret_values(f"Error: {e}", redaction_env), e)
     except PermissionError as e:
-        return mask_secret_values(f"Error: {e}", redaction_env)
+        return _sandbox_failure(runtime, "bash", mask_secret_values(f"Error: {e}", redaction_env), e)
     except Exception as e:
-        return mask_secret_values(f"Error: Unexpected error executing command: {_sanitize_error(e, runtime)}", redaction_env)
+        return _sandbox_failure(runtime, "bash", mask_secret_values(f"Error: Unexpected error executing command: {_sanitize_error(e, runtime)}", redaction_env), e)
 
 
 def _bash_command_result(runtime: Runtime, output: str, content: str) -> str | ToolMessage:
@@ -3223,7 +3222,7 @@ def ls_tool(runtime: Runtime, path: str, description: str = "") -> str | ToolMes
         # Block access to disabled skill directories
         if _is_disabled_skill_path(path, user_id=user_id):
             skill_name = _extract_skill_name_from_skills_path(path) or "unknown"
-            return f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it."
+            return _sandbox_failure(runtime, "ls", f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it.", category="permission")
         sandbox = ensure_sandbox_initialized(runtime)
         ensure_thread_directories_exist(runtime)
         requested_path = path
@@ -3267,14 +3266,14 @@ def ls_tool(runtime: Runtime, path: str, description: str = "") -> str | ToolMes
     except SandboxCapacityExceededError as e:
         return _sandbox_capacity_result(runtime, e, "ls")
     except SandboxError as e:
-        return f"Error: {e}"
-    except FileNotFoundError:
-        return f"Error: Directory not found: {requested_path}"
+        return _sandbox_failure(runtime, "ls", f"Error: {e}", e)
+    except FileNotFoundError as e:
+        return _sandbox_failure(runtime, "ls", f"Error: Directory not found: {requested_path}", e)
     except PermissionError as e:
         detail = _sanitize_error(e, runtime) if e.filename is not None else requested_path
-        return f"Error: Permission denied: {detail}"
+        return _sandbox_failure(runtime, "ls", f"Error: Permission denied: {detail}", e)
     except Exception as e:
-        return f"Error: Unexpected error listing directory: {_sanitize_error(e, runtime)}"
+        return _sandbox_failure(runtime, "ls", f"Error: Unexpected error listing directory: {_sanitize_error(e, runtime)}", e)
 
 
 async def _ls_tool_async(runtime: Runtime, path: str, description: str = "") -> str | ToolMessage:
@@ -3307,7 +3306,7 @@ def glob_tool(
         # Block access to disabled skill directories
         if _is_disabled_skill_path(path, user_id=user_id):
             skill_name = _extract_skill_name_from_skills_path(path) or "unknown"
-            return f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it."
+            return _sandbox_failure(runtime, "glob", f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it.", category="permission")
         sandbox = ensure_sandbox_initialized(runtime)
         ensure_thread_directories_exist(runtime)
         requested_path = path
@@ -3333,16 +3332,16 @@ def glob_tool(
     except SandboxCapacityExceededError as e:
         return _sandbox_capacity_result(runtime, e, "glob")
     except SandboxError as e:
-        return f"Error: {e}"
-    except FileNotFoundError:
-        return f"Error: Directory not found: {requested_path}"
-    except NotADirectoryError:
-        return f"Error: Path is not a directory: {requested_path}"
+        return _sandbox_failure(runtime, "glob", f"Error: {e}", e)
+    except FileNotFoundError as e:
+        return _sandbox_failure(runtime, "glob", f"Error: Directory not found: {requested_path}", e)
+    except NotADirectoryError as e:
+        return _sandbox_failure(runtime, "glob", f"Error: Path is not a directory: {requested_path}", e)
     except PermissionError as e:
         detail = _sanitize_error(e, runtime) if e.filename is not None else requested_path
-        return f"Error: Permission denied: {detail}"
+        return _sandbox_failure(runtime, "glob", f"Error: Permission denied: {detail}", e)
     except Exception as e:
-        return f"Error: Unexpected error searching paths: {_sanitize_error(e, runtime)}"
+        return _sandbox_failure(runtime, "glob", f"Error: Unexpected error searching paths: {_sanitize_error(e, runtime)}", e)
 
 
 async def _glob_tool_async(
@@ -3395,7 +3394,7 @@ def grep_tool(
         # Block access to disabled skill directories
         if _is_disabled_skill_path(path, user_id=user_id):
             skill_name = _extract_skill_name_from_skills_path(path) or "unknown"
-            return f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it."
+            return _sandbox_failure(runtime, "grep", f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it.", category="permission")
         sandbox = ensure_sandbox_initialized(runtime)
         ensure_thread_directories_exist(runtime)
         requested_path = path
@@ -3436,18 +3435,18 @@ def grep_tool(
     except SandboxCapacityExceededError as e:
         return _sandbox_capacity_result(runtime, e, "grep")
     except SandboxError as e:
-        return f"Error: {e}"
-    except FileNotFoundError:
-        return f"Error: Directory not found: {requested_path}"
-    except NotADirectoryError:
-        return f"Error: Path is not a directory: {requested_path}"
+        return _sandbox_failure(runtime, "grep", f"Error: {e}", e)
+    except FileNotFoundError as e:
+        return _sandbox_failure(runtime, "grep", f"Error: Directory not found: {requested_path}", e)
+    except NotADirectoryError as e:
+        return _sandbox_failure(runtime, "grep", f"Error: Path is not a directory: {requested_path}", e)
     except re.error as e:
-        return f"Error: Invalid regex pattern: {e}"
+        return _sandbox_failure(runtime, "grep", f"Error: Invalid regex pattern: {e}", e)
     except PermissionError as e:
         detail = _sanitize_error(e, runtime) if e.filename is not None else requested_path
-        return f"Error: Permission denied: {detail}"
+        return _sandbox_failure(runtime, "grep", f"Error: Permission denied: {detail}", e)
     except Exception as e:
-        return f"Error: Unexpected error searching file contents: {_sanitize_error(e, runtime)}"
+        return _sandbox_failure(runtime, "grep", f"Error: Unexpected error searching file contents: {_sanitize_error(e, runtime)}", e)
 
 
 async def _grep_tool_async(
@@ -3557,7 +3556,7 @@ def _ranged_read_hits_a_line(runtime: Runtime | None, path: str, line: int) -> b
     return "\n" in _read_file_from_sandbox(runtime, path, start_line=line - 1, end_line=line)
 
 
-def _read_file_result(runtime: Runtime, content: str, *, status: str = "success", error_type: str | None = None) -> str | ToolMessage:
+def _sandbox_result(runtime: Runtime, name: str, content: str, *, status: str = "success", error_type: str | None = None, exit_code: int | None = None) -> str | ToolMessage:
     """Stamp execution state at the producer; file text is never a status signal."""
     call_id = getattr(runtime, "tool_call_id", None)
     if not isinstance(call_id, str) or not call_id:
@@ -3565,12 +3564,13 @@ def _read_file_result(runtime: Runtime, content: str, *, status: str = "success"
         return content
     return ToolMessage(
         content=content,
-        name="read_file",
+        name=name,
         tool_call_id=call_id,
         status="error" if status == "error" else "success",
         additional_kwargs={
-            "vassilflow_tool_meta": {
+            TOOL_META_KEY: {
                 "status": status,
+                **({"exit_code": exit_code} if exit_code is not None else {}),
                 "error_type": error_type,
                 "recoverable_by_model": True,
                 "recommended_next_action": "try_alternative" if status == "error" else "continue",
@@ -3589,15 +3589,23 @@ def _binary_file_error(requested_path: str) -> str:
     )
 
 
-def _read_file_failure(runtime: Runtime, content: str, exc: BaseException | None = None) -> str | ToolMessage:
-    category = "unknown"
+def _sandbox_failure(runtime: Runtime, name: str, content: str, exc: BaseException | None = None, *, category: str = "unknown") -> str | ToolMessage:
+    """Record producer failures without guessing from file contents or stdout."""
+    winerror = getattr(exc, "winerror", None)
+    if isinstance(exc, OSError) and (winerror or isinstance(exc, PermissionError)):
+        context = getattr(runtime, "context", None) or {}
+        run_id = context.get("run_id")
+        logger.warning("Sandbox I/O failed tool=%s run=%s errno=%s winerror=%s", name, run_id if isinstance(run_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", run_id) else "-", exc.errno, winerror)
     if isinstance(exc, (FileNotFoundError, SandboxFileNotFoundError)):
         category = "not_found"
-    elif isinstance(exc, (PermissionError, SandboxPermissionError, SandboxAuthorizationError)):
+    elif winerror in (32, 33):
+        category = "transient"
+        content += " (File locked by another process. Wait for it to close, then re-read the file.)"
+    elif isinstance(exc, (PermissionError, SandboxPermissionError, SandboxAuthorizationError)) or (isinstance(exc, OSError) and exc.errno == errno.EROFS):
         category = "permission"
     elif isinstance(exc, (TimeoutError, ConnectionError)):
         category = "transient"
-    return _read_file_result(runtime, content, status="error", error_type=category)
+    return _sandbox_result(runtime, name, content, status="error", error_type=category)
 
 
 @tool("read_file", parse_docstring=True)
@@ -3627,19 +3635,19 @@ def read_file_tool(
         # Block access to disabled skill files
         if _is_disabled_skill_path(path, user_id=resolve_runtime_user_id(runtime)):
             skill_name = _extract_skill_name_from_skills_path(path) or "unknown"
-            return _read_file_result(runtime, f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it.", status="error", error_type="permission")
+            return _sandbox_result(runtime, "read_file", f"Error: Skill '{skill_name}' is disabled. Access to its files is blocked. Enable the skill in settings before using it.", status="error", error_type="permission")
         if start_line is not None and start_line < 1:
-            return _read_file_failure(runtime, READ_FILE_INVALID_START_LINE)
+            return _sandbox_failure(runtime, "read_file", READ_FILE_INVALID_START_LINE)
         effective_start = start_line or 1
         if end_line is not None and end_line < 1:
-            return _read_file_failure(runtime, READ_FILE_INVALID_END_LINE)
+            return _sandbox_failure(runtime, "read_file", READ_FILE_INVALID_END_LINE)
         if end_line is not None and effective_start > end_line:
-            return _read_file_failure(runtime, READ_FILE_INVALID_RANGE)
+            return _sandbox_failure(runtime, "read_file", READ_FILE_INVALID_RANGE)
         if start_column is not None:
             if start_column < 1:
-                return _read_file_failure(runtime, "(start_column must be >= 1)")
+                return _sandbox_failure(runtime, "read_file", "(start_column must be >= 1)")
             if start_line is None or start_line != end_line:
-                return _read_file_failure(runtime, "(start_column requires explicit and equal start_line and end_line)")
+                return _sandbox_failure(runtime, "read_file", "(start_column requires explicit and equal start_line and end_line)")
         column = start_column or 1
 
         requested_path = path
@@ -3650,18 +3658,18 @@ def read_file_tool(
             content = read_current_file_content(runtime, path)
         # A blank line and a line past the end both read back as "".
         if not content and start_line is not None and start_line > 1 and not _ranged_read_hits_a_line(runtime, path, start_line):
-            return _read_file_failure(runtime, READ_FILE_START_LINE_EXCEEDS)
+            return _sandbox_failure(runtime, "read_file", READ_FILE_START_LINE_EXCEEDS)
         if content and read_result_reports_failure(runtime, content):
             # The provider reported a failed read as text. Returning it as a
             # success would let the read-before-write mark be stamped from a
             # follow-up read the model never saw.
-            return _read_file_failure(runtime, content)
+            return _sandbox_failure(runtime, "read_file", content)
         if column > 1:
             if column > len(content):
-                return _read_file_failure(runtime, "(start_column exceeds line length)")
+                return _sandbox_failure(runtime, "read_file", "(start_column exceeds line length)")
             content = content[column - 1 :]
         if not content:
-            return _read_file_result(runtime, READ_FILE_EMPTY)
+            return _sandbox_result(runtime, "read_file", READ_FILE_EMPTY)
         try:
             from vassilflow.config.app_config import get_app_config
 
@@ -3691,21 +3699,21 @@ def read_file_tool(
                 numbered = "Source lines (for exact edits, copy the text after the first ' | '):\n" + rows
                 if max_chars == 0 or len(numbered) <= max_chars:
                     output = numbered
-        return _read_file_result(runtime, output, status="partial_success" if max_chars != 0 and len(content) > max_chars else "success")
+        return _sandbox_result(runtime, "read_file", output, status="partial_success" if max_chars != 0 and len(content) > max_chars else "success")
     except SandboxCapacityExceededError as e:
         return _sandbox_capacity_result(runtime, e, "read_file")
     except SandboxError as e:
-        return _read_file_failure(runtime, f"Error: {e}", e)
+        return _sandbox_failure(runtime, "read_file", f"Error: {e}", e)
     except FileNotFoundError as e:
-        return _read_file_failure(runtime, f"Error: File not found: {requested_path}", e)
+        return _sandbox_failure(runtime, "read_file", f"Error: File not found: {requested_path}", e)
     except PermissionError as e:
-        return _read_file_failure(runtime, f"Error: Permission denied reading file: {requested_path}", e)
+        return _sandbox_failure(runtime, "read_file", f"Error: Permission denied reading file: {requested_path}", e)
     except IsADirectoryError as e:
-        return _read_file_failure(runtime, f"Error: Path is a directory, not a file: {requested_path}", e)
+        return _sandbox_failure(runtime, "read_file", f"Error: Path is a directory, not a file: {requested_path}", e)
     except UnicodeDecodeError as e:
-        return _read_file_failure(runtime, _binary_file_error(requested_path), e)
+        return _sandbox_failure(runtime, "read_file", _binary_file_error(requested_path), e)
     except Exception as e:
-        return _read_file_failure(runtime, f"Error: Unexpected error reading file: {_sanitize_error(e, runtime)}", e)
+        return _sandbox_failure(runtime, "read_file", f"Error: Unexpected error reading file: {_sanitize_error(e, runtime)}", e)
 
 
 async def _read_file_tool_async(
@@ -3716,7 +3724,7 @@ async def _read_file_tool_async(
     end_line: int | None = None,
     start_column: int | None = None,
 ) -> str | ToolMessage:
-    return await _run_sync_tool_after_async_sandbox_init(read_file_tool.func, runtime, path, description, start_line, end_line, start_column, _error_result=partial(_read_file_failure, runtime))
+    return await _run_sync_tool_after_async_sandbox_init(read_file_tool.func, runtime, path, description, start_line, end_line, start_column)
 
 
 read_file_tool.coroutine = _read_file_tool_async
@@ -3836,19 +3844,23 @@ def write_file_tool(
     """
     placeholder_error = elision_placeholder_error(content)
     if placeholder_error is not None:
-        return placeholder_error
+        return _sandbox_failure(runtime, "write_file", placeholder_error)
     if not append:
         max_bytes = _effective_write_file_max_bytes()
         if max_bytes > 0:
             content_bytes = len(content.encode("utf-8"))
             if content_bytes > max_bytes:
-                return (
-                    f"Error: write_file content ({content_bytes} bytes) exceeds the "
-                    f"{max_bytes}-byte single-call limit. Split the content into smaller "
-                    "pieces: either (a) write the first section now, then use `str_replace` "
-                    "for further edits, or (b) call write_file again with append=True "
-                    "carrying the next section. See SIZE POLICY in the tool docstring "
-                    "or issue #3189 for the rationale."
+                return _sandbox_failure(
+                    runtime,
+                    "write_file",
+                    (
+                        f"Error: write_file content ({content_bytes} bytes) exceeds the "
+                        f"{max_bytes}-byte single-call limit. Split the content into smaller "
+                        "pieces: either (a) write the first section now, then use `str_replace` "
+                        "for further edits, or (b) call write_file again with append=True "
+                        "carrying the next section. See SIZE POLICY in the tool docstring "
+                        "or issue #3189 for the rationale."
+                    ),
                 )
     try:
         requested_path = path
@@ -3866,22 +3878,28 @@ def write_file_tool(
         return "OK"
     except SandboxCapacityExceededError as e:
         return _sandbox_capacity_result(runtime, e, "write_file")
-    except SandboxError as e:
-        return _format_write_file_error(requested_path, e, runtime)
-    except PermissionError:
-        return _truncate_write_file_error_detail(
-            f"Error: Permission denied writing to file: {requested_path}",
-            _DEFAULT_WRITE_FILE_ERROR_MAX_CHARS,
+    except PermissionError as e:
+        return _sandbox_failure(
+            runtime,
+            "write_file",
+            _truncate_write_file_error_detail(
+                f"Error: Permission denied writing to file: {requested_path}",
+                _DEFAULT_WRITE_FILE_ERROR_MAX_CHARS,
+            ),
+            e,
         )
-    except IsADirectoryError:
-        return _truncate_write_file_error_detail(
-            f"Error: Path is a directory, not a file: {requested_path}",
-            _DEFAULT_WRITE_FILE_ERROR_MAX_CHARS,
+    except IsADirectoryError as e:
+        return _sandbox_failure(
+            runtime,
+            "write_file",
+            _truncate_write_file_error_detail(
+                f"Error: Path is a directory, not a file: {requested_path}",
+                _DEFAULT_WRITE_FILE_ERROR_MAX_CHARS,
+            ),
+            e,
         )
-    except OSError as e:
-        return _format_write_file_error(requested_path, e, runtime)
     except Exception as e:
-        return _format_write_file_error(requested_path, e, runtime)
+        return _sandbox_failure(runtime, "write_file", _format_write_file_error(requested_path, e, runtime), e)
 
 
 async def _write_file_tool_async(
@@ -3893,13 +3911,18 @@ async def _write_file_tool_async(
 ) -> str | ToolMessage:
     placeholder_error = elision_placeholder_error(content)
     if placeholder_error is not None:
-        return placeholder_error
+        return _sandbox_failure(runtime, "write_file", placeholder_error)
     try:
         await run_sync_lifecycle_operation(_reject_readonly_virtual_write_path, path)
-    except PermissionError:
-        return _truncate_write_file_error_detail(
-            f"Error: Permission denied writing to file: {path}",
-            _DEFAULT_WRITE_FILE_ERROR_MAX_CHARS,
+    except PermissionError as e:
+        return _sandbox_failure(
+            runtime,
+            "write_file",
+            _truncate_write_file_error_detail(
+                f"Error: Permission denied writing to file: {path}",
+                _DEFAULT_WRITE_FILE_ERROR_MAX_CHARS,
+            ),
+            e,
         )
     return await _run_sync_tool_after_async_sandbox_init(write_file_tool.func, runtime, path, content, description, append)
 
@@ -4238,14 +4261,14 @@ def str_replace_tool(
     """
     error = _validate_str_replace_args(old_str, new_str, replace_all, edits)
     if error is not None:
-        return error
+        return _sandbox_failure(runtime, "str_replace", error)
     version_check = _BATCH_VERSION_CHECK.get()
     syntax_check = _BATCH_SYNTAX_CHECK.get()
     tool_call_id = getattr(runtime, "tool_call_id", None)
     for name, check in (("read-before-write", version_check), ("syntax", syntax_check)):
         if check is not None and (edits is None or not tool_call_id or check[:2] != (tool_call_id, path)):
             logger.error("str_replace stopped because its batch %s check did not match the tool call", name)
-            return "Error: Could not verify the str_replace batch guards. No changes were written."
+            return _sandbox_failure(runtime, "str_replace", "Error: Could not verify the str_replace batch guards. No changes were written.")
     try:
         requested_path = path
         _reject_readonly_virtual_write_path(path)
@@ -4271,13 +4294,13 @@ def str_replace_tool(
                 # file or overwrite the file it describes. A provider that
                 # does not mark its failures is judged by the older prefix
                 # check, so an unmarked error string cannot be written back.
-                return content
+                return _sandbox_failure(runtime, "str_replace", content)
             if edits is not None:
                 if version_check is not None and (blocked := version_check[2](content)) is not None:
                     return blocked
                 replaced, error = _batch_str_replace(content, edits)
                 if error is not None:
-                    return error
+                    return _sandbox_failure(runtime, "str_replace", error)
                 assert replaced is not None
                 if syntax_check is not None and (blocked := syntax_check[2](content, replaced)) is not None:
                     return blocked
@@ -4291,24 +4314,24 @@ def str_replace_tool(
                 if replaced is None:
                     placeholder_error = elision_placeholder_error(old_str, argument="str_replace old_str")
                     if placeholder_error is not None:
-                        return placeholder_error
-                    return f"Error: String to replace not found in file: {requested_path}"
+                        return _sandbox_failure(runtime, "str_replace", placeholder_error)
+                    return _sandbox_failure(runtime, "str_replace", f"Error: String to replace not found in file: {requested_path}", category="not_found")
             sandbox.write_file(path, replaced)
         return "OK"
     except SandboxCapacityExceededError as e:
         return _sandbox_capacity_result(runtime, e, "str_replace")
     except SandboxError as e:
-        return f"Error: {e}"
-    except FileNotFoundError:
-        return f"Error: File not found: {requested_path}"
-    except PermissionError:
-        return f"Error: Permission denied accessing file: {requested_path}"
-    except UnicodeDecodeError:
+        return _sandbox_failure(runtime, "str_replace", f"Error: {e}", e)
+    except FileNotFoundError as e:
+        return _sandbox_failure(runtime, "str_replace", f"Error: File not found: {requested_path}", e)
+    except PermissionError as e:
+        return _sandbox_failure(runtime, "str_replace", f"Error: Permission denied accessing file: {requested_path}", e)
+    except UnicodeDecodeError as e:
         # The read-before-write gate could not obtain text; writing anything
         # would overwrite the original bytes with mojibake.
-        return _binary_file_error(requested_path)
+        return _sandbox_failure(runtime, "str_replace", _binary_file_error(requested_path), e)
     except Exception as e:
-        return f"Error: Unexpected error replacing string: {_sanitize_error(e, runtime)}"
+        return _sandbox_failure(runtime, "str_replace", f"Error: Unexpected error replacing string: {_sanitize_error(e, runtime)}", e)
 
 
 async def _str_replace_tool_async(
@@ -4322,11 +4345,11 @@ async def _str_replace_tool_async(
 ) -> str | ToolMessage:
     error = _validate_str_replace_args(old_str, new_str, replace_all, edits)
     if error is not None:
-        return error
+        return _sandbox_failure(runtime, "str_replace", error)
     try:
         await run_sync_lifecycle_operation(_reject_readonly_virtual_write_path, path)
-    except PermissionError:
-        return f"Error: Permission denied accessing file: {path}"
+    except PermissionError as e:
+        return _sandbox_failure(runtime, "str_replace", f"Error: Permission denied accessing file: {path}", e)
     return await _run_sync_tool_after_async_sandbox_init(
         str_replace_tool.func,
         runtime,

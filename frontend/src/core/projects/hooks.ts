@@ -101,7 +101,7 @@ export function useProject(id: string) {
     // backoff (~7s) in "loading" first. Matches useThreadMetadata /
     // useThreadTokenUsage.
     retry: false,
-    enabled: !isStaticWebsiteOnly(),
+    enabled: Boolean(id) && !isStaticWebsiteOnly(),
   });
 }
 

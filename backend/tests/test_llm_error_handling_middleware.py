@@ -594,6 +594,8 @@ def test_empty_response_error_uses_one_retry_budget() -> None:
     assert middleware.release_policy_parameters() == {
         "context_trim_policy": "preserve_injected_context_v1",
         "empty_response_retry_limit": 1,
+        "progress_label_limit": 1024,
+        "progress_label_retries_per_run": 1,
         "empty_response_retry_scope": "run",
         "error_classification": "structured_evidence_v1",
         "overflow_retry_budget": "provider_scaled_v1",
@@ -4281,3 +4283,40 @@ def test_graph_async_run_continues_on_the_fallback_model() -> None:
     result = asyncio.run(agent.ainvoke({"messages": [HumanMessage(content="hello")]}))
 
     assert result["messages"][-1].content == "fallback answered"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("use_async", [True, False])
+async def test_progress_label_retry_is_bounded_and_rewrites_only_the_outgoing_request(use_async):
+    from langchain.agents.middleware.types import ModelRequest
+    from langchain_core.messages import SystemMessage
+
+    from vassilflow.models.response_errors import RunawayToolDescriptionError
+
+    middleware = _build_middleware(retry_max_attempts=4, retry_base_delay_ms=1, retry_cap_delay_ms=1)
+    request = ModelRequest(model=SimpleNamespace(), messages=[], system_message=SystemMessage("original"), runtime=SimpleNamespace(context={"run_id": "r1"}))
+    seen = []
+
+    def handler(req):
+        seen.append(req.system_message.content)
+        if len(seen) == 1:
+            raise RunawayToolDescriptionError
+        if len(seen) == 2:
+            return AIMessage(content="done")
+        return AIMessage(content="", tool_calls=[{"name": "read_file", "id": "a", "args": {"description": "spam" * 1000}}])
+
+    async def async_handler(req):
+        return handler(req)
+
+    async def invoke():
+        if use_async:
+            return await middleware.awrap_model_call(request, async_handler)
+        return middleware.wrap_model_call(request, handler)
+
+    assert (await invoke()).content == "done"
+    failure = await invoke()
+    assert not failure.tool_calls and failure.additional_kwargs["vassilflow_error_fallback"]
+    assert failure.additional_kwargs["error_reason"] == "runaway_tool_description"
+    assert "spam" not in str(failure)
+    assert len(seen) == 3 and "Omit the optional description" in seen[1]
+    assert seen[0] == seen[2] == request.system_message.content == "original"

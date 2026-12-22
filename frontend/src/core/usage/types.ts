@@ -25,6 +25,21 @@ export interface UsageSummary {
   total_batch_items?: number;
 }
 
+/** How the finished runs of one model ended. */
+export interface ModelOutcome {
+  /** Null when the run rows name no model. */
+  model: string | null;
+  runs: number;
+  /** Runs per verification verdict; a run without one is in none. */
+  verdicts: Record<string, number>;
+  /** Passed share of the runs that could be checked; null without any. */
+  pass_rate: number | null;
+  /** Work board reviews of these runs that reached a decision. */
+  reviews: number;
+  approved: number;
+  approval_rate: number | null;
+}
+
 export interface UsageRun {
   run_id: string;
   thread_id: string;

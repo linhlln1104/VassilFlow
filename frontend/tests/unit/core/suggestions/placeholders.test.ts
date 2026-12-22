@@ -27,6 +27,17 @@ describe("findSuggestionTemplatePlaceholder", () => {
     expect(result).not.toBeNull();
   });
 
+  test("finds Vietnamese [chủ đề] and [nguồn] placeholders", () => {
+    expect(
+      findSuggestionTemplatePlaceholder("Tạo một trang web về [chủ đề]"),
+    ).toEqual({ start: 21, end: 29 });
+    expect(
+      findSuggestionTemplatePlaceholder(
+        "Thu thập dữ liệu từ [nguồn] và tạo một báo cáo.",
+      ),
+    ).toEqual({ start: 20, end: 27 });
+  });
+
   test("finds English [source] placeholder", () => {
     const result = findSuggestionTemplatePlaceholder(
       "Collect data from [source] and create a report.",

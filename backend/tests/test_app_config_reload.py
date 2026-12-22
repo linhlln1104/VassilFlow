@@ -682,6 +682,8 @@ def test_get_app_config_resets_singleton_configs_when_sections_removed(tmp_path,
 
 
 def test_get_app_config_resets_persistence_runtime_singletons_when_checkpointer_removed(tmp_path, monkeypatch):
+    # The default sqlite_dir is relative to the working directory.
+    monkeypatch.chdir(tmp_path)
     config_path = tmp_path / "config.yaml"
     extensions_path = tmp_path / "extensions_config.json"
     _write_extensions_config(extensions_path)

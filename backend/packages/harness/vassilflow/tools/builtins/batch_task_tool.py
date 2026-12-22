@@ -29,6 +29,7 @@ from vassilflow.mcp_scope import (
     THREAD_INCARNATION_METADATA_GUARD_KEY,
     runtime_thread_incarnation,
 )
+from vassilflow.models.data_policy import local_only_project
 from vassilflow.runtime.user_context import resolve_runtime_user_id
 from vassilflow.sandbox.skill_view import SHARED_THREAD_SKILL_VIEW_KEY, SHARED_THREAD_SKILL_VIEW_REVISION_KEY
 from vassilflow.skills.projection import ThreadSkillViewRevision
@@ -392,6 +393,9 @@ async def batch_task(
         "is_internal": context.get("is_internal") is True,
         "authz_attributes": normalize_authz_attributes(context.get("authz_attributes")),
     }
+    # The items run later, outside this run and its data policy.
+    if (restricting_project := local_only_project()) is not None:
+        execution_spec["local_only_project"] = restricting_project
     if THREAD_INCARNATION_CONTEXT_KEY in context:
         execution_spec[THREAD_INCARNATION_CONTEXT_KEY] = context[THREAD_INCARNATION_CONTEXT_KEY]
     # The lead's skill view of the thread sandbox and the projection revision

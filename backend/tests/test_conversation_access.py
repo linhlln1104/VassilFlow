@@ -259,6 +259,24 @@ def test_start_run_installs_fresh_capability_without_persisting_it(monkeypatch):
         assert callable(captured[4]["ctx"].conversation_reader)
         assert captured[4]["graph_input"] is None
         assert static_resume.kwargs["input"] is None
+        # A referenced conversation of a local-only project binds the run that reads it.
+        from test_extension_agent_runs import PolicyProjects
+
+        from vassilflow.models.data_policy import THREAD_POLICY_PROJECTS_KEY, local_only_project
+
+        policies = []
+
+        async def policy_run_agent(*args, **kwargs):
+            policies.append(local_only_project())
+
+        monkeypatch.setattr(services, "run_agent", policy_run_agent)
+        request.app.state.project_repo = PolicyProjects(secret="local_only")
+        await threads.update_metadata("source", {THREAD_POLICY_PROJECTS_KEY: ["secret"]}, user_id="alice")
+        for references, thread in ((["source"], "reads-source"), ([], "reads-nothing")):
+            restricted = await services.start_run(RunCreateRequest(conversation_references=references, input={"messages": [{"role": "user", "content": "Read it"}]}), thread, request)
+            await restricted.task
+        assert policies == ["secret", None]
+        monkeypatch.setattr(services, "run_agent", fake_run_agent)
         with pytest.raises(HTTPException) as invalid:
             await services.start_run(RunCreateRequest(input={"messages": "bad input"}, conversation_references=["source"]), "invalid-input", request)
         assert invalid.value.status_code == 422

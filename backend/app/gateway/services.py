@@ -44,6 +44,7 @@ from app.gateway.internal_auth import (
     get_trusted_internal_owner_user_id,
 )
 from app.gateway.knowledge_scope_admission import admit_message_knowledge_scope
+from app.gateway.project_model_policy import find_local_only_project, keep_thread_policy, model_routing, refuse_forbidden_models, requested_model_strategy
 from app.gateway.run_models import RunCreateRequest
 from app.gateway.run_origin import resolve_request_origin
 from app.gateway.utils import sanitize_log_param
@@ -72,6 +73,7 @@ from vassilflow.mcp_scope import (
     THREAD_INCARNATION_METADATA_GUARD_KEY,
     is_valid_thread_incarnation,
 )
+from vassilflow.models.data_policy import LOCAL_ONLY, THIS_RUN, THREAD_POLICY_PROJECTS_KEY, local_only_project, project_model_policy
 from vassilflow.projects.context import PROJECT_CONTEXT_MESSAGE_MARKER, resolve_project_context
 from vassilflow.runtime import (
     END_SENTINEL,
@@ -103,7 +105,7 @@ from vassilflow.runtime.checkpoint_mode import (
 )
 from vassilflow.runtime.checkpoint_state import graph_state_schema
 from vassilflow.runtime.client_context import sanitize_client_context
-from vassilflow.runtime.context_keys import AGENT_AUTH_CONTEXT_KEY, MCP_BROWSER_USER_CONTEXT_KEY, PROJECT_CONTEXT_KEY
+from vassilflow.runtime.context_keys import AGENT_AUTH_CONTEXT_KEY, HARNESS_OVERLAY_CONTEXT_KEY, MCP_BROWSER_USER_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY, PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
 from vassilflow.runtime.events.message_identity import MESSAGE_SEQ_KEY
 from vassilflow.runtime.goal import goal_thread_lock
 from vassilflow.runtime.journal import build_checkpoint_history_seed_events
@@ -303,10 +305,11 @@ async def _ensure_thread_metadata(
     *,
     owner_user_id: str | None,
     require_existing_thread: bool = False,
+    policy_project: str | None = None,
 ) -> dict[str, Any]:
     """Ensure an admitted run's thread exists without delaying task attachment."""
     async with goal_thread_lock(record.thread_id):
-        return await _ensure_thread_metadata_locked(run_ctx, record, owner_user_id=owner_user_id, require_existing_thread=require_existing_thread)
+        return await _ensure_thread_metadata_locked(run_ctx, record, owner_user_id=owner_user_id, require_existing_thread=require_existing_thread, policy_project=policy_project)
 
 
 async def _ensure_thread_metadata_locked(
@@ -315,6 +318,7 @@ async def _ensure_thread_metadata_locked(
     *,
     owner_user_id: str | None,
     require_existing_thread: bool,
+    policy_project: str | None = None,
 ) -> dict[str, Any]:
     """Share create admission with HTTP while retaining detached task ownership."""
     thread_store = run_ctx.thread_store
@@ -338,8 +342,10 @@ async def _ensure_thread_metadata_locked(
             # membership key: run admission never modifies project membership —
             # the column is written only by POST /api/threads and
             # /threads/{id}/move — so the key must not persist either.
-            if key not in (VASSILFLOW_TRACE_METADATA_KEY, THREAD_PROJECT_METADATA_KEY)
+            if key not in (VASSILFLOW_TRACE_METADATA_KEY, THREAD_PROJECT_METADATA_KEY, THREAD_POLICY_PROJECTS_KEY)
         }
+        if policy_project is not None:
+            metadata[THREAD_POLICY_PROJECTS_KEY] = [policy_project]
         # A run that names its thread in the input (a scheduled run) creates it
         # named: the worker copies the title to the thread list only when the
         # run ends, and a server-created thread is listed as soon as it exists.
@@ -1298,6 +1304,9 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: frozenset[str] = (
             # at admission from threads_meta; a client-supplied value must
             # never survive in either run-config section.
             PROJECT_CONTEXT_KEY,
+            PROJECT_TEST_CONTEXT_KEY,
+            HARNESS_OVERLAY_CONTEXT_KEY,
+            MODEL_ROUTING_CONTEXT_KEY,
             COORDINATION_WORKER_CONTEXT_KEY,
             AGENT_AUTH_CONTEXT_KEY,
             # Obsolete run field. Discard it even on internal requests.
@@ -1330,7 +1339,9 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: frozenset[str] = (
 _CONTEXT_RUNTIME_ONLY_KEYS: frozenset[str] = frozenset({"disable_clarification", "channel_name"})
 
 # Public run-only controls are accepted through body.context, not body.config.
-_MODEL_SELECTION_CONTEXT_KEYS = frozenset({"subagent_model_name", "model_selection_requested"})
+_MODEL_SELECTION_CONTEXT_KEYS = frozenset({"subagent_model_name", "model_selection_requested", "model_strategy"})
+# Run settings a chat mode may preset, listed in ``mode_default_fields``.
+_MODE_PRESET_FIELDS = ("thinking_enabled", "reasoning_effort", "subagent_enabled")
 
 # Every run-context key an external client may never supply, in either section.
 # The two sets differ only in *where* a legitimate internal caller's value lands
@@ -1411,7 +1422,7 @@ def merge_run_context_overrides(config: dict[str, Any], context: Mapping[str, An
             # A previous turn's mode preset only applies when this request sends it again.
             previous_defaults = section.pop("mode_default_fields", None)
             if isinstance(previous_defaults, list):
-                for field in ("thinking_enabled", "reasoning_effort"):
+                for field in _MODE_PRESET_FIELDS:
                     if field in previous_defaults:
                         section.pop(field, None)
             for key in _MODEL_SELECTION_CONTEXT_KEYS:
@@ -1430,7 +1441,7 @@ def merge_run_context_overrides(config: dict[str, Any], context: Mapping[str, An
     runtime_context = config.setdefault("context", {})
     if isinstance(mode_fields := context.get("mode_default_fields"), list):
         context = dict(context)
-        defaults = [key for key in ("thinking_enabled", "reasoning_effort") if key in mode_fields and key in context]
+        defaults = [key for key in _MODE_PRESET_FIELDS if key in mode_fields and key in context]
         for key in defaults:
             # A preset cannot replace an explicit value supplied in body.config.
             if any(isinstance(section, dict) and key in section for section in (configurable, runtime_context)):
@@ -2572,7 +2583,7 @@ async def _validate_scope_thread_binding(
 # ---------------------------------------------------------------------------
 
 _SCHEDULER_METADATA_KEYS = frozenset(
-    {"scheduled_task_id", "scheduled_task_run_id", "scheduled_trigger", "scheduled_goal_objective", "scheduled_previous_thread_id", "scheduled_context_mode", "scheduled_tool_created", "__scheduler_capability"}
+    {"scheduled_task_id", "scheduled_task_run_id", "scheduled_trigger", "scheduled_goal_objective", "scheduled_previous_thread_id", "scheduled_origin_thread_id", "scheduled_context_mode", "scheduled_tool_created", "__scheduler_capability"}
 )
 
 
@@ -2759,6 +2770,10 @@ async def start_run_reporting_reuse(
                 status_code=400,
                 detail=f"Model {model_name!r} is not in the configured model allowlist",
             )
+    model_strategy = requested_model_strategy(app_config, body_context)
+    # With a strategy, model_name is a preference: another model may stand in.
+    if model_strategy is None:
+        refuse_forbidden_models(app_config, model_name)
 
     owner_user_id = get_trusted_internal_owner_user_id(request)
     # Stateless run endpoints carry thread_id in the request *body*, so the
@@ -2810,6 +2825,15 @@ async def start_run_reporting_reuse(
     owner_context_token = set_current_user(SimpleNamespace(id=owner_user_id)) if owner_user_id else None
     try:
         is_internal_caller = getattr(getattr(request, "state", None), "auth_source", None) == AUTH_SOURCE_INTERNAL
+        # Conversations this run may read count too: their text reaches its model.
+        restricting_project = local_only_project() or await find_local_only_project(request.app, thread_id)
+        if restricting_project is None and scheduled_task_runtime is not None:
+            # A scheduled task carries text from the chat that created it and from its last run.
+            sources = [(body.metadata or {}).get(key) for key in ("scheduled_origin_thread_id", "scheduled_previous_thread_id")]
+            restricting_project = await find_local_only_project(request.app, *(s for s in sources if isinstance(s, str)))
+        if restricting_project is None and model_strategy == LOCAL_ONLY:
+            # The user's choice covers the run's subagents and background calls too.
+            restricting_project = THIS_RUN
         # Check only. The thread is bound below, under the admission lock.
         await enforce_thread_agent_identity(run_ctx.thread_store, thread_id, agent_identity, bind=False, trusted_caller=is_internal_caller, timeout=_THREAD_METADATA_SETUP_TIMEOUT_SECONDS)
         capability_user_id = owner_user_id or (str(user.id) if getattr(user, "id", None) is not None else "default")
@@ -3066,6 +3090,7 @@ async def start_run_reporting_reuse(
                 app_config=app_config,
             )
             reader, source_ids = prepared
+            restricting_project = restricting_project or await find_local_only_project(request.app, *source_ids)
             run_ctx = replace(run_ctx, conversation_reader=reader)
             if isinstance(graph_input, dict):
                 # Keep this endpoint's list-only wire contract even though
@@ -3098,6 +3123,7 @@ async def start_run_reporting_reuse(
                 prepared = prepare_scheduled_conversation_reader([run_metadata["scheduled_previous_thread_id"]], owner_user_id=str(owner.id), run_context=run_ctx, run_manager=run_mgr, app_config=run_ctx.app_config or get_app_config())
                 if prepared is not None:
                     reader, source_ids = prepared
+                    restricting_project = restricting_project or await find_local_only_project(request.app, *source_ids)
 
                     async def scheduled_reader(*args, **kwargs):
                         current_owner = get_auth_disabled_user() if str(owner.id) == AUTH_DISABLED_USER_ID and is_auth_disabled() else await get_local_provider().get_user(str(owner.id))
@@ -3111,6 +3137,10 @@ async def start_run_reporting_reuse(
                             **graph_input,
                             "messages": [*(graph_input.get("messages") or []), HumanMessage(content="Read-only conversation references for this run: " + json.dumps(source_ids), additional_kwargs={"hide_from_ui": True})],
                         }
+        if restricting_project is not None:
+            with project_model_policy(restricting_project):
+                refuse_forbidden_models(app_config, None if model_strategy else model_name, body_context.get("subagent_model_name"))
+            await keep_thread_policy(run_ctx.thread_store, thread_id, restricting_project)
         # Resolve and pin the thread's project context once per run (spec
         # §7.1): middlewares and tools read only this server-owned snapshot —
         # nothing re-resolves membership mid-run, and admission never writes
@@ -3121,6 +3151,9 @@ async def start_run_reporting_reuse(
             getattr(request.app.state, "project_repo", None),
             thread_id,
             getattr(request.app.state, "project_document_repo", None),
+            # A schedule can allocate the ID before admission creates the row,
+            # including on the first occurrence of a reusable conversation.
+            allow_missing_thread=scheduled_task_runtime is not None and not require_existing_thread,
         )
         if project_context is not None:
             from app.gateway.project_rules import pin_project_rules
@@ -3153,6 +3186,20 @@ async def start_run_reporting_reuse(
             config["context"][PROJECT_CONTEXT_KEY] = project_context
         if getattr(request.state, "coordination_execution_id", None):
             config["context"][COORDINATION_WORKER_CONTEXT_KEY] = True
+        # Host-set only: a harness search rollout carries its candidate harness
+        # on request.state, never in the request body.
+        harness_overlay = getattr(request.state, "harness_overlay", None)
+        if harness_overlay is None and app_config.harness_search.apply_approved:
+            from app.gateway.harness_search import approved_overlay_for_run
+
+            harness_overlay = await approved_overlay_for_run(owner_user_id or (str(user.id) if user is not None else None), project_context, thread_id)
+        if harness_overlay is not None:
+            config["context"][HARNESS_OVERLAY_CONTEXT_KEY] = harness_overlay
+        project_tests = getattr(request.state, "project_test_run", None)
+        if project_tests is not None:
+            config["context"][PROJECT_TEST_CONTEXT_KEY] = project_tests
+        if model_strategy is not None:
+            config["context"][MODEL_ROUTING_CONTEXT_KEY] = await model_routing(request, thread_id, model_strategy, body_context, graph_input)
 
         async def run_after_metadata(record: RunRecord) -> None:
             metadata_task = asyncio.create_task(
@@ -3161,6 +3208,7 @@ async def start_run_reporting_reuse(
                     record,
                     owner_user_id=owner_user_id,
                     require_existing_thread=require_existing_thread,
+                    policy_project=None if restricting_project == THIS_RUN else restricting_project,
                 )
             )
             abort_task = asyncio.create_task(record.abort_event.wait())
@@ -3339,21 +3387,23 @@ async def start_run_reporting_reuse(
 
                 execution_context = replace(execution_context, verify_artifacts=publish_queued_attachments)
             try:
-                await run_agent(
-                    bridge,
-                    run_mgr,
-                    record,
-                    ctx=execution_context,
-                    agent_factory=agent_factory,
-                    graph_input=graph_input,
-                    config=config,
-                    stream_modes=stream_modes,
-                    stream_subgraphs=body.stream_subgraphs,
-                    interrupt_before=body.interrupt_before,
-                    interrupt_after=body.interrupt_after,
-                    knowledge_scope=admitted_knowledge_scope,
-                    **incarnation_kwargs,
-                )
+                # Everything the run starts inherits the policy it was admitted with.
+                with project_model_policy(restricting_project):
+                    await run_agent(
+                        bridge,
+                        run_mgr,
+                        record,
+                        ctx=execution_context,
+                        agent_factory=agent_factory,
+                        graph_input=graph_input,
+                        config=config,
+                        stream_modes=stream_modes,
+                        stream_subgraphs=body.stream_subgraphs,
+                        interrupt_before=body.interrupt_before,
+                        interrupt_after=body.interrupt_after,
+                        knowledge_scope=admitted_knowledge_scope,
+                        **incarnation_kwargs,
+                    )
             finally:
                 if artifact_lifetime is not None:
                     await await_drained(artifact_lifetime.aclose())

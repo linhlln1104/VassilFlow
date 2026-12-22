@@ -11,11 +11,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 CONTEXT = multiprocessing.get_context("spawn")
+# Spawn imports the runtime and establishes a fresh PostgreSQL session. Both
+# actors must be ready before either one enters the transaction under test.
+STARTUP_TIMEOUT = 60
 
 
-async def receive(pipe, timeout=12):
+async def receive(pipe, timeout=12, *, stage="operation barrier"):
     def bounded():
-        assert pipe.poll(timeout), "Producer actor failed to reach its barrier"
+        assert pipe.poll(timeout), f"Producer actor timed out at {stage}"
         return pipe.recv()
 
     return await asyncio.to_thread(bounded)
@@ -38,11 +41,11 @@ async def actor(uri, schema, job, identity, pipe):
     try:
         async with engine.connect() as connection:
             pid = await connection.scalar(text("SELECT pg_backend_pid()"))
-        pipe.send({"stage": "started", "pid": pid})
-        await proceed(pipe)
         runs = RunRepository(sf)
         events = DbRunEventStore(sf, producer_fencing="strict")
         authority = producer_authority(SimpleNamespace(**identity))
+        pipe.send({"stage": "started", "pid": pid})
+        assert await receive(pipe, STARTUP_TIMEOUT, stage=f"{job} start signal") == "go"
         if job in ("writer_locked", "writer_late", "writer"):
             original = events._admit_events
 
@@ -138,9 +141,15 @@ class ProducerActors:
         process.start()
         child.close()
         self.processes.append((process, parent))
-        message = await receive(parent)
+        message = await receive(parent, STARTUP_TIMEOUT, stage=f"{job} process startup")
         assert message["stage"] == "started", message
         return parent, message["pid"]
+
+    async def start_pair(self, first, second):
+        # Never spend a transaction's barrier timeout spawning its contender.
+        left, right = await asyncio.gather(self.start(first), self.start(second))
+        assert left[1] != right[1], "Contention requires independent PostgreSQL sessions"
+        return left, right
 
     async def blocked(self, waiter, holder):
         deadline = time.monotonic() + 5

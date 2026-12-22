@@ -760,13 +760,14 @@ class _SlowDripAsyncStream(httpx.AsyncByteStream):
 @pytest.mark.asyncio
 async def test_r2_real_tcp_sse_heartbeats_cannot_extend_initialize_past_timeout():
     heartbeats_sent = 0
+    initialize_started = None
     init_result_sent = False
     delete_received = False
     handler_tasks: set[asyncio.Task[None]] = set()
     active_writers: set[asyncio.StreamWriter] = set()
 
     async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        nonlocal heartbeats_sent, init_result_sent, delete_received
+        nonlocal heartbeats_sent, init_result_sent, delete_received, initialize_started
         task = asyncio.current_task()
         if task is not None:
             handler_tasks.add(task)
@@ -803,7 +804,8 @@ async def test_r2_real_tcp_sse_heartbeats_cannot_extend_initialize_past_timeout(
                     writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
                     await writer.drain()
                     loop = asyncio.get_running_loop()
-                    stream_deadline = loop.time() + 0.5
+                    initialize_started = loop.time()
+                    stream_deadline = initialize_started + 0.5
                     try:
                         while loop.time() < stream_deadline:
                             writer.write(_encode_http_chunk(b": keepalive\n\n"))
@@ -853,12 +855,13 @@ async def test_r2_real_tcp_sse_heartbeats_cannot_extend_initialize_past_timeout(
     )
     try:
         loop = asyncio.get_running_loop()
-        started = loop.time()
         with pytest.raises(ComputerError) as exc_info:
             await backend.open()
-        elapsed = loop.time() - started
+        # Only initialize is on the SSE deadline. Building the HTTP client
+        # and the separate /health round trip happen before that deadline.
+        assert initialize_started is not None
         assert exc_info.value.code is ComputerErrorCode.BACKEND_UNAVAILABLE
-        assert elapsed < 0.45
+        assert loop.time() - initialize_started < 0.45
         assert init_result_sent is False
         assert heartbeats_sent >= 2
         assert backend._client is None

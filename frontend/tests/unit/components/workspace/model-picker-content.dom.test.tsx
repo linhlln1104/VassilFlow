@@ -44,6 +44,7 @@ rs.mock("@/core/i18n/hooks", () => ({
         favoriteModel: (displayName: string, name: string) =>
           `Favorite ${displayName} (${name})`,
         sessionOnly: "Favorites are stored for this session only.",
+        automatic: "Automatic",
       },
     },
   }),
@@ -179,6 +180,47 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   rs.restoreAllMocks();
+});
+
+describe("ModelPickerContent strategies", () => {
+  it("lists strategies first, without a star and without remembering them", async () => {
+    const onModelSelect = rs.fn();
+    const economy: Model = {
+      id: "auto:economy",
+      name: "auto:economy",
+      display_name: "Economy",
+      model: "The cheapest suitable model",
+    };
+    render(
+      <ModelPicker open>
+        <ModelPickerTrigger asChild>
+          <button type="button">Current model</button>
+        </ModelPickerTrigger>
+        <ModelPickerContent
+          open
+          models={MODELS}
+          strategies={[economy]}
+          selectedModelName="auto:economy"
+          onModelSelect={onModelSelect}
+          footer={<p>Why this model?</p>}
+        />
+      </ModelPicker>,
+    );
+    await screen.findByText("Automatic");
+    expect(screen.getByText("Why this model?")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Favorite Economy (auto:economy)" }),
+    ).toBeNull();
+    const [first] = modelButtons();
+    expect(first?.getAttribute("aria-label")).toBe(
+      "Economy: The cheapest suitable model",
+    );
+    fireEvent.click(first!);
+    expect(onModelSelect).toHaveBeenCalledWith("auto:economy");
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain(
+      "auto:economy",
+    );
+  });
 });
 
 describe("ModelPickerContent anchored selection", () => {

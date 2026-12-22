@@ -1,13 +1,11 @@
 """Workflow worker lifetime and retained records must keep file IO off-loop."""
 
-import os
-
 import pytest
 from test_workflow_plugin import context, done, launch
 from test_workflow_plugin import plugin as _workflow_fixture
 
 plugin = _workflow_fixture
-pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.name != "posix", reason="POSIX workflow worker")]
+pytestmark = pytest.mark.asyncio
 
 
 async def test_workflow_lifetime_and_storage_do_not_block_loop(plugin):

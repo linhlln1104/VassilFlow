@@ -16,6 +16,7 @@ import asyncio
 import copy
 import logging
 import os
+import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -25,6 +26,7 @@ from uuid import uuid4
 import pytest
 from langchain_core.messages import AnyMessage, HumanMessage
 from langgraph.channels import DeltaChannel
+from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
@@ -219,6 +221,26 @@ async def _write_count(env: _SaverEnv, thread_id: str, checkpoint_id: str) -> in
 # ---------------------------------------------------------------------------
 # Scenarios
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_sqlite_retention_rolls_back_both_tables_before_releasing_the_saver(tmp_path) -> None:
+    """The next thread must never commit only the first half of a failed prune."""
+    async with _SaverEnv("sqlite", lambda: _open_sqlite(tmp_path / "retention.sqlite")) as env:
+        thread_id, _, _ = await _write_turns(env, steps=1)
+        leaf_id = await _append_duration_checkpoint(env, thread_id)
+        config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": "", "checkpoint_id": leaf_id}}
+        await env.saver.aput_writes(config, [("messages", "pending")], "task")
+        await env.saver.conn.execute("CREATE TRIGGER fail_prune BEFORE DELETE ON writes BEGIN SELECT RAISE(ABORT, 'prune failed'); END")
+        policy = RetentionPolicy(strict_pending_write_guard=False)
+
+        with pytest.raises(sqlite3.IntegrityError, match="prune failed"):
+            await enforce_thread_retention(env.saver, thread_id, policy)
+
+        assert not env.saver.conn.in_transaction
+        await _write_turns(env, steps=1)
+        assert leaf_id in await _listed_checkpoint_ids(env, thread_id)
+        assert await _write_count(env, thread_id, leaf_id) == 1
 
 
 @pytest.mark.anyio
@@ -846,7 +868,13 @@ async def test_admission_retention_checks_only_a_proven_metadata_leaf(
     monkeypatch: pytest.MonkeyPatch,
     shape: str,
 ) -> None:
-    thread_id, _, _ = await _write_turns(saver_env, 2)
+    if shape == "empty-channel-versions":
+        # Let the runtime stamp the child of a genuinely empty parent before
+        # the saver decides which metadata fields survive the round trip.
+        thread_id = _thread_id()
+        await saver_env.saver.aput({"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}, empty_checkpoint(), {"source": "input", "step": -1}, {})
+    else:
+        thread_id, _, _ = await _write_turns(saver_env, 2)
     duration_id = await _append_duration_checkpoint(saver_env, thread_id)
     original_get = saver_env.saver.aget_tuple
     head = await original_get(_config(thread_id))
@@ -858,13 +886,19 @@ async def test_admission_retention_checks_only_a_proven_metadata_leaf(
         saver_env.saver.writes[(thread_id, "", duration_id)] = {}
     elif shape == "pending-writes":
         await saver_env.saver.aput_writes(head.config, [("messages", [HumanMessage(content="pending")])], task_id="pending")
-    elif shape in {"markerless", "empty-durations", "empty-channel-versions", "markerless-empty-channel-versions"}:
+    elif shape == "empty-channel-versions":
+        assert head.checkpoint["channel_versions"] == parent.checkpoint["channel_versions"] == {}
+        assert head.metadata["source"] == "update" and head.metadata["run_durations"] == {"run-1": 7}
+        if saver_env.kind == "postgres":
+            assert "writes" not in head.metadata
+        else:
+            assert "runtime_run_duration" in head.metadata["writes"]
+    elif shape in {"markerless", "empty-durations", "markerless-empty-channel-versions"}:
         metadata = copy.deepcopy(head.metadata)
-        if shape in {"markerless", "empty-durations", "markerless-empty-channel-versions"}:
-            metadata.pop("writes", None)
+        metadata.pop("writes", None)
         if shape == "empty-durations":
             metadata["run_durations"] = {}
-        if shape in {"empty-channel-versions", "markerless-empty-channel-versions"}:
+        if shape == "markerless-empty-channel-versions":
             parent_checkpoint = copy.deepcopy(parent.checkpoint)
             parent_checkpoint["channel_versions"] = {}
             await saver_env.saver.aput(parent.parent_config, parent_checkpoint, parent.metadata, {})
@@ -896,12 +930,10 @@ async def test_admission_retention_checks_only_a_proven_metadata_leaf(
 
         monkeypatch.setattr(saver_env.saver, "aget_tuple", incomplete_chain)
 
-    if shape == "empty-channel-versions" and saver_env.kind == "postgres":
-        pytest.skip("Postgres removes the writes marker, so this marker-backed case applies to memory and SQLite")
-
     report = await enforce_completed_run_retention(checkpointer=saver_env.saver, thread_id=thread_id)
 
-    should_delete = shape in {"markerless", "empty-write-entry", "empty-channel-versions"}
+    # Empty version maps alone cannot prove a markerless leaf is disposable.
+    should_delete = shape in {"markerless", "empty-write-entry"} or (shape == "empty-channel-versions" and saver_env.kind != "postgres")
     assert report.deleted_checkpoint_ids == ([duration_id] if should_delete else [])
     retained = await original_get(_config_thread(thread_id, duration_id))
     assert (retained is None) == should_delete

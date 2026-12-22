@@ -117,11 +117,12 @@ describe("parsePreferences reasoning_effort", () => {
 });
 
 describe("parsePreferences locale", () => {
-  it("keeps the two UI languages the Gateway accepts and drops others", async () => {
+  it("keeps the UI languages the Gateway accepts and drops others", async () => {
     const { parsePreferences } =
       await import("@/core/settings/preferences-sync");
     expect(parsePreferences({ locale: "zh-CN" })).toEqual({ locale: "zh-CN" });
     expect(parsePreferences({ locale: "en-US" })).toEqual({ locale: "en-US" });
+    expect(parsePreferences({ locale: "vi-VN" })).toEqual({ locale: "vi-VN" });
     expect(parsePreferences({ locale: null })).toEqual({ locale: null });
     expect(parsePreferences({ locale: "fr-FR" })).toEqual({});
   });

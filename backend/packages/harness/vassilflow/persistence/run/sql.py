@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -97,6 +98,38 @@ class RunRepository(RunStore):
                 query = query.where(scope_filter(RunRow.user_id, user_id))
             rows = await session.execute(query.order_by(RunRow.created_at.desc(), RunRow.run_id.desc()).limit(limit))
             return [self._row_to_dict(row) for row in rows.scalars()]
+
+    async def agent_activity(self, *, user_id: str) -> dict[str, dict[str, Any]]:
+        """Per ``assistant_id`` of one owner: run count, active and failed runs, last activity."""
+        active = case((RunRow.status.in_(("pending", "running")), 1), else_=0)
+        failed = case((RunRow.status.in_(("error", "timeout")), 1), else_=0)
+        stmt = (
+            select(RunRow.assistant_id, func.count(), func.sum(active), func.sum(failed), func.max(RunRow.created_at), func.sum(RunRow.total_tokens))
+            .where(RunRow.user_id == user_id, RunRow.operation_kind == "run")
+            .group_by(RunRow.assistant_id)
+        )
+        async with self._sf() as session:
+            rows = await session.execute(stmt)
+            return {
+                assistant_id or "lead_agent": {"runs": int(count or 0), "active": int(running or 0), "failed": int(errors or 0), "last_run_at": coerce_iso(last) if last else None, "total_tokens": int(tokens or 0)}
+                for assistant_id, count, running, errors, last, tokens in rows
+            }
+
+    async def thread_usage(self, thread_ids: Iterable[str], *, user_id: str) -> dict[str, list[dict[str, Any]]]:
+        """The runs of the owner's ``thread_ids``, oldest first, with their model and token total."""
+        wanted = sorted(set(thread_ids))
+        usage: dict[str, list[dict[str, Any]]] = {}
+        async with self._sf() as session:
+            # One statement binds at most 32,767 values on PostgreSQL.
+            for start in range(0, len(wanted), 1000):
+                stmt = (
+                    select(RunRow.thread_id, RunRow.run_id, RunRow.model_name, RunRow.total_tokens)
+                    .where(RunRow.thread_id.in_(wanted[start : start + 1000]), RunRow.user_id == user_id, RunRow.operation_kind == "run")
+                    .order_by(RunRow.created_at.asc(), RunRow.run_id.asc())
+                )
+                for thread_id, run_id, model, tokens in await session.execute(stmt):
+                    usage.setdefault(thread_id, []).append({"run_id": run_id, "model": model, "total_tokens": int(tokens or 0)})
+        return usage
 
     async def latest_statuses(self, thread_ids: list[str], *, user_id: str) -> dict[str, LatestRunStatus]:
         if not thread_ids:

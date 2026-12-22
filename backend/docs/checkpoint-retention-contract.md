@@ -73,6 +73,13 @@ resume, (c) branch from an older visible turn, and (d) orphan row counts.
 
 ## Deletion mechanics
 
+- SQLite uses the shared saver's connection lock for the checkpoint and
+  writes rows together. A failed delete rolls back before the next thread
+  can commit on that connection. A cancelled caller waits for the operation
+  to settle. If the operation also fails, the cancellation carries the
+  database error as its cause and the log records only the exception type.
+  A rollback failure retires the Gateway saver's connection. Restart the
+  Gateway to reopen it after resolving the underlying database error.
 - Deletion must cover the backend's tables jointly and account for orphans.
   General retention computes blob reachability from the **surviving checkpoints
   in a whole-thread pass**: after deleting a checkpoint row, a `checkpoint_blobs` /

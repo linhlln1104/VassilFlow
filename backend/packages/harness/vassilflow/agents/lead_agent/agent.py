@@ -86,7 +86,7 @@ from vassilflow.runtime.checkpoint_mode import (
     frozen_checkpoint_channel_mode,
     inject_checkpoint_mode,
 )
-from vassilflow.runtime.context_keys import MCP_BROWSER_USER_CONTEXT_KEY
+from vassilflow.runtime.context_keys import HARNESS_OVERLAY_CONTEXT_KEY, MCP_BROWSER_USER_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
 from vassilflow.scheduler.runtime import SCHEDULER_CAPABILITY_CONTEXT_KEY, is_scheduler_capability
 from vassilflow.skills.storage.skill_storage import SkillStorage, validate_injected_skill_storage
 from vassilflow.skills.types import Skill
@@ -118,6 +118,8 @@ class LeadAgentAssembly:
     graph: Any
     descriptor: Any
     effective_model: str | None = None
+    # Set when a strategy picked the model (``vassilflow.models.routing.ModelChoice``).
+    model_choice: Any = None
 
 
 def unwrap_agent_graph(agent_result: Any) -> Any:
@@ -190,6 +192,20 @@ def _resolve_runtime_option(cfg: dict, key: str, agent_value, default):
     return default
 
 
+def _auto_delegates(cfg: dict, app_config: AppConfig, *, wakeup: bool) -> bool:
+    """Whether the lead may decide on its own to delegate in a run that did not ask for it.
+
+    The web client marks ``subagent_enabled: false`` as a preset of the Thinking
+    and Pro modes. A false without that mark is a choice and stays off.
+    """
+    mode_fields = cfg.get("mode_default_fields")
+    if not isinstance(mode_fields, list) or "subagent_enabled" not in mode_fields:
+        return False
+    if cfg.get("subagent_enabled") or wakeup or cfg.get("is_bootstrap") or cfg.get("is_subagent"):
+        return False
+    return app_config.subagents.auto_delegate
+
+
 def _append_named_tools_without_conflicts(tools: list, new_tools: list, *, kind: str) -> None:
     """Append tools without dropping unrelated duplicate-named tools."""
     existing_names = {getattr(tool, "name", None) for tool in tools}
@@ -248,6 +264,28 @@ def _resolve_model_name(requested_model_name: str | None = None, *, app_config: 
     if requested_model_name and requested_model_name != default_model_name:
         logger.warning(f"Model '{requested_model_name}' not found in config; fallback to default model '{default_model_name}'.")
     return default_model_name
+
+
+def _route_model(cfg: Mapping[str, Any], *, requested: str | None, agent_model: str | None, app_config: AppConfig) -> Any:
+    """Pick the model by the strategy admission pinned, or return None without one.
+
+    A strategy the user asked for outranks the agent's own model. The
+    deployment's default strategy does not: there the agent's model is a
+    preference that gives way only when the run may not use it.
+    """
+    routing = cfg.get(MODEL_ROUTING_CONTEXT_KEY)
+    if not isinstance(routing, Mapping):
+        return None
+    from vassilflow.models.fallbacks import authorized_model_names
+    from vassilflow.models.routing import choose_model
+
+    return choose_model(
+        app_config,
+        routing["strategy"],
+        authorized=lambda names: authorized_model_names(names, app_config=app_config, context=cfg),
+        preferred=requested if routing.get("requested") else requested or agent_model,
+        signals={"is_plan_mode": cfg.get("is_plan_mode"), "thinking_enabled": cfg.get("thinking_enabled", True), "needs_vision": routing.get("needs_vision"), "previous_verdict": routing.get("previous_verdict")},
+    )
 
 
 def _authorize_model_name(
@@ -780,6 +818,23 @@ def build_middlewares(
     if loop_detection_config.enabled:
         middlewares.append(LoopDetectionMiddleware.from_config(loop_detection_config))
 
+    # Step-budget wrap-up, research-stall notices and degenerate-argument
+    # rejection. It only wraps model and tool calls, so it adds no graph node
+    # and costs no step of the recursion limit it watches.
+    progress_guard_config = resolved_app_config.progress_guard
+    if progress_guard_config.enabled:
+        from vassilflow.agents.middlewares.progress_guard_middleware import ProgressGuardMiddleware
+
+        middlewares.append(ProgressGuardMiddleware.from_config(progress_guard_config))
+
+    # Check written source files and record the evidence behind the run's
+    # verification verdict. Tool wrap only, so it adds no graph node either.
+    write_check_config = resolved_app_config.write_check
+    if write_check_config.enabled:
+        from vassilflow.agents.middlewares.write_check_middleware import WriteCheckMiddleware
+
+        middlewares.append(WriteCheckMiddleware.from_config(write_check_config))
+
     # Add SubagentLimitMiddleware to truncate excess parallel task calls
     subagent_enabled = cfg.get("subagent_enabled", False)
     effective_max_subagents_per_run: int | None = None
@@ -1048,6 +1103,7 @@ def _complete_assembly(
     deferred_names: frozenset[str],
     enabled_skills: list[object],
     effective_policies: dict[str, object],
+    model_choice: Any = None,
 ) -> LeadAgentAssembly:
     """Describe the finished graph and hand the description to observers.
 
@@ -1066,7 +1122,7 @@ def _complete_assembly(
     from vassilflow.runtime.assembly_evidence import capture_requested
 
     if not resolved_extensions.has_agent_assembly_observers and not capture_requested():
-        return LeadAgentAssembly(graph=graph, descriptor=None, effective_model=effective_model)
+        return LeadAgentAssembly(graph=graph, descriptor=None, effective_model=effective_model, model_choice=model_choice)
 
     from vassilflow.agents.assembly_descriptor import build_assembly_descriptor
     from vassilflow.extensions.notify import notify_agent_assembled
@@ -1093,7 +1149,7 @@ def _complete_assembly(
         effective_policies=resolved_policies,
     )
     notify_agent_assembled(descriptor, resolved_extensions)
-    return LeadAgentAssembly(graph=graph, descriptor=descriptor, effective_model=effective_model)
+    return LeadAgentAssembly(graph=graph, descriptor=descriptor, effective_model=effective_model, model_choice=model_choice)
 
 
 def _assemble_lead_agent(
@@ -1134,9 +1190,10 @@ def _assemble_lead_agent(
     requested_model_name: str | None = cfg.get("model_name") or cfg.get("model")
     is_plan_mode = cfg.get("is_plan_mode", False)
     wakeup = any(origin_kind_of(config.get(section)) == "coordination_wakeup" for section in ("metadata", "configurable"))
-    requested_subagent_enabled = cfg.get("subagent_enabled", False) and not wakeup
+    auto_delegate = _auto_delegates(cfg, resolved_app_config, wakeup=wakeup)
+    requested_subagent_enabled = (cfg.get("subagent_enabled", False) or auto_delegate) and not wakeup
     runtime_context = config.get("context")
-    batch_options = {"batch_enabled": False} if is_coordination_worker_context(runtime_context) else {}
+    batch_options = {"batch_enabled": False} if auto_delegate or is_coordination_worker_context(runtime_context) else {}
     subagent_execution_capacity = configured_subagent_max_running()
     max_concurrent_subagents = effective_subagent_concurrency(
         cfg.get("max_concurrent_subagents"),
@@ -1238,7 +1295,8 @@ def _assemble_lead_agent(
     agent_model_overrides = agent_model_settings.model_dump(exclude_none=True) if agent_model_settings else None
 
     # Final model name resolution: request → agent config → global default, with fallback for unknown names
-    model_name = _resolve_model_name(requested_model_name or agent_model_name, app_config=resolved_app_config)
+    model_choice = _route_model(cfg, requested=requested_model_name, agent_model=agent_model_name, app_config=resolved_app_config)
+    model_name = model_choice.model if model_choice is not None else _resolve_model_name(requested_model_name or agent_model_name, app_config=resolved_app_config)
 
     # Phase 3: enforce model:use authorization. On deny, fall back to the first
     # allowed model (graceful) rather than crashing the run (RFC §9).
@@ -1251,7 +1309,7 @@ def _assemble_lead_agent(
         if explicit_selection != model_name:
             raise ValueError("The explicitly selected model is not configured.")
         authorize_selected_model(model_name, context=cfg, app_config=resolved_app_config)
-    else:
+    elif model_choice is None:
         model_name = _authorize_model_name(model_name, context=cfg, app_config=resolved_app_config)
 
     model_config = resolved_app_config.get_model_config(model_name)
@@ -1463,6 +1521,7 @@ def _assemble_lead_agent(
             agent_name="bootstrap",
             requested_model=requested_model_name or agent_model_name,
             effective_model=model_name,
+            model_choice=model_choice,
             model_config=model_config,
             thinking_enabled=thinking_enabled,
             reasoning_effort=None,
@@ -1534,6 +1593,16 @@ def _assemble_lead_agent(
         include_computer_tools=(not bool(cfg.get("is_subagent")) and not is_bootstrap and interaction_policy.allows_clarification and not (config.get("context") or {}).get("_hitl_disabled_resume_escape", False)),
         **batch_options,
     )
+    # A project pin is server-owned. Keep project execution off child, embedded,
+    # custom-agent and unattended assemblies, and apply normal tool policy below.
+    # A host-started run with a test pin gets the test runner for any agent.
+    project_candidates = []
+    host_test_run = isinstance(runtime_context, dict) and runtime_context.get(PROJECT_TEST_CONTEXT_KEY)
+    if (not agent_name or host_test_run) and not non_interactive and not wakeup and not cfg.get("is_subagent") and isinstance(runtime_context, dict):
+        from vassilflow.sandbox.project_tools import project_tools
+
+        project_candidates = project_tools(runtime_context, resolved_user_id, resolved_app_config)
+        _append_named_tools_without_conflicts(raw_tools, project_candidates, kind="Project sandbox")
     selected_child_model = cfg.get("subagent_model_name")
     if selected_child_model is not None:
         from vassilflow.models.selection import authorize_selected_model, bind_selected_task_model
@@ -1542,7 +1611,7 @@ def _assemble_lead_agent(
             raise ValueError("A child model selection requires enabled subagents and a configured model name.")
         authorize_selected_model(selected_child_model, context=cfg, app_config=resolved_app_config)
         raw_tools = bind_selected_task_model(raw_tools, selected_child_model)
-    background_tools = coordination_task_tools(subagent_enabled=subagent_enabled and not wakeup and not agent_name and not cfg.get("is_subagent"), context=runtime_context, thread_id=cfg.get("thread_id"))
+    background_tools = coordination_task_tools(subagent_enabled=subagent_enabled and not auto_delegate and not wakeup and not agent_name and not cfg.get("is_subagent"), context=runtime_context, thread_id=cfg.get("thread_id"))
     if background_tools:
         raw_tools = [tool for tool in raw_tools if tool.name != "cancel_background_task"]
         extra_tools.extend(background_tools)
@@ -1624,6 +1693,8 @@ def _assemble_lead_agent(
         memory_enabled=memory_enabled,
         bash_available=has_bash_tool(authorized_tools),
         background_task_available=any(tool.name == "start_background_task" for tool in authorized_tools),
+        project_capabilities=frozenset(candidate.name for candidate in project_candidates if any(candidate is allowed for allowed in authorized_tools)),
+        harness_overlay=cfg.get(HARNESS_OVERLAY_CONTEXT_KEY),
         **batch_options,
     )
     bound_middlewares = normalize_middleware_state_schemas(middlewares, mode)
@@ -1643,6 +1714,7 @@ def _assemble_lead_agent(
         agent_name=agent_name or "lead-agent",
         requested_model=requested_model_name or agent_model_name,
         effective_model=model_name,
+        model_choice=model_choice,
         model_config=model_config,
         model_overrides=agent_model_overrides,
         thinking_enabled=thinking_enabled,

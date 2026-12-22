@@ -7,8 +7,10 @@ from pydantic import BaseModel, Field
 import vassilflow.utils.llm_text as llm_text
 from app.gateway.authz import _is_internal_caller, authorize_model_use, require_permission
 from app.gateway.deps import get_config, get_current_user_from_request
+from app.gateway.project_model_policy import thread_model_policy
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.suggestions_config import DEFAULT_MAX_SUGGESTIONS, MAX_SUGGESTIONS_LIMIT
+from vassilflow.models.data_policy import ModelDataPolicyError
 from vassilflow.utils.oneshot_llm import run_oneshot_llm
 from vassilflow.utils.thread_id import ThreadId
 
@@ -147,18 +149,22 @@ async def generate_suggestions(
     user_content = f"Conversation Context:\n{conversation}\n\nGenerate {n} follow-up questions"
 
     try:
-        raw = await run_oneshot_llm(
-            system_instruction=system_instruction,
-            user_content=user_content,
-            run_name="suggest_agent",
-            app_config=config,
-            model_name=body.model_name,
-            thread_id=thread_id,
-        )
+        async with thread_model_policy(request, thread_id):
+            raw = await run_oneshot_llm(
+                system_instruction=system_instruction,
+                user_content=user_content,
+                run_name="suggest_agent",
+                app_config=config,
+                model_name=body.model_name,
+                thread_id=thread_id,
+            )
         suggestions = _parse_json_string_list(raw) or []
         cleaned = [s.replace("\n", " ").strip() for s in suggestions if s.strip()]
         cleaned = cleaned[:n]
         return SuggestionsResponse(suggestions=cleaned)
+    except ModelDataPolicyError as exc:
+        logger.info("No suggestions for thread %s: %s", thread_id, exc)
+        return SuggestionsResponse(suggestions=[])
     except Exception as exc:
         logger.exception("Failed to generate suggestions: thread_id=%s err=%s", thread_id, exc)
         return SuggestionsResponse(suggestions=[])

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from vassilflow.config.app_config import AppConfig
-from vassilflow.subagents.acceptance_checks import AcceptanceVerdict, check_acceptance_criteria, parse_file_criterion
+from vassilflow.subagents.acceptance_checks import AcceptanceVerdict, check_acceptance_criteria, criterion_reads_files
 from vassilflow.subagents.report_contract import normalize_acceptance_criteria
 
 
@@ -46,7 +46,7 @@ async def check_batch_acceptance(
     try:
         # Evidence-only / unsupported conditions need no sandbox. File checks
         # use an authorized, owner-scoped holder of the shared thread sandbox.
-        if any(parse_file_criterion(criterion) is not None for criterion in criteria):
+        if any(criterion_reads_files(criterion) for criterion in criteria):
             await authorize_sandbox_execution_async(context=context, app_config=app_config)
             provider = await run_sync_lifecycle_operation(get_sandbox_provider)
             lease = await acquire_sandbox_client_lease(provider, thread_id, user_id=user_id, owner_prefix="batch-acceptance")

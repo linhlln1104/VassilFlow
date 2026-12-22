@@ -18,7 +18,7 @@ from langgraph.types import Overwrite
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from support.postgres import asyncpg_test_url
-from support.symlinks import symlink_or_skip
+from support.symlinks import link_directory
 
 import vassilflow.persistence.models  # noqa: F401
 from app.gateway import extension_artifacts, history_seed, share_fork, share_snapshot
@@ -945,12 +945,31 @@ async def test_unstorable_artifact_name_is_refused_before_any_state(share_app, m
 
 async def test_unsafe_artifact_fails_without_publishing_partial_share(share_app):
     ctx = share_app
+    secret = ctx.paths.base_dir / "private" / ctx.output.name
+    secret.parent.mkdir()
+    secret.write_text("Do not share", encoding="utf-8")
     ctx.output.unlink()
-    (ctx.paths.base_dir / "secret.txt").write_text("Do not share", encoding="utf-8")
-    symlink_or_skip(ctx.output, ctx.paths.base_dir / "secret.txt")
-    response = await ctx.client.post("/api/threads/source/shares", json={}, headers=headers())
-    assert response.status_code == 422, response.text
-    assert (await ctx.client.get("/api/threads/source/shares", headers=headers())).json() == []
+    try:
+        ctx.output.symlink_to(secret)
+    except OSError as exc:
+        if os.name != "nt" or exc.winerror != 1314:
+            raise
+        # Without Windows symlink rights, redirect the empty outputs directory
+        # with a real junction. The checkpoint still names the same report.
+        ctx.output.parent.rmdir()
+        link_directory(ctx.output.parent, secret.parent)
+    try:
+        assert ctx.output.samefile(secret)
+        response = await ctx.client.post("/api/threads/source/shares", json={}, headers=headers())
+        assert response.status_code == 422, response.text
+        assert "Do not share" not in response.text
+        assert (await ctx.client.get("/api/threads/source/shares", headers=headers())).json() == []
+    finally:
+        if ctx.output.parent.is_junction():
+            ctx.output.parent.rmdir()
+        else:
+            ctx.output.unlink()
+    assert secret.read_text(encoding="utf-8") == "Do not share"
 
 
 async def test_public_allowlist_never_grants_mutation_authority():

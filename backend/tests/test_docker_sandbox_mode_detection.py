@@ -985,9 +985,10 @@ printf '%s\\n' "$@" > "$CAPTURE_COMPOSE_ARGS"
     subprocess.run([BASH_EXECUTABLE, "-c", f"{make}\n{command}"], cwd=worktree, env=env, check=True, timeout=10)
     log_args = capture_args.read_text(encoding="utf-8").splitlines()
     assert log_args[-2:] == ["logs", "-f"]
-    # docker.sh hands Docker the Windows spelling of the same path.
-    log_env, startup_env = (re.sub(r"^/([a-z])/", lambda m: f"{m[1].upper()}:/", args[args.index("--env-file") + 1]) for args in (log_args, startup_args))
-    assert log_env == startup_env
+    log_env, startup_env = (args[args.index("--env-file") + 1] for args in (log_args, startup_args))
+    # Let the shell that resolved the profile compare the actual files. Git
+    # Bash can use either a drive mount or /tmp for the same Windows path.
+    subprocess.run([BASH_EXECUTABLE, "-c", 'test "$1" -ef "$2"', "--", log_env, startup_env], cwd=worktree, env=env, check=True, timeout=10)
 
 
 def test_aio_deploy_socket_preflight_allows_windows_when_docker_reachable(tmp_path):

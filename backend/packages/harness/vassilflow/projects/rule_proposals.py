@@ -10,11 +10,14 @@ from itertools import batched
 from operator import itemgetter
 
 from vassilflow.agents.middlewares.message_utils import is_genuine_user_message
+from vassilflow.models.data_policy import project_restricts_models
 from vassilflow.projects.rules import MATCHED_RULE_IDS
 from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
 from vassilflow.utils.messages import IMPORTED_HISTORY_KEY, message_to_text, restore_original_human_message, strip_injected_user_message_id_suffix
 
 _CAPTURE_KEY = "vassilflow_project_memory"
+# On a capture: store project facts only, nothing in the user's memory.
+PROJECT_ONLY = "project_only"
 
 
 class _QueueCapture(dict):
@@ -57,20 +60,30 @@ def merge_project_captures(previous: list, incoming: list) -> list:
     return merged
 
 
+def project_memory_enabled(context: object) -> bool:
+    """Whether the run's project learns facts from its chats."""
+    snapshot = context.get(PROJECT_CONTEXT_KEY) if isinstance(context, dict) else None
+    if not isinstance(snapshot, dict) or not snapshot.get("project_id"):
+        return False
+    state = snapshot.get("memory") or {}
+    return isinstance(state, dict) and bool(state.get("enabled", True))
+
+
 def with_project_memory(messages: list, context: object) -> list:
     """Pin scope on redacted queue copies, never on checkpoint messages."""
     snapshot = context.get(PROJECT_CONTEXT_KEY) if isinstance(context, dict) else None
     capture = None
     inbound_ids = set()
-    if isinstance(snapshot, dict) and snapshot.get("project_id"):
+    if project_memory_enabled(context):
         state = snapshot.get("memory") or {}
-        if isinstance(state, dict) and state.get("enabled", True):
-            capture = _QueueCapture(project_id=snapshot["project_id"], revision=state.get("revision", 0))
-            if state.get(MATCHED_RULE_IDS):
-                capture[MATCHED_RULE_IDS] = state[MATCHED_RULE_IDS]
-            if snapshot.get("source_thread_version"):
-                capture["source_thread_version"] = snapshot["source_thread_version"]
-                inbound_ids = set(snapshot.get("source_message_ids") or ())
+        capture = _QueueCapture(project_id=snapshot["project_id"], revision=state.get("revision", 0))
+        if state.get(MATCHED_RULE_IDS):
+            capture[MATCHED_RULE_IDS] = state[MATCHED_RULE_IDS]
+        if snapshot.get("source_thread_version"):
+            capture["source_thread_version"] = snapshot["source_thread_version"]
+            inbound_ids = set(snapshot.get("source_message_ids") or ())
+        if project_restricts_models():
+            capture[PROJECT_ONLY] = True
     captured = []
     for message in messages:
         kwargs = {k: v for k, v in message.additional_kwargs.items() if k != _CAPTURE_KEY}

@@ -105,7 +105,13 @@ and subagent tool restrictions on the final instances before creating the graph.
 
 ## Delegation behavior
 
-Web chats accept direct model choices such as “ask MODEL to handle this”, “use MODEL for this turn”, and “from now on use MODEL”; Chinese equivalents are supported too. A child choice leaves the main model unchanged, a one-turn choice leaves defaults unchanged, and a conversation choice uses the existing browser-local thread override without changing account preferences. Choices resolve against available configurations and optional `models[].aliases`; ambiguous names or scopes show a selection card before execution, while delegation still requires enabled subagents (Ultra mode).
+Ultra mode asks the lead agent to delegate. With `subagents.auto_delegate: true`
+the lead may also delegate in Thinking and Pro, when it judges that parallel
+parts, a specialist or a large side investigation make it worthwhile. Flash
+always answers directly. A client that sets `subagent_enabled` itself keeps its
+choice.
+
+Web chats accept direct model choices such as “ask MODEL to handle this”, “use MODEL for this turn”, and “from now on use MODEL”; Chinese equivalents are supported too. A child choice leaves the main model unchanged, a one-turn choice leaves defaults unchanged, and a conversation choice uses the existing browser-local thread override without changing account preferences. Choices resolve against available configurations and optional `models[].aliases`; ambiguous names or scopes show a selection card before execution, while delegation still requires enabled subagents (Ultra mode, or `auto_delegate`).
 
 When a sub-agent ends with `return_direct=True` tools, including tools contributed by extension middleware, their outputs are returned in tool-call order. A failed tool marks the task as failed while preserving the batch outputs.
 
@@ -421,6 +427,29 @@ within 50,000 bytes. Missing files, invalid UTF-8, or missing headings return
 `does not hold`. Invalid lists, unauthorized paths, oversize files, and
 incomplete reads return `UNVERIFIED`. Reaching the Markdown parser's nesting
 limit also leaves headings `UNVERIFIED`. The verdict leaves the execution status intact.
+
+To check frontend code against its backend, use
+`api_contract:<source> ["erp/frontend/js"]` with `task` or `batch_task`. The
+source is an OpenAPI JSON file, or a folder with FastAPI code, and the JSON array
+names frontend files or folders. Prefer a folder: a criterion is cut at 500
+characters. The check reads both sides and runs neither. It returns `holds` when
+calls were found and every one matches a route by path and method, and `does not
+hold` when a call certainly matches none; the verdict names the first one with
+its line. It stays `UNVERIFIED` when no call was found, when a call cannot be
+resolved, when the backend registers routes at run time, when more than 200 files
+are named, or when a file exceeds 1,000,000 bytes. Base path, query, payloads and
+response fields are not compared. Backends other than FastAPI need the OpenAPI file.
+
+To check a running service, use `http:<METHOD> <url> <status>`, for example
+`http:GET http://localhost:8000/api/lo 200`. The Gateway sends no request, because
+the URL is model-supplied text and the Gateway host can reach networks that the
+sandbox cannot. The evidence is the sub-agent's latest recorded request: one
+`bash` call that runs only `curl -s -i -X GET 'http://localhost:8000/api/lo'`, or
+`curl -s -o /dev/null -w '%{http_code}'` with the same URL. A leading `cd` is
+allowed. Pipes, redirections, other commands, redirects (`-L`) and options that
+divert the request leave the criterion `UNVERIFIED`, and so do a request without a
+response, a persistent shell session and a URL with credentials. Start the server
+in an earlier `bash` call.
 
 Content-less sub-agent final messages report `No response generated` instead of the literal text `None`. A content-less provider-error fallback reports its structured error detail when available.
 

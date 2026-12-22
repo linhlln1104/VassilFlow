@@ -386,6 +386,9 @@ async function openAgentChat(
     const input = page.getByPlaceholder(/how can i assist you/i);
     await expect(input).toBeDisabled();
     await expect(
+      page.getByRole("button", { name: "Choose a model", exact: true }),
+    ).toBeDisabled();
+    await expect(
       page.getByRole("button", { name: "Send", exact: true }),
     ).toBeDisabled();
     allowAgent();
@@ -543,6 +546,55 @@ for (const source of ["account", "browser", "browser selection"] as const) {
       });
       expect(saved).toBe(explicit ? "account-model" : undefined);
     }
+  });
+}
+
+for (const browserOnly of [false, true]) {
+  test(`opening an agent thread waits for its catalog after navigation (${browserOnly ? "browser" : "account"})`, async ({
+    page,
+  }) => {
+    const agentPath = `/workspace/agents/researcher/chats/${MOCK_THREAD_ID}`;
+    const runs: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/runs/stream"))
+        runs.push(request.url());
+    });
+    const { allowAgent, allowModels, patches } = await openModelSyncChat(
+      page,
+      `/workspace/chats/${MOCK_THREAD_ID_2}`,
+      { browserOnly },
+    );
+    allowModels();
+    await expect(
+      page.getByRole("button", { name: "First Model", exact: true }),
+    ).toBeVisible();
+    // The sidebar can open an existing thread before the gallery's catalog
+    // arrives. The previous chat's model must never be submitted here.
+    const input = page.getByPlaceholder(/how can i assist you/i);
+    try {
+      await page
+        .locator(`[data-sidebar='sidebar'] a[href='${agentPath}']`)
+        .click();
+      await page.waitForURL(agentPath);
+      await expect(input).toBeDisabled();
+      await expect(
+        page.getByRole("button", { name: "Send", exact: true }),
+      ).toBeDisabled();
+      await page.keyboard.press("Enter");
+      expect(runs).toEqual([]);
+    } finally {
+      allowAgent();
+    }
+    await expect(
+      page.getByRole("button", { name: "Agent Model", exact: true }),
+    ).toBeVisible();
+    await input.fill("Continue research");
+    expect(await submitAndReadContext(page)).toMatchObject({
+      agent_name: "researcher",
+      model_name: "agent-model",
+    });
+    expect(runs).toHaveLength(1);
+    expect(patches).toEqual([]);
   });
 }
 

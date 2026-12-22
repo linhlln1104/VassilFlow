@@ -42,7 +42,10 @@ for (const mode of ["create", "edit"] as const) {
     });
     await page.goto("/workspace/scheduled-tasks");
     if (mode === "create") {
-      await page.getByTestId("scheduled-task-new").click();
+      await page
+        .getByTestId("scheduled-task-empty")
+        .getByTestId("scheduled-task-new")
+        .click();
     } else {
       await page
         .getByTestId("scheduled-task-detail")

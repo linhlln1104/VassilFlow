@@ -42,6 +42,15 @@ def _resolve_scope(runtime: Runtime | None = None) -> tuple[str | None, str]:
     return agent_name, resolve_runtime_user_id(runtime)
 
 
+def _refuse_project_text() -> str | None:
+    """The error for a write from a chat whose text must stay on local models."""
+    from vassilflow.models.data_policy import project_restricts_models
+
+    if not project_restricts_models():
+        return None
+    return json.dumps({"error": "This chat belongs to a project that allows local models only. Nothing from it is stored in the user's memory, because chats with other models read that memory."})
+
+
 def _memory_content_key(content: str) -> str:
     return content.strip().casefold()
 
@@ -143,6 +152,8 @@ def memory_add_tool(
         On duplicate content, returns "error" with explanation.
     """
     agent_name, user_id = _resolve_scope(runtime)
+    if refused := _refuse_project_text():
+        return refused
     try:
         normalized_content = content.strip()
         if not normalized_content:
@@ -215,6 +226,8 @@ def memory_update_tool(
         On invalid fact_id, returns "error" with explanation.
     """
     agent_name, user_id = _resolve_scope(runtime)
+    if refused := _refuse_project_text():
+        return refused
     try:
         manager = get_memory_manager()
         try:

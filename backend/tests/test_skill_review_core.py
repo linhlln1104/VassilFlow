@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import stat
 import subprocess
 import tempfile
@@ -33,6 +34,7 @@ def test_video_generation_runtime_credentials_pass_skill_review(tmp_path):
     tracked = subprocess.run(
         ["git", "ls-files", "--", "."],
         cwd=repo_skill_dir,
+        env=os.environ.copy(),
         capture_output=True,
         text=True,
         check=True,

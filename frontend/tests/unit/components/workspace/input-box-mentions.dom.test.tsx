@@ -194,6 +194,7 @@ rs.mock("@/core/projects/api", () => ({
   attachProjectDocument: (...args: unknown[]) => attach(...args),
 }));
 rs.mock("@/core/projects/hooks", () => ({
+  useProject: () => ({ data: undefined }),
   useInfiniteProjectDocuments: () => ({
     data: {
       pages: [

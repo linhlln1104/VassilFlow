@@ -12,9 +12,11 @@ import {
 } from "react";
 
 import { getLocaleFromCookie, setLocaleInCookie } from "./cookies";
-import { DEFAULT_LOCALE, normalizeLocale } from "./locale";
+import { DEFAULT_LOCALE, normalizeLocale, type Locale } from "./locale";
 
-export type LandingLocale = "en-US" | "zh-CN";
+export type LandingLocale = Locale;
+// The docs and blog exist in English and Chinese only, so every other locale
+// (Vietnamese included) reads the English docs.
 export type LandingDocsLang = "en" | "zh";
 
 export type LandingLocaleContextValue = {

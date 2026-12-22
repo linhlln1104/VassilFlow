@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 ProjectStatus = Literal["active", "archived"]
+ProjectDataPolicy = Literal["any", "local_only"]
 
 
 class ProjectResponse(BaseModel):
@@ -34,6 +35,7 @@ class ProjectResponse(BaseModel):
     instructions: str
     presentation: dict
     status: str
+    data_policy: ProjectDataPolicy = Field(default="any", description="'local_only' lets this project's chats use only models declared local; 'any' follows the deployment's model_policy")
     created_at: str
     updated_at: str
 
@@ -42,6 +44,7 @@ class ProjectCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     instructions: str = ""
     presentation: dict = Field(default_factory=dict)
+    data_policy: ProjectDataPolicy = "any"
 
 
 class ProjectPatchRequest(BaseModel):
@@ -49,6 +52,7 @@ class ProjectPatchRequest(BaseModel):
     instructions: str | None = None
     expected_instructions: str | None = None
     presentation: dict | None = None
+    data_policy: ProjectDataPolicy | None = None
 
 
 class ProjectListResponse(BaseModel):
@@ -361,6 +365,7 @@ def _to_response(row: dict) -> ProjectResponse:
         instructions=row.get("instructions", ""),
         presentation=row.get("presentation") or {},
         status=row["status"],
+        data_policy=row.get("data_policy") or "any",
         created_at=row.get("created_at", ""),
         updated_at=row.get("updated_at", ""),
     )
@@ -401,7 +406,7 @@ def _validate_instructions_length(instructions: str | None) -> None:
 async def create_project(body: ProjectCreateRequest, request: Request) -> ProjectResponse:
     await asyncio.to_thread(_validate_instructions_length, body.instructions)
     repo = get_project_repo(request)
-    return _to_response(await repo.create(name=body.name, instructions=body.instructions, presentation=body.presentation))
+    return _to_response(await repo.create(name=body.name, instructions=body.instructions, presentation=body.presentation, data_policy=None if body.data_policy == "any" else body.data_policy))
 
 
 @router.get("", response_model=ProjectListResponse)
@@ -440,7 +445,7 @@ async def get_project(project_id: str, request: Request) -> ProjectResponse:
 async def patch_project(project_id: str, body: ProjectPatchRequest, request: Request) -> ProjectResponse:
     await asyncio.to_thread(_validate_instructions_length, body.instructions)
     try:
-        row = await get_project_repo(request).patch(project_id, name=body.name, instructions=body.instructions, expected_instructions=body.expected_instructions, presentation=body.presentation)
+        row = await get_project_repo(request).patch(project_id, name=body.name, instructions=body.instructions, expected_instructions=body.expected_instructions, presentation=body.presentation, data_policy=body.data_policy)
     except ProjectInstructionsConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:

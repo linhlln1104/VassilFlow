@@ -1461,6 +1461,36 @@ def _answer_run_fixtures() -> tuple[FakeEventStore, FakeRunManager]:
     return event_store, run_manager
 
 
+@pytest.mark.parametrize("invalid", ["ordinary_head", "different_turn", "different_parent", "different_child", "unmarked_event", "missing_event", "unfinished_run"])
+def test_edit_does_not_trust_a_branch_seed_id_alone(invalid):
+    from app.gateway.routers import thread_runs
+
+    run_id = "branch-seed-thread-1-1"
+    human = HumanMessage(id="human-1", content="question", additional_kwargs={"run_id": run_id})
+    ai = AIMessage(id="ai-1", content="answer")
+    head = _checkpoint(
+        "head",
+        [human, ai],
+        metadata={
+            "vassilflow_branch": invalid != "ordinary_head",
+            "branch_parent_thread_id": "parent",
+            "branch_parent_message_id": "ai-other" if invalid == "different_turn" else ai.id,
+        },
+    )
+    store = _event_store_for_ai(ai.content, run_id=run_id)
+    row = store.rows[0]
+    row["thread_id"] = "other" if invalid == "different_child" else "thread-1"
+    row["metadata"] = {"branch_seed": invalid != "unmarked_event", "branch_parent_thread_id": "other" if invalid == "different_parent" else "parent"}
+    if invalid == "missing_event":
+        store.rows.clear()
+    records = [SimpleNamespace(run_id=run_id, thread_id="thread-1", status=RunStatus.running, metadata={})] if invalid == "unfinished_run" else []
+    request = _request(FakeCheckpointer([head, _checkpoint("base", [])]), store, run_manager=FakeRunManager(records))
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(thread_runs._prepare_edit_regenerate_payload("thread-1", "human-1", "new question", request))
+    assert error.value.status_code == 409
+
+
 @pytest.mark.parametrize("anchor", ["journal", "human_stamp", "summary"])
 @pytest.mark.parametrize("hidden_kind", ["failed_edit", "successful_regenerate", "pending_edit"])
 def test_prepare_edit_regenerate_payload_skips_hidden_run_in_each_source_lookup(anchor, hidden_kind):

@@ -75,6 +75,7 @@ from vassilflow.runtime.goal import DEFAULT_MAX_GOAL_CONTINUATIONS, build_goal_s
 from vassilflow.runtime.user_context import get_effective_user_id
 from vassilflow.skills.describe import build_skill_search_setup
 from vassilflow.skills.storage import get_or_new_user_skill_storage
+from vassilflow.skills.storage.user_scoped_skill_storage import skill_state_snapshot
 from vassilflow.subagents.capacity import configure_subagent_execution_capacity
 from vassilflow.tools.builtins.tool_search import assemble_deferred_tools, build_mcp_routing_middleware, get_mcp_routing_hints_prompt_section
 from vassilflow.trace_context import VASSILFLOW_TRACE_METADATA_KEY, bind_trace_id, ensure_trace_id, generate_trace_id, get_current_trace_id, reset_trace_id
@@ -358,6 +359,20 @@ class VassilFlowClient:
         # authorization principal so one trusted embedded client can safely
         # serve more than one caller.
         effective_user_id = cfg.get("user_id") or get_effective_user_id()
+        storage = get_or_new_user_skill_storage(effective_user_id, app_config=self._app_config)
+        # The graph retains the skill index and prompt across turns. Bind
+        # both to the same settings used to decide whether it can be reused.
+        with skill_state_snapshot(storage) as disabled_skills:
+            return self._ensure_agent_for_user(config, cfg, context, effective_user_id, disabled_skills)
+
+    def _ensure_agent_for_user(
+        self,
+        config: RunnableConfig,
+        cfg: dict[str, Any],
+        context: Mapping[str, Any] | None,
+        effective_user_id: str,
+        disabled_skills: frozenset[str] | None,
+    ) -> tuple[CompiledStateGraph, str | None]:
         builtin_agent = get_builtin_agent(self._agent_name)
         agent_config = None
         if builtin_agent is not None:
@@ -430,6 +445,7 @@ class VassilFlowClient:
             self._checkpoint_channel_mode,
             self._checkpoint_snapshot_frequency,
             effective_user_id,
+            disabled_skills,
             mcp_catalog_revision,
             authorization_identity,
         )
@@ -466,14 +482,6 @@ class VassilFlowClient:
         # is left untouched (it feeds the cache key at line 282); the filtered
         # result is a local used for assembly only.
         from vassilflow.authz.skill_filter import filter_available_skills_by_authorization, resolve_skill_authorization
-
-        # One effective identity for the whole skill surface: the filter's
-        # candidate universe, the candidate pre-load's cache bucket, and the
-        # middleware's user-scoped storage must all resolve the same user, or
-        # per-user custom skills visible to the middleware would be missing
-        # from the filtered set (and vice versa). Resolved before anything
-        # consumes a user id below.
-        effective_user_id = cfg.get("user_id") or get_effective_user_id()
 
         skill_authorization = resolve_skill_authorization(cfg, self._app_config)
         # Resolve the filter's candidate names through the cached catalog

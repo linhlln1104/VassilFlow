@@ -76,6 +76,7 @@ async function dragByHandle(
   page: Page,
   handle: Locator,
   target: Locator,
+  expectedHover?: string,
 ): Promise<void> {
   const from = await handle.boundingBox();
   const to = await target.boundingBox();
@@ -90,6 +91,17 @@ async function dragByHandle(
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
     steps: 12,
   });
+  if (expectedHover) {
+    // Wait for dnd-kit to register the last hovered row before releasing it.
+    await expect(
+      page
+        .locator('[aria-live], [role="status"]')
+        .filter({
+          hasText: expectedHover,
+        })
+        .first(),
+    ).toBeAttached();
+  }
   await page.mouse.up();
 }
 
@@ -168,6 +180,9 @@ test.describe("sidebar customization", () => {
   });
 
   test("reorders entries inside the menu group", async ({ page }) => {
+    // Keep both ends visible. Activating the last handle at the scroll edge
+    // can otherwise move Search above the measured pointer position.
+    await page.setViewportSize({ width: 1280, height: 1000 });
     mockLangGraphAPI(page, { threads: [] });
     await page.goto("/workspace/chats/new");
     await expect(navButtons(page).first()).toContainText("Search");
@@ -177,6 +192,7 @@ test.describe("sidebar customization", () => {
       page,
       dialog.getByRole("button", { name: "Reorder Capability Center" }),
       dialog.getByText("Search", { exact: true }),
+      "Moved Capability Center over Search.",
     );
 
     await page.keyboard.press("Escape");

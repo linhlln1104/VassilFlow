@@ -281,6 +281,10 @@ start_gateway() {
     } >>"$log"
     (
         cd "$BACKEND_DIR"
+        # Both local Gateways use PostgreSQL and can launch stdio tools.
+        if [[ "$OSTYPE" == msys* ]]; then
+            export UVICORN_LOOP="${UVICORN_LOOP:-winloop:new_event_loop}"
+        fi
         # One worker per Gateway: the pid file must name the process that serves.
         export VASSILFLOW_CONFIG_PATH="$CONFIG_OUT" \
             VASSILFLOW_EXTENSIONS_CONFIG_PATH="$EXTENSIONS_OUT" \

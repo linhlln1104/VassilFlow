@@ -339,7 +339,7 @@ def generate_markdown(script: Script, title: str = "Podcast Script") -> str:
 
 def generate_podcast(script_file: str, output_file: str,
                      transcript_file: str | None = None) -> str:
-    with open(script_file, encoding="utf-8") as f:
+    with open(script_file, encoding="utf-8-sig") as f:
         script_json = json.load(f)
     if "lines" not in script_json:
         raise ValueError(
@@ -347,6 +347,13 @@ def generate_podcast(script_file: str, output_file: str,
         )
     script = Script.from_dict(script_json)
     logger.info(f"Loaded script with {len(script.lines)} lines")
+
+    # A failed provider call must leave the previous episode and its matching
+    # transcript intact. Finish every line before opening either destination.
+    audio_chunks = tts_node(script)
+    if not audio_chunks:
+        raise ValueError("Failed to generate any audio")
+    output_audio = mix_audio(audio_chunks)
 
     if transcript_file:
         title = script_json.get("title", "Podcast Script")
@@ -357,11 +364,6 @@ def generate_podcast(script_file: str, output_file: str,
         with open(transcript_file, "w", encoding="utf-8") as f:
             f.write(markdown_content)
         logger.info(f"Generated transcript to {transcript_file}")
-
-    audio_chunks = tts_node(script)
-    if not audio_chunks:
-        raise Exception("Failed to generate any audio")
-    output_audio = mix_audio(audio_chunks)
 
     output_dir = os.path.dirname(output_file)
     if output_dir:

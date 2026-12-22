@@ -136,7 +136,7 @@ def test_empty_atx_headings_do_not_create_entries(tmp_path, line):
 
 
 def test_long_whitespace_without_closing_hashes_finishes_promptly(tmp_path):
-    """Exercise heading recognition under a generous process deadline."""
+    """Time heading recognition separately from interpreter and package startup."""
     path = tmp_path / "long-heading.md"
     path.write_text("# Title" + " " * 262144 + "suffix\n", encoding="utf-8")
     # Recognition must survive long whitespace; summary budgets may clip titles.
@@ -144,12 +144,14 @@ def test_long_whitespace_without_closing_hashes_finishes_promptly(tmp_path):
         [
             sys.executable,
             "-c",
-            "from pathlib import Path; import sys; from vassilflow.utils.file_outline import extract_outline; result = extract_outline(Path(sys.argv[1])); "
+            "from pathlib import Path; import sys, time; from vassilflow.utils.file_outline import extract_outline; "
+            "start = time.monotonic(); result = extract_outline(Path(sys.argv[1])); "
+            "elapsed = time.monotonic() - start; assert elapsed < 10, elapsed; "
             "assert len(result) == 1 and result[0]['line'] == 1 and result[0]['title'].startswith('Title')",
             str(path),
         ],
         check=True,
-        timeout=10,
+        timeout=30,  # Bound a hung interpreter even if extraction never returns.
         capture_output=True,
         text=True,
     )

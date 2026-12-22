@@ -14,6 +14,22 @@ import yaml
 SKILL_CREATOR = Path(__file__).resolve().parents[2] / "skills/public/skill-creator"
 
 
+def _symlink(link, target, *, directory=False):
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        if directory:
+            # A junction still exercises a real directory redirect on hosts
+            # without Developer Mode. It cannot stand in for a file link.
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(link))
+            return
+        pytest.skip("Windows has not granted symbolic link creation to this process")
+
+
 def run_cli(script, *args, cwd, entrypoint="script"):
     command = [str(SKILL_CREATOR / "scripts" / f"{script}.py")]
     if entrypoint == "module":
@@ -177,13 +193,14 @@ def test_init_rejects_existing_directory_link(tmp_path):
     root.mkdir()
     target = tmp_path / "existing"
     target.mkdir()
-    (root / "my-skill").symlink_to(target, target_is_directory=True)
+    _symlink(root / "my-skill", target, directory=True)
     result = run_cli("init_skill", "my-skill", "--path", root, cwd=tmp_path)
     assert result.returncode == 1, result.stdout + result.stderr
     assert not list(target.iterdir())
 
 
-def test_package_includes_regular_files_and_skips_symbolic_links(tmp_path):
+@pytest.mark.parametrize("with_file_links", [False, True])
+def test_package_includes_regular_files_and_skips_symbolic_links(tmp_path, with_file_links):
     # Existing skills may use names up to the validator's 64-character limit.
     name = "s" * 64
     skill = tmp_path / name
@@ -192,17 +209,18 @@ def test_package_includes_regular_files_and_skips_symbolic_links(tmp_path):
     (skill / "SKILL.md").write_text(
         f"---\nname: {name}\ndescription: Example skill.\n---\n", encoding="utf-8"
     )
-    (assets / "example.txt").write_text("Example asset.\n", encoding="utf-8")
+    (assets / "example.txt").write_bytes(b"Example asset.\n")
     (assets / "cached.pyc").touch()
     (skill / "evals").mkdir()
     (skill / "evals" / "fixture.json").touch()
     fixtures = tmp_path / "fixtures"
     fixtures.mkdir()
     (fixtures / "sample.txt").write_text("Sample fixture.\n", encoding="utf-8")
-    (assets / "file-link").symlink_to(fixtures / "sample.txt")
-    (assets / "dir-link").symlink_to(fixtures, target_is_directory=True)
-    (assets / "internal-link").symlink_to("example.txt")
-    (assets / "broken-link").symlink_to("missing")
+    _symlink(assets / "dir-link", fixtures, directory=True)
+    if with_file_links:
+        _symlink(assets / "file-link", fixtures / "sample.txt")
+        _symlink(assets / "internal-link", "example.txt")
+        _symlink(assets / "broken-link", "missing")
 
     # The default output can be the source directory, including on a repeat run.
     for _ in range(2):
@@ -216,14 +234,18 @@ def test_package_includes_regular_files_and_skips_symbolic_links(tmp_path):
             assert package.read(f"{name}/assets/example.txt") == b"Example asset.\n"
 
 
-def test_package_requires_regular_manifest(tmp_path):
+@pytest.mark.parametrize("link_to_file", [False, True])
+def test_package_requires_regular_manifest(tmp_path, link_to_file):
     skill = tmp_path / "example-skill"
     skill.mkdir()
     template = tmp_path / "template.md"
     template.write_text(
         "---\nname: example-skill\ndescription: Example skill.\n---\n", encoding="utf-8"
     )
-    (skill / "SKILL.md").symlink_to(template)
+    if link_to_file:
+        _symlink(skill / "SKILL.md", template)
+    else:
+        (skill / "SKILL.md").mkdir()
     output = tmp_path / "dist"
     result = run_cli("package_skill", skill, output, cwd=tmp_path)
     assert result.returncode == 1, result.stdout + result.stderr
@@ -239,7 +261,7 @@ def test_package_rejects_output_file_link(tmp_path):
     target = tmp_path / "sample.txt"
     target.write_bytes(b"Example fixture.")
     archive = tmp_path / "example-skill.skill"
-    archive.symlink_to(target)
+    _symlink(archive, target)
     result = run_cli("package_skill", skill, cwd=tmp_path)
     assert result.returncode == 1, result.stdout + result.stderr
     assert archive.is_symlink()

@@ -30,6 +30,38 @@ AGENT_OUTPUT_BYTES = 12000
 logger = logging.getLogger(__name__)
 
 
+async def stop_worker(process):
+    if os.name == "nt":
+        # A Windows venv may launch the interpreter through a redirector.
+        # Closing the request pipe also wakes the actual worker on cancellation.
+        process.stdin.close()
+        try:
+            await asyncio.wait_for(process.wait(), 1)
+            return
+        except TimeoutError:
+            pass
+    if process.returncode is None:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+    await process.wait()
+
+
+def remove_workspace(workspace):
+    # A terminated Windows process may still be releasing its cwd handle.
+    # Bound the retry and propagate every other filesystem error.
+    for delay in (0.01, 0.02, 0.04, 0.08, 0.16):
+        try:
+            workspace.cleanup()
+            return
+        except PermissionError as exc:
+            if os.name != "nt" or exc.winerror != 32:
+                raise
+            time.sleep(delay)
+    workspace.cleanup()
+
+
 def encoded(value, limit=FRAME - 1):
     raw = json.dumps(value, ensure_ascii=True, allow_nan=False, sort_keys=True)
     if len(raw.encode("utf-8")) > limit:
@@ -123,8 +155,6 @@ class Workflows(Cluster, Recovery, Lifecycle, Artifacts):
 
     async def start(self, deps):
         def initialize():
-            import fcntl
-
             path = Path(self.config["storage_path"])
             path.parent.mkdir(parents=True, exist_ok=True)
             lock = None if self.clustered else path.with_suffix(path.suffix + ".lock").open("a+b")
@@ -134,7 +164,22 @@ class Workflows(Cluster, Recovery, Lifecycle, Artifacts):
 
                     store = PostgresStore(self.config["storage_url"], self.holder_id, self.config)
                 else:
-                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if os.name == "nt":
+                        import msvcrt
+
+                        # Every Gateway locks the same byte, even on an empty
+                        # file. Closing the service's handle releases the lock.
+                        lock.seek(0)
+                        try:
+                            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                        except PermissionError as exc:
+                            # The CRT reports an overlapping lock as EACCES.
+                            # Errors opening the lock file still propagate.
+                            raise BlockingIOError("Another Gateway owns this workflow store") from exc
+                    else:
+                        import fcntl
+
+                        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                     store = Store(path)
                     store.interrupt_unfinished()
                 # Include worker code and engine version in the conservative
@@ -153,6 +198,7 @@ class Workflows(Cluster, Recovery, Lifecycle, Artifacts):
                     "postgres.py",
                 ):
                     signature.update(Path(__file__).with_name(name).read_bytes())
+                signature.update(sys.platform.encode())
                 signature.update(version("quickjs").encode())
                 return lock, store, signature.hexdigest()
             except BaseException:
@@ -738,6 +784,8 @@ class Workflows(Cluster, Recovery, Lifecycle, Artifacts):
             directory = workspace.name
             # -I excludes cwd/PYTHONPATH and the environment contains no host credentials.
             env = {"PATH": os.defpath, "LANG": "C.UTF-8"}
+            if os.name == "nt":
+                env["SystemRoot"] = os.environ["SystemRoot"]
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
                 "-I",
@@ -867,15 +915,15 @@ class Workflows(Cluster, Recovery, Lifecycle, Artifacts):
         finally:
             entry["cancel"].set()
             if process:
-                if process.returncode is None:
-                    try:
-                        process.kill()
-                    except ProcessLookupError:
-                        pass
-                await process.wait()
+                await stop_worker(process)
             self.processes.pop(record["id"], None)
             if workspace:
-                await asyncio.to_thread(workspace.cleanup)
+                try:
+                    await asyncio.to_thread(remove_workspace, workspace)
+                except OSError:
+                    # Still drain admissions and release fenced reservations.
+                    logger.exception("Failed to remove workflow workspace")
+                    final_state.update(status="failed", error="Worker workspace cleanup failed")
             # Admission tasks run to a bounded completion; no lost response on workflow cancel.
             if entry["tasks"]:
                 await asyncio.gather(*entry["tasks"], return_exceptions=True)

@@ -14,6 +14,7 @@ def clean_env(monkeypatch):
     for k in [
         "VOLCENGINE_TTS_APPID",
         "VOLCENGINE_TTS_ACCESS_TOKEN",
+        "VOLCENGINE_TTS_ENDPOINT",
         "VOLCENGINE_TTS_CLUSTER",
         "VOLCENGINE_TTS_VOICE_TYPE_MALE",
         "VOLCENGINE_TTS_VOICE_TYPE_FEMALE",

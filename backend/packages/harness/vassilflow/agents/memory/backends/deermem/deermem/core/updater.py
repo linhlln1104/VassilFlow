@@ -856,7 +856,7 @@ def _message_identity(msg: Any) -> tuple[str, ...] | None:
 
 
 # DeerMem is portable; the host test pins this map to its UI allowlist.
-_MEMORY_UI_LANGUAGES = {"en-US": "English", "zh-CN": "Simplified Chinese"}
+_MEMORY_UI_LANGUAGES = {"en-US": "English", "zh-CN": "Simplified Chinese", "vi-VN": "Vietnamese"}
 
 
 def _memory_language_preference(messages: list[Any]) -> str:
@@ -1907,6 +1907,13 @@ class MemoryUpdater:
                 except Exception:
                     logger.warning("Project memory preparation failed; deferring extraction", exc_info=True)
                     return False
+            if project is not None and project.get("skip"):
+                if not bypass_watermark:
+                    self._watermark_set(watermark_key, _message_identity(messages[-1]))
+                return True
+            # The host may allow project facts only. Then nothing goes to the
+            # user's memory, and no judge model sees the conversation.
+            project_only = project is not None and project.get("project_only") is True
             # The user-profile pre-screen cannot decide whether a batch contains
             # project facts. An active project pool therefore vetoes its skip.
             # The memory judge (when the host injected one) runs here: still off the
@@ -1914,7 +1921,7 @@ class MemoryUpdater:
             # see -- no second truncation. ``judge=False`` (the shutdown drain) and a
             # ``None`` hook both leave the batch unjudged.
             verdict = self._judge_batch(
-                self._config.judge if judge else None,
+                self._config.judge if judge and not project_only else None,
                 batch_text=batch_text,
                 signals=frozenset(batch_signals),
                 thread_id=thread_id,
@@ -2008,7 +2015,7 @@ class MemoryUpdater:
                 started=started,
                 model_name=model_name,
             )
-            success = self._finalize_update(
+            success = project_only or self._finalize_update(
                 current_memory=current_memory,
                 response_content=response.content,
                 thread_id=thread_id,
@@ -2021,6 +2028,8 @@ class MemoryUpdater:
                 try:
                     project["apply"](_parse_memory_update_response(response.content), self._config.fact_confidence_threshold)
                 except Exception:
+                    if project_only:
+                        raise
                     # The user pool has committed. Consume this batch rather than
                     # replaying its paid extraction and user writes on every turn.
                     metrics["project_memory_apply_success"] = False

@@ -217,7 +217,9 @@ export function AgentGallery() {
           <div>
             <h1 className="text-xl font-semibold">{t.agents.title}</h1>
             <p className="text-muted-foreground mt-0.5 text-sm">
-              {t.agents.description}
+              {customAgentManagementEnabled
+                ? t.agents.description
+                : t.agents.catalogDescription}
             </p>
           </div>
           {customAgentManagementEnabled && (
@@ -256,7 +258,11 @@ export function AgentGallery() {
                   <BotIcon />
                 </EmptyMedia>
                 <EmptyTitle>{t.agents.emptyTitle}</EmptyTitle>
-                <EmptyDescription>{t.agents.emptyDescription}</EmptyDescription>
+                <EmptyDescription>
+                  {customAgentManagementEnabled
+                    ? t.agents.emptyDescription
+                    : t.agents.nameStepApiDisabledError}
+                </EmptyDescription>
               </EmptyHeader>
               {customAgentManagementEnabled && (
                 <EmptyContent>

@@ -27,16 +27,33 @@ from test_mcp_cache_reconciliation import reconciler  # noqa: F401 - fixture re-
 from vassilflow.client import StreamEvent, VassilFlowClient, _CachedAgent
 from vassilflow.config.app_config import AppConfig
 
-# Load .env from project root (for OPENAI_API_KEY etc.)
-load_dotenv(os.path.join(os.path.dirname(__file__), "../../.env"))
+# Tests that call a model are live tests: they run only with
+# VASSILFLOW_RUN_LIVE_TESTS=1, like tests/test_client_live.py. Only then is the
+# checkout's .env loaded, so a key kept there for the app never reaches the
+# offline suite's environment.
+_LIVE_OPT_IN = os.getenv("VASSILFLOW_RUN_LIVE_TESTS") == "1"
+if _LIVE_OPT_IN:
+    load_dotenv(os.path.join(os.path.dirname(__file__), "../../.env"))
+
+
+def _e2e_api_key() -> str:
+    """The key for the e2e model.
+
+    ``OPENAI_API_KEY`` is used only when ``E2E_BASE_URL`` names the endpoint, so
+    an OpenAI key is never sent to the default endpoint of another provider.
+    """
+    if os.getenv("E2E_API_KEY"):
+        return os.environ["E2E_API_KEY"]
+    return os.getenv("OPENAI_API_KEY", "") if os.getenv("E2E_BASE_URL") else ""
+
 
 # ---------------------------------------------------------------------------
 # Markers
 # ---------------------------------------------------------------------------
 
 requires_llm = pytest.mark.skipif(
-    os.getenv("CI", "").lower() in ("true", "1") or not os.getenv("OPENAI_API_KEY"),
-    reason="Requires LLM API key — skipped in CI or when OPENAI_API_KEY is unset",
+    os.getenv("CI", "").lower() in ("true", "1") or not _LIVE_OPT_IN or not _e2e_api_key(),
+    reason="Live test: set VASSILFLOW_RUN_LIVE_TESTS=1 and E2E_API_KEY, or E2E_BASE_URL with OPENAI_API_KEY",
 )
 
 
@@ -55,7 +72,9 @@ def _make_e2e_config() -> AppConfig:
     - ``E2E_MODEL_USE``   (default: ``langchain_openai:ChatOpenAI``)
     - ``E2E_MODEL_ID``    (default: ``ep-20251211175242-llcmh``)
     - ``E2E_BASE_URL``    (default: ``https://ark-cn-beijing.bytedance.net/api/v3``)
-    - ``OPENAI_API_KEY``  (required for LLM tests)
+    - ``E2E_API_KEY``     (required for LLM tests; ``OPENAI_API_KEY`` is used
+      instead only when ``E2E_BASE_URL`` is set)
+    - ``VASSILFLOW_RUN_LIVE_TESTS=1`` (required for LLM tests)
 
     Note: We use model_validate with a raw dict (not AppConfig(models=[ModelConfig(...)]))
     because passing already-validated Pydantic instances triggers a pydantic-core
@@ -71,7 +90,7 @@ def _make_e2e_config() -> AppConfig:
                     "use": os.getenv("E2E_MODEL_USE", "langchain_openai:ChatOpenAI"),
                     "model": os.getenv("E2E_MODEL_ID", "ep-20251211175242-llcmh"),
                     "base_url": os.getenv("E2E_BASE_URL", "https://ark-cn-beijing.bytedance.net/api/v3"),
-                    "api_key": os.getenv("OPENAI_API_KEY", ""),
+                    "api_key": _e2e_api_key(),
                     "max_tokens": 512,
                     "temperature": 0.7,
                     "supports_thinking": False,

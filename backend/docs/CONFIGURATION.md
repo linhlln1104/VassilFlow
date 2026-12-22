@@ -176,6 +176,23 @@ A run that reaches its limit ends with status `error` and
 created but did not present and asks the user to send a message to continue.
 An active goal stands down without an evaluator call and stays active.
 
+With `progress_guard.step_budget` enabled (the default), a lead run rarely
+reaches that error. The guard measures how many graph steps one model call
+costs, asks the model to wrap up while a few calls remain, and runs the last
+call as a report: tool calls in that response are not executed. Such a run ends
+with status `success`, `stop_reason: step_budget_capped` and a thread status of
+`stopped`, and its last message reports what is done, what is unverified and
+what remains. See [progress guard](PROGRESS_GUARD.md). Raising
+`recursion_limit` does not fix a run that explores without progress; the step
+budget only makes the stop readable.
+
+`write_check` parses every file the lead agent writes (Python, JSON and, with
+Node.js on the Gateway host, JavaScript) and records test runs. When a run
+settles, the worker stores a verdict (`success`, `failed`, `partial`,
+`unverified`, `interrupted`) built from that evidence rather than from the
+model's report. `write_check.api_contract` (default `false`) also compares the
+API calls in written frontend files with the project's FastAPI routes. See [write check and run verification](RUN_VERIFICATION.md).
+
 These settings also apply to IM channel runs. A `recursion_limit` in an IM
 channel's `session.config` (for all channels, one channel or one user) takes
 precedence. The GitHub channel instead uses `250`, or a higher
@@ -184,7 +201,10 @@ Embedded `VassilFlowClient` runs retain their own defaults and per-call options.
 
 ### Models
 
-Configure the LLM models available to the agent:
+You can open Settings and list models with an empty catalog. Chat needs at
+least one model. If the embedded `VassilFlowClient` has no default model to
+use, `chat()` raises `ValueError` before making a provider request. Add a
+model under `models` in `config.yaml` and create a new client.
 
 ```yaml
 models:
@@ -333,6 +353,123 @@ models:
         thinking:
           type: enabled
 ```
+
+#### Model locality and the local-only data policy
+
+`locality` on a model declares where it runs: `local` for a model server on
+infrastructure you control, `remote` for a third-party API, and `unknown` (the
+default). VassilFlow never infers it from `base_url`, because a loopback or LAN
+address can be a proxy to a cloud API.
+
+```yaml
+model_policy:
+  data_policy: local_only   # default: any
+
+models:
+  - name: on-prem-model
+    use: langchain_openai:ChatOpenAI
+    model: my-local-model
+    base_url: http://127.0.0.1:8080/v1
+    locality: local
+```
+
+With `data_policy: local_only`:
+
+- `create_chat_model`, which every caller uses, refuses a model that is not
+  declared `local` before any provider client exists. This covers the lead
+  agent, subagents, the coordinator planner, summaries, titles, the memory
+  host model, goal checks, the acceptance judge, input polishing and extension
+  model calls. A background call that is refused fails as that feature
+  already fails when its model cannot be built.
+- A run that names such a model is rejected at admission with `400` and the
+  reason.
+- Provider fallbacks that are not `local` are skipped, so an outage never moves
+  a local-only run to another kind of model.
+- A memory backend's own `model` block (DeerMem builds it outside the factory)
+  takes the same `locality` key. Without `locality: local` the block is dropped
+  and memory extraction stops with an error; it is not replaced by another
+  model. The memory backend is built once, so restart the Gateway after
+  changing the policy.
+- The administrator's connection test for a managed model is not covered: it
+  sends a fixed probe, not conversation data.
+
+`any` (the default) changes nothing, and `locality` is never sent to the
+provider.
+
+##### One project only
+
+A project can have the same policy while the rest of the deployment uses any
+model. Its owner sets it on the project's **Settings** tab (**Local models
+only**) or with `PATCH /api/projects/{project_id}` and
+`{"data_policy": "local_only"}`. It can only narrow the deployment's policy.
+
+The policy covers every model call of the project's chats: runs, subagents,
+summaries, titles, suggestions, input polishing, `/compact`, batches and memory.
+It follows the project's text:
+
+- A branch, a side chat, a background worker, a board item, a harness
+  experiment and a scheduled task keep the policy of the chat they came from.
+- A run that reads a restricted conversation as a reference is restricted, and
+  so is its own chat afterwards.
+- User memory learns nothing from these chats unless the memory model is
+  declared local, because user memory is shared with every other chat.
+
+When the policy cannot be read, the request is refused with `503` instead of
+calling a model. Limits:
+
+- A run keeps the policy it was admitted with. A change applies to the next run.
+- Moving a chat out of the project lifts the policy for that chat.
+- Tools that call an online service themselves (web search, an MCP server) and
+  extension code that calls a model outside a run are not covered.
+
+#### Automatic model choice
+
+With `model_policy.routing.enabled` the chat's model picker also offers
+strategies, and a run may name one in `context.model_strategy` instead of a
+model. The server ranks the configured models by rules and records why it chose
+one. It asks no model.
+
+```yaml
+model_policy:
+  routing:
+    enabled: true          # default: false
+    strategy: manual       # for chats that chose nothing; manual keeps today's order
+    balanced_min_quality: 3
+    custom_order: []       # model names, first usable one wins; enables "custom"
+
+models:
+  - name: my-model
+    # ...
+    routing:
+      quality: 4           # your own rating, 1 to 5
+      tool_calling: true   # false keeps strategies from picking the model
+```
+
+| Strategy | Picks |
+| --- | --- |
+| `economy` | The cheapest model |
+| `balanced` | The cheapest model rated `balanced_min_quality` or higher |
+| `performance` | The highest quality rating, then the lowest price |
+| `local_only` | The best model declared `local`. The whole run, with its subagents and background calls, may then use only local models |
+| `custom` | The first usable model in `custom_order` |
+| `auto` | `performance` in Pro and Ultra, `balanced` in Thinking, `economy` in Flash. One step higher when the previous run of the chat failed its checks |
+
+- Models the user may not use, models the data policy forbids, and models with
+  `tool_calling: false` are never picked. When the message has an image, models
+  without `supports_vision` are skipped as long as one with it remains.
+- Prices come from each model's `pricing` block. A local model without one
+  counts as free. When prices use different currencies they are not compared.
+- `quality` is your judgement. The measured pass rates on the usage page are not
+  used, because models get different kinds of work.
+- A custom agent's own model wins over the default strategy, not over a strategy
+  the user picked.
+- Fallbacks still come from the chosen model's `fallbacks` list.
+- The choice is made again for each run. `/compact` and the coordinator planner
+  do not use strategies.
+
+The chosen model and the reasons are stored as the `run.model_choice` event.
+`GET /api/threads/{thread_id}/model-choice` returns it for the latest run, and
+the model picker shows it under the list.
 
 #### Provider fallbacks
 
@@ -915,7 +1052,7 @@ Notes:
   - **One message per occurrence:** when one occurrence produces several events, only the first of `task_stopped` > `task_paused` > `task_finished` > `run_failed` > `run_unmet` > `run_completed` is sent, and that message still says how the last run went ("The last run failed." / "didn't meet the goal"). A one-time task sends only its run's outcome, never a separate `task_finished`.
   - **Transactional:** notices are queued by the finalization observer in the same database transaction that records the outcome and are deduplicated per occurrence (or per end time for a task that ends between runs), so an occurrence finalized by crash or lease recovery notifies exactly once. Plain manual "run now" trials and interrupted runs stay silent; a trial that pauses or finishes the task still sends that notice. Occurrences that end without a finished run (launch error, queue timeout, interrupted by a restart) stay silent.
   - **Text:** the task title, what happened, a one-line result (the same run summary the tasks page shows, redacted, only when the agent replied) and "Open VassilFlow → Scheduled tasks for details." Notices carry no task, run or thread IDs, no timestamps and no links: most deployments run on localhost or a LAN, where a link would be dead on the phone that receives it.
-  - **Language:** the owner's web UI language (the `locale` user preference, which the web app keeps in sync), else `channel_connections.notification_locale` (`en-US` or `zh-CN`, default `en-US`; startup-scoped). Auth-disabled installs always use the config value.
+  - **Language:** the owner's web UI language (the `locale` user preference, which the web app keeps in sync), else `channel_connections.notification_locale` (`en-US`, `zh-CN` or `vi-VN`, default `en-US`; startup-scoped). Auth-disabled installs always use the config value.
   - **Delivery:** channel/transport outages park rows without consuming the retry budget, for up to about a day; platform rejections exhaust ~15 minutes of counted retries then settle `failed`. The worker re-checks the binding right before sending: a target the owner has disconnected since enqueue is dropped as `failed`, never pushed.
 
 ### Run event timestamps
@@ -2181,6 +2318,103 @@ The local provider serves workspace file operations. To run shell commands, set
 configurations can still contain the deprecated `allow_host_bash` setting. The
 local provider ignores it and logs migration guidance when it is set to `true`.
 
+#### Offline project testing with local files
+
+Local writes on Windows retry an open for a sharing or lock violation up to four
+times over half a second. An ACL refusal stops immediately. Failed operations
+carry an error status in tool events. The Gateway records the operation, run ID
+and OS error codes without recording the file contents or local path.
+
+### Windows project approvals
+
+On a signed-in Windows Gateway with the local provider, set
+`VASSILFLOW_WINDOWS_PROJECT_OWNER` to one authenticated account ID and restart
+the Gateway. Check the account and Windows Desktop of the process running
+the Gateway. Leave the variable unset to disable these operations. The
+anonymous account and wildcards are unsupported. The setting covers the
+owner's existing and future project chats using the default interactive agent.
+
+Ask in chat to copy a file or folder to the Desktop, list files in Windows
+PowerShell or calculate SHA-256. Review the source, destination or command,
+file count and snapshot digest. Select **Approve** or **Reject** and submit.
+Each card covers one snapshot of this chat's workspace or outputs. Closing
+the run, waiting past the decision timeout or declining prevents execution.
+Editing the source while the card is open leaves the proposed copy unchanged.
+The general tool approval mode cannot authorize these actions in advance.
+
+- `publish_to_desktop` writes a fresh folder under
+  `Desktop/VassilFlow/temp/Projects/project-<id>/`. Check the reported
+  exclusions. Only open trusted code from an export.
+- `windows_project_command` uses fixed PowerShell commands on a temporary
+  copy. `list` shows file sizes and `sha256` shows hashes for the first 100
+  files. There is no free-form shell input. To register more commands, set
+  the Gateway environment variable `VASSILFLOW_WINDOWS_PROJECT_COMMANDS` to a JSON
+  object such as `{"project_size":"Get-ChildItem -File -Recurse | Measure-Object Length -Sum"}`
+  and restart the Gateway. The model chooses a name. The card shows the fixed
+  command. Changes between review and execution invalidate the operation.
+  Choose up to 32 names matching `[a-z][a-z0-9_]{0,39}`. Use one printable ASCII
+  line per command, at most 2048 characters. Invalid registries are ignored.
+  The commands run with the Windows privileges of the Gateway process.
+  Treat them as trusted host code. Use only self-contained commands that
+  finish within 30 seconds and print at most 64 KiB. Keep secrets out of
+  commands and output. Avoid invoking files, hooks or scripts from the project.
+- To enable `deploy_project_service` and `stop_project_service`, set
+  `VASSILFLOW_WINDOWS_SERVICE_IMAGE` to the full immutable local Docker image
+  ID including `sha256:`. Use a trusted Linux Python image as described below,
+  with Uvicorn and the application dependencies installed. The default
+  ASGI entry is `app.main:app`. Pass `static` to preview a static directory.
+  ASGI previews get `DATABASE_URL=sqlite://` and `APP_ENV=test`. An app
+  requiring external connections or durable storage needs a separate deployment.
+- The returned URL uses an ephemeral loopback port on the Gateway machine.
+  Other local processes can reach it. The offline container receives HTTP
+  through a local relay with a 2 MiB body limit. Browser cookies, authorization
+  headers, WebSockets and redirects are unsupported. Only serve non-sensitive
+  test data. Inspect the reported HTTP status and test the app's health route.
+  Stop a preview by its service ID in the same chat. A Gateway supports up
+  to four previews at once. Each container expires after at most one hour.
+
+### Offline project tests and ZIP export
+
+The default local sandbox has no project runner. To grant a project's owner
+offline pytest and ZIP export, set the Gateway process environment variable
+`VASSILFLOW_PROJECT_TEST_RUNNERS` to a JSON array, then restart the Gateway.
+
+```json
+[{"user_id":"OWNER_ID","project_id":"PROJECT_ID","image_id":"sha256:FULL_LOCAL_IMAGE_ID"}]
+```
+
+Use a trusted, locally built Linux image with Python at `/usr/local/bin/python`,
+GNU `/usr/bin/timeout`, pytest and the project's test dependencies. Obtain the
+full ID with `docker image inspect --format '{{.Id}}' IMAGE`. For example,
+build an image with a reviewed set of packages in a directory containing only
+this Dockerfile. Keep application data and secrets out of the image.
+
+```dockerfile
+FROM python:3.11-slim
+RUN python -m pip install --no-cache-dir pytest fastapi httpx sqlalchemy pydantic-settings
+USER 65534:65534
+```
+
+The Gateway requires access to the local Docker Engine. The default agent
+in an interactive project chat can call `run_project_tests` on a directory
+under the chat's `outputs` or `workspace`. The workers and reviewers of the
+[work board](WORK_BOARD.md) and the rollouts of
+[harness search](HARNESS_SEARCH.md) can too, when their item or source thread
+belongs to a granted project of the same user. Each run receives a fresh snapshot
+through stdin and starts pytest with third-party plug-in auto-loading disabled.
+The container uses a read-only root, temporary storage, no host bind mounts,
+no external network, a 90-second deadline, 512 MiB of memory and one CPU.
+Two tests can run concurrently per Gateway process. Docker never pulls an
+image at test time. Test edits are discarded and services stop with the test.
+
+`export_project_zip` creates a new ZIP in the current chat's outputs for
+delivery with `present_files`. Both tools reject links and bound the snapshot
+to 1,500 entries and 16 MiB. Test output is limited to 64 KiB. Hidden entries
+except `.env.example` and `.gitignore`, common dependency and cache folders,
+database files, archives and common key files are skipped. Review the source
+before sharing it. File filters cannot detect secrets embedded in source code.
+Remove the owner/project grant and restart the Gateway to revoke access.
+
 When `LocalSandboxProvider` runs under `make up`, it runs inside the `vassilflow-gateway` container. In that mode, `sandbox.mounts[].host_path` is resolved from the gateway container's filesystem, not from your Docker host. If you need a local-sandbox custom mount in production Docker, bind the host directory into the gateway service first, then use the in-container path in `config.yaml`:
 
 ```yaml
@@ -2412,6 +2646,35 @@ scheduler:
 - `once` tasks take an ISO timestamp; `cron` tasks take a five-field expression. Both use the task's timezone.
 - `interval` tasks take `every_seconds`. `min_once_delay_seconds` is also the shortest interval allowed.
 - Scheduled runs are non-interactive: `ask_clarification` is removed from the agent's tools.
+
+## Harness search
+
+`harness_search` turns on experiments that adapt a task's instruction harness
+from the agent's own runs of it, and the per-project library of approved
+harnesses. It is off by default, needs the local sandbox, and runs one
+experiment at a time. `apply_approved` (default off) applies a project's
+approved harness to that project's ordinary runs. See
+[HARNESS_SEARCH.md](HARNESS_SEARCH.md) for the loop, its cost and the API.
+
+## Work board
+
+`work_board` turns on the work board, agent teams, the agent roster and the
+inbox (`/api/work/*`, `features.work_board`). It is off by default, needs the
+database and the local sandbox, and runs `max_concurrent_items` items at a
+time. `max_review_rounds` bounds the reviewer's send-backs before an item is
+blocked for the user. `max_replans` (default 1) bounds how often per start a
+team lead may split the open work again after a subtask failed. See [WORK_BOARD.md](WORK_BOARD.md).
+
+## Harness settings in the web app
+
+`GET /api/features` returns a read-only `harness` block that the web app shows
+under Settings: whether `progress_guard` and its step budget are on,
+`summarization.rearm_growth_fraction` and `handoff_sections`, `write_check` and
+its run verdict, the `verification` judge, `model_policy.data_policy`, and
+`harness_search` with `apply_approved` (reported off while harness search is
+off). The block has no write route. These sections stay in `config.yaml`,
+because they change what every run of every user may do; edit the file and
+restart the Gateway.
 
 ## Input polishing and context usage
 

@@ -24,6 +24,7 @@ const LANGUAGE_OPTIONS: ReadonlyArray<{
 }> = [
   { locale: "en-US", label: "English", shortLabel: "EN" },
   { locale: "zh-CN", label: "简体中文", shortLabel: "中文" },
+  { locale: "vi-VN", label: "Tiếng Việt", shortLabel: "VI" },
 ];
 
 const DOCS_PATH_PATTERN = /^\/(en|zh)(\/docs(?:\/.*)?)$/;
@@ -39,9 +40,15 @@ export function LanguageSwitch({ className, locale }: LanguageSwitchProps) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const currentShortLabel = activeLocale === "zh-CN" ? "中文" : "EN";
+  const currentShortLabel =
+    LANGUAGE_OPTIONS.find((option) => option.locale === activeLocale)
+      ?.shortLabel ?? "EN";
   const triggerAriaLabel =
-    activeLocale === "zh-CN" ? "切换语言" : "Switch language";
+    activeLocale === "zh-CN"
+      ? "切换语言"
+      : activeLocale === "vi-VN"
+        ? "Chuyển ngôn ngữ"
+        : "Switch language";
 
   const handleSelect = (nextLocale: LandingLocale) => {
     setLocaleInCookie(nextLocale);

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from vassilflow.skills.parser import parse_skill_file
+from vassilflow.skills.storage.user_scoped_skill_storage import skill_state_snapshot
 from vassilflow.skills.types import SKILL_MD_FILE, Skill, SkillCategory
 from vassilflow.utils.atomic_write import cleanup_failed_atomic_write
 from vassilflow.utils.file_lock import retry_until_locked
@@ -650,8 +651,9 @@ def _rebuild_user_locked(storage: SkillStorage, paths: SkillProjectionPaths) -> 
     scope_root = paths.custom.parent
     try:
         for _attempt in range(_MAX_REBUILD_ATTEMPTS):
-            before = _source_signature(storage, "user")
-            all_user_skills = storage.load_skills(enabled_only=False)
+            with skill_state_snapshot(storage):
+                before = _source_signature(storage, "user")
+                all_user_skills = storage.load_skills(enabled_only=False)
             enabled_user_skills = [skill for skill in all_user_skills if skill.enabled]
             _replace_category(
                 paths.custom,
@@ -694,12 +696,13 @@ def _rebuild_thread_locked(
     category_roots = (paths.public, paths.custom, paths.legacy, paths.integrations)
     try:
         for _attempt in range(_MAX_REBUILD_ATTEMPTS):
-            before = _thread_source_signature(storage, allowed_skills)
             # User-scoped loading performs the same name-shadow resolution as
             # prompt discovery. Use that effective catalog for every category;
             # independently loading public skills would expose both copies when
             # a custom or integration skill shadows a built-in skill by name.
-            all_effective_skills = storage.load_skills(enabled_only=False)
+            with skill_state_snapshot(storage):
+                before = _thread_source_signature(storage, allowed_skills)
+                all_effective_skills = storage.load_skills(enabled_only=False)
             enabled_skills = [skill for skill in all_effective_skills if skill.enabled]
             if allowed_skills is not None:
                 enabled_skills = [skill for skill in enabled_skills if skill.name in allowed_skills]

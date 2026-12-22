@@ -75,6 +75,34 @@ def _existing_regular_file_head(path: str) -> bytes:
             os.close(fd)
 
 
+def _open_windows_write(path: str, flags: int) -> int:
+    """Keep Win32 sharing violations distinguishable from ACL denials.
+
+    The CRT behind open() collapses both to EACCES. Match its read/write
+    sharing and creation modes. Retry only the failed open, never a write
+    or flush (an append could otherwise duplicate data).
+    """
+    import _winapi
+    import msvcrt
+
+    share_read_write = 0x01 | 0x02
+    creation = 4 if flags & os.O_APPEND else 2  # OPEN_ALWAYS / CREATE_ALWAYS
+    delays = (0.025, 0.075, 0.15, 0.25)
+    for attempt in range(len(delays) + 1):
+        try:
+            handle = _winapi.CreateFile(path, _winapi.GENERIC_WRITE, share_read_write, 0, creation, 0, 0)
+            break
+        except OSError as error:
+            if error.winerror not in (32, 33) or attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY | (flags & os.O_APPEND))
+    except BaseException:
+        _winapi.CloseHandle(handle)
+        raise
+
+
 def _open_regular_file(path: str, flags: int) -> int:
     """Give ``open`` a checked regular-file descriptor without waiting on FIFOs.
 
@@ -1398,7 +1426,7 @@ class LocalSandbox(Sandbox):
             return content
         except OSError as e:
             # Re-raise with the original path for clearer error messages, hiding internal resolved paths
-            raise type(e)(e.errno, e.strerror, path) from None
+            raise type(e)(e.errno, e.strerror, path, getattr(e, "winerror", None)) from None
 
     def download_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
         max_download_size = download_limit(max_bytes, DEFAULT_DOWNLOAD_LIMIT)
@@ -1421,7 +1449,7 @@ class LocalSandbox(Sandbox):
             return data
         except OSError as e:
             # Re-raise with the original path for clearer error messages, hiding internal resolved paths
-            raise type(e)(e.errno, e.strerror, path) from None
+            raise type(e)(e.errno, e.strerror, path, getattr(e, "winerror", None)) from None
 
     def write_file(self, path: str, content: str, append: bool = False) -> None:
         resolved = self._resolve_path_with_mapping(path)
@@ -1439,7 +1467,8 @@ class LocalSandbox(Sandbox):
             resolved_content = self._resolve_paths_in_content(content) if translate_paths else content
             if append or sys.platform not in {"darwin", "linux"}:
                 # Other hosts retain their existing write/ACL semantics.
-                with open(resolved_path, "a" if append else "w", encoding="utf-8", newline="") as f:
+                opener = _open_windows_write if sys.platform == "win32" else None
+                with open(resolved_path, "a" if append else "w", encoding="utf-8", newline="", opener=opener) as f:
                     f.write(resolved_content)
             else:
                 _publish_file_revision(resolved_path, resolved_content)
@@ -1449,7 +1478,7 @@ class LocalSandbox(Sandbox):
             self._agent_written_paths.add(resolved_path)
         except OSError as e:
             # Re-raise with the original path for clearer error messages, hiding internal resolved paths
-            raise type(e)(e.errno, e.strerror, path) from None
+            raise type(e)(e.errno, e.strerror, path, getattr(e, "winerror", None)) from None
 
     def _virtual_search_mounts(self, path: str) -> list[tuple[str, Path]] | None:
         """Search only mounted children of an unmapped virtual parent.
@@ -1615,4 +1644,4 @@ class LocalSandbox(Sandbox):
                 f.write(content)
         except OSError as e:
             # Re-raise with the original path for clearer error messages, hiding internal resolved paths
-            raise type(e)(e.errno, e.strerror, path) from None
+            raise type(e)(e.errno, e.strerror, path, getattr(e, "winerror", None)) from None

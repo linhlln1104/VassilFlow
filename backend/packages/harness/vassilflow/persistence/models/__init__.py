@@ -49,8 +49,11 @@ from vassilflow.persistence.tool_approvals.model import ToolApprovalRow
 from vassilflow.persistence.user.im_notifications import ImNotificationPreferenceRow
 from vassilflow.persistence.user.model import UserPreferenceRow, UserRow
 from vassilflow.persistence.webhook_delivery.model import WebhookDeliveryRow
+from vassilflow.persistence.work_board.model import AgentTeamRow, WorkItemRow
 
 __all__ = [
+    "AgentTeamRow",
+    "WorkItemRow",
     "ShareArtifactRow",
     "ThreadShareRow",
     "ToolApprovalRow",

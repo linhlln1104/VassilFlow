@@ -71,6 +71,7 @@ source "$@"
 """
 
 _REAL_UPGRADE_PRELUDE = """
+OSTYPE="$TEST_OSTYPE"
 # A drive colon would split the PATH entry under Git Bash.
 export PATH="$(cygpath -u "$TEST_UV_BIN" 2>/dev/null || printf %s "$TEST_UV_BIN"):$PATH"
 git() { return 1; }
@@ -85,7 +86,7 @@ python3() { "$TEST_PYTHON" "$@"; }
 env() {
     if [ "$1" = python3 ]; then shift; python3 "$@"; else command env "$@"; fi
 }
-sh() { return 0; }
+sh() { printf '%s\\n' "$2" > "$TEST_GATEWAY_CMD"; }
 export -f lsof ss netstat powershell.exe
 source "$@"
 """
@@ -276,8 +277,19 @@ printf 'upgrade\\n' >> "$TEST_EVENT_LOG"
         assert "Gateway failed to start" in result.stdout, result.stdout + result.stderr
 
 
-def test_serve_deferred_upgrade_recomputes_extras_and_resyncs(tmp_path: Path) -> None:
-    """Deferred upgrade normalizing flow-style YAML must recompute extras and re-sync backend."""
+@pytest.mark.parametrize(
+    ("ostype", "database", "loop_override", "expected_loop"),
+    [
+        ("linux-gnu", "postgres", "", None),
+        ("msys", "postgres", "", "winloop:new_event_loop"),
+        ("msys", "postgres", "asyncio", None),
+        ("linux-gnu", "sqlite", "", None),
+        ("msys", "sqlite", "", "asyncio:ProactorEventLoop"),
+        ("msys", "sqlite", "asyncio", None),
+    ],
+)
+def test_serve_deferred_upgrade_recomputes_extras_and_resyncs(tmp_path: Path, ostype: str, database: str, loop_override: str, expected_loop: str | None) -> None:
+    """Select the reload loop from the final extras after normalizing flow-style YAML."""
     import yaml
 
     bash = require_script_bash()
@@ -294,7 +306,7 @@ def test_serve_deferred_upgrade_recomputes_extras_and_resyncs(tmp_path: Path) ->
     (scripts / "wait-for-port.sh").write_text('printf "start:%s\\n" "$3" >> "$TEST_EVENT_LOG"\nexit 1\n', encoding="utf-8", newline="\n")
     (scripts / "pnpm.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8", newline="\n")
     (checkout / "config.yaml").write_text(
-        "config_version: 1\nsandbox: {use: vassilflow.sandbox.local:LocalSandboxProvider}\ndatabase: {backend: postgres}\n",
+        f"config_version: 1\nsandbox: {{use: vassilflow.sandbox.local:LocalSandboxProvider}}\ndatabase: {{backend: {database}}}\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -344,6 +356,10 @@ exit 1
         env.pop(key, None)
 
     sync_log = tmp_path / "sync.log"
+    gateway_cmd = tmp_path / "gateway.cmd.txt"
+    env.pop("UVICORN_LOOP", None)
+    if loop_override:
+        env["UVICORN_LOOP"] = loop_override
     event_log = tmp_path / "events.log"
     sync_sentinel = tmp_path / "synced"
     empty_env = tmp_path / "empty.env"
@@ -351,6 +367,8 @@ exit 1
     env.update(
         TEST_PYTHON=Path(sys.executable).as_posix(),
         TEST_UV_BIN=uv_bin.as_posix(),
+        TEST_OSTYPE=ostype,
+        TEST_GATEWAY_CMD=gateway_cmd.as_posix(),
         TEST_SYNC_LOG=sync_log.as_posix(),
         TEST_EVENT_LOG=event_log.as_posix(),
         TEST_SYNC_SENTINEL=sync_sentinel.as_posix(),
@@ -372,12 +390,17 @@ exit 1
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert "Gateway failed to start" in result.stdout, result.stdout + result.stderr
-    assert sync_log.read_text(encoding="utf-8").splitlines() == [
-        "sync --locked --quiet --all-packages",
-        "sync --locked --quiet --all-packages --extra postgres",
-    ]
+    syncs = ["sync --locked --quiet --all-packages"]
+    if database == "postgres":
+        syncs.append("sync --locked --quiet --all-packages --extra postgres")
+    assert sync_log.read_text(encoding="utf-8").splitlines() == syncs
     assert event_log.read_text(encoding="utf-8").splitlines() == ["start:Gateway"]
+    cmd = gateway_cmd.read_text(encoding="utf-8")
+    assert "uvicorn app.gateway.app:app" in cmd
+    assert "--reload " in cmd
+    args = shlex.split(cmd)
+    assert [args[i + 1] for i, arg in enumerate(args) if arg == "--loop"] == ([expected_loop] if expected_loop else [])
     expected_version = yaml.safe_load((checkout / "config.example.yaml").read_text(encoding="utf-8"))["config_version"]
     upgraded = yaml.safe_load((checkout / "config.yaml").read_text(encoding="utf-8"))
     assert upgraded["config_version"] == expected_version
-    assert upgraded["database"]["backend"] == "postgres"
+    assert upgraded["database"]["backend"] == database

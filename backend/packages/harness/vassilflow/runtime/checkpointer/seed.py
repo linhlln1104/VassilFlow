@@ -8,6 +8,7 @@ from langgraph.checkpoint.base import get_checkpoint_metadata
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from vassilflow.runtime.checkpointer.cached_saver import CachedHistorySaver
+from vassilflow.runtime.checkpointer.sqlite_saver import sqlite_checkpoint_writer
 
 try:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -33,20 +34,6 @@ async def _postgres_thread_transaction(saver, thread_id):
         yield AsyncPostgresSaver(conn, pipe=saver.pipe, serde=saver.serde)
 
 
-@asynccontextmanager
-async def _sqlite_writer(saver):
-    await saver.setup()
-    async with saver.lock:
-        # Reserve the writer before running any statement. A timed-out DELETE
-        # must not leave a read transaction on the gateway's shared connection.
-        try:
-            async with saver.conn.execute("BEGIN IMMEDIATE"):
-                yield saver.conn
-        except BaseException:
-            await saver.conn.rollback()
-            raise
-
-
 async def put_sql_seed(saver, config, checkpoint, metadata, validate: Callable[[], Awaitable[None]]) -> bool:
     """Handle a SQL seed in the source saver's transaction, including delta mode."""
     source = saver.source_saver if isinstance(saver, CachedHistorySaver) else saver
@@ -57,7 +44,7 @@ async def put_sql_seed(saver, config, checkpoint, metadata, validate: Callable[[
         # the insert. SQLite's writer lock orders the commit with every delete.
         kind, payload = source.serde.dumps_typed(checkpoint)
         encoded = json.dumps(get_checkpoint_metadata(config, metadata), ensure_ascii=False).encode("utf-8", "ignore")
-        async with _sqlite_writer(source) as conn:
+        async with sqlite_checkpoint_writer(source) as conn:
             async with conn.execute(
                 """INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, type, checkpoint, metadata)
                    SELECT ?, '', ?, ?, ?, ? WHERE NOT EXISTS
@@ -79,7 +66,7 @@ async def put_sql_seed(saver, config, checkpoint, metadata, validate: Callable[[
 async def delete_thread_checkpoints(saver, thread_id: str) -> None:
     source = saver.source_saver if isinstance(saver, CachedHistorySaver) else saver
     if isinstance(source, AsyncSqliteSaver):
-        async with _sqlite_writer(source) as conn:
+        async with sqlite_checkpoint_writer(source) as conn:
             # The outer lock owns the connection. The scoped saver can use
             # LangGraph's normal multi-table delete and commit on that connection.
             await AsyncSqliteSaver(conn).adelete_thread(thread_id)

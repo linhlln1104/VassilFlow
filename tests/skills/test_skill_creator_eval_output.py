@@ -31,7 +31,6 @@ def evaluator(monkeypatch):
     return _load_evaluator(SKILL_ROOT)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="The evaluator currently uses POSIX select on subprocess pipes")
 @pytest.mark.parametrize("event_kind", ["assistant", "stream"])
 @pytest.mark.parametrize("newline", [True, False])
 @pytest.mark.parametrize("matches", [True, False])
@@ -60,8 +59,32 @@ def test_drains_completed_child_output(evaluator, monkeypatch, tmp_path, event_k
     monkeypatch.setattr(evaluator.subprocess, "Popen", completed_child)
     assert evaluator.run_single_query("query", "example", "description", 5, str(tmp_path)) is matches
     assert not list((tmp_path / ".claude/commands").glob("*.md"))
-    for child in children:
-        child.stdout.close()
+    assert len(children) == 1 and children[0].stdout.closed
+
+
+@pytest.mark.parametrize("trigger", [True, False], ids=["early-trigger", "timeout"])
+def test_running_child_is_reaped_before_return(evaluator, monkeypatch, tmp_path, trigger):
+    real_popen = subprocess.Popen
+    children = []
+
+    def running_child(cmd, **kwargs):
+        command = next((tmp_path / ".claude/commands").glob("*.md")).stem
+        start = {"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "Skill"}}}
+        delta = {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "input_json_delta", "partial_json": command}}}
+        payload = json.dumps(start) + "\n" + (json.dumps(delta) + "\n" if trigger else '{"type":')
+        # Leave stdout open. A reader waiting for EOF or the next newline
+        # would let this child exit normally instead of terminating it.
+        script = "import sys, time; sys.stdout.write(sys.argv[1]); sys.stdout.flush(); time.sleep(10)"
+        child = real_popen([sys.executable, "-c", script, payload], **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(evaluator.subprocess, "Popen", running_child)
+    assert evaluator.run_single_query("query", "example", "description", 5 if trigger else 0.2, str(tmp_path)) is trigger
+    assert len(children) == 1
+    assert children[0].returncode not in (None, 0)
+    assert children[0].stdout.closed
+    assert not list((tmp_path / ".claude/commands").glob("*.md"))
 
 
 def test_evaluator_import_preserves_bytecode_setting(monkeypatch, tmp_path):

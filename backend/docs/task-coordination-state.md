@@ -143,6 +143,14 @@ bytes after the source file changes. Capture uses the existing archive budgets
 of 50 files, 50 MiB per file and 100 MiB per execution. The execution reports
 `delivery_failed` if a presented file cannot be captured.
 
+A Worker run that ends `success` but whose
+[verification verdict](RUN_VERIFICATION.md) is listed in
+`write_check.block_dependents_on` (default `failed`: a written file does not
+parse, a page refers to a missing file, or the last test run failed) settles
+as `verification_failed`. The task fails, its result text names the defects,
+and tasks that depend on it do not start. Runs without a stored verdict are
+not blocked.
+
 Use `GET /api/coordination/tasks/{task_id}/artifacts` to list the task's
 deliveries, including files from earlier executions. The response lists
 artifact IDs, source paths, hashes, sizes, producing `run_id` and `turn`,
@@ -201,8 +209,13 @@ The Grant table stores only authority metadata and the binding generation.
 Send `"coordinator": true` when creating a Task that needs decomposition.
 The Gateway starts a planning Run with two model tools. `inspect_task` reads
 the root and recent child statuses. `submit_task_decision` commits up to eight
-child tasks in dependency order. The planner uses the default configured
-model. The requested assistant is the default Worker for the plan.
+child tasks in dependency order. The requested assistant is the default Worker
+for the plan, and the planner runs on the model that Worker would use: the
+task's `model_name`, then the Agent definition's model, then the default, with
+an unknown name falling back to the default as it does for the lead agent. The
+`model:use` check applies to that model. Planning on the default model instead
+would let a plan come from a model the Worker does not use, and would deny
+planning to a user who may use only the Agent's model.
 The planner applies the configured PII redaction to user text before each
 model call. Planned child Tasks inherit the root's saved Worker run settings.
 Each planning step retries once after a temporary provider error or a malformed

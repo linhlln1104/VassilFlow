@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import sys
 
 import quickjs
@@ -65,11 +66,57 @@ def write(value):
     sys.stdout.buffer.flush()
 
 
+def limit_windows_worker(seconds):
+    """Confine this process to a CPU-limited job before evaluating any script."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong),
+            ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.GetCurrentProcess.argtypes = ()
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        limits = BasicLimits()
+        limits.LimitFlags = 0x2 | 0x8  # PROCESS_TIME | ACTIVE_PROCESS
+        limits.PerProcessUserTimeLimit = seconds * 10_000_000
+        limits.ActiveProcessLimit = 1
+        # JobObjectBasicLimitInformation = 2. Fail closed if the Gateway's
+        # enclosing job prevents a nested job or the OS rejects the limits.
+        if not kernel.SetInformationJobObject(job, 2, ctypes.byref(limits), ctypes.sizeof(limits)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess()):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        # The job remains in effect until the assigned process exits.
+        kernel.CloseHandle(job)
+
+
 def main():
     request = read()
     # No generated Python, callbacks, imports, environment or OS bindings are exposed.
-    # OS limits complement the JS engine; parent wall deadlines work on all hosts.
-    try:
+    if os.name == "nt":
+        limit_windows_worker(request["cpu_seconds"])
+    else:
         import resource
 
         resource.setrlimit(
@@ -78,8 +125,6 @@ def main():
         )
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-    except ImportError:
-        pass
     ctx = quickjs.Context()
     ctx.set_memory_limit(request["memory_bytes"])
     ctx.set_max_stack_size(256 * 1024)

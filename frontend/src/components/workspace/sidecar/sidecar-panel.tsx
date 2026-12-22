@@ -66,7 +66,6 @@ import {
   type HumanInputRequest,
   type HumanInputResponse,
 } from "@/core/messages/human-input";
-import { useModels } from "@/core/models/hooks";
 import {
   getResolvedMode,
   isThinkingRequired,
@@ -75,6 +74,7 @@ import {
   supportsThinking as modelSupportsThinking,
 } from "@/core/models/reasoning";
 import type { Model } from "@/core/models/types";
+import { useModelChoices } from "@/core/models/use-model-choices";
 import { useLocalSettings } from "@/core/settings";
 import {
   buildParentConversationContext,
@@ -107,6 +107,7 @@ import {
   ModelPickerContent,
   ModelPickerTrigger,
 } from "../model-picker-content";
+import { ModelPickerFooter } from "../model-picker-footer";
 import { Tooltip } from "../tooltip";
 
 import { ArtifactRewriteReview } from "./artifact-rewrite-review";
@@ -146,7 +147,8 @@ export function SidecarPanel({ className }: { className?: string }) {
   const sidecar = useSidecar();
   const { thread: parentThread } = useParentThread();
   const [localSettings] = useLocalSettings();
-  const { models, tokenUsageEnabled } = useModels();
+  const modelChoices = useModelChoices(sidecar.projectId);
+  const { choices: models, defaultChoice, tokenUsageEnabled } = modelChoices;
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [creatingThread, setCreatingThread] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -171,9 +173,9 @@ export function SidecarPanel({ className }: { className?: string }) {
     }
     return (
       models.find((model) => model.name === sidecar.context.model_name) ??
-      models[0]
+      defaultChoice
     );
-  }, [models, sidecar.context.model_name]);
+  }, [defaultChoice, models, sidecar.context.model_name]);
 
   const threadMetadata = useThreadMetadata(sidecar.sidecarThreadId, {
     enabled: !sidecar.isMock,
@@ -220,6 +222,10 @@ export function SidecarPanel({ className }: { className?: string }) {
 
   const hasPendingReferences = sidecar.activeReferences.length > 0;
   const hasSidecarThread = Boolean(sidecar.sidecarThreadId);
+  // Checkpoint messages may already fill the panel. A temporary loading row
+  // above them would move the viewport when the first history page arrives.
+  const showHistoryLoader =
+    isHistoryLoading && (hasMoreHistory || thread.messages.length === 0);
   const tokenUsageInlineMode = tokenUsageEnabled
     ? localSettings.tokenUsage.inlineMode
     : "off";
@@ -242,7 +248,7 @@ export function SidecarPanel({ className }: { className?: string }) {
     const currentModel = models.find(
       (model) => model.name === sidecar.context.model_name,
     );
-    const fallbackModel = currentModel ?? models[0]!;
+    const fallbackModel = currentModel ?? defaultChoice!;
     const nextModelName = fallbackModel.name;
     const nextMode = getResolvedMode(sidecar.context.mode, fallbackModel);
     const modeChanged = sidecar.context.mode !== nextMode;
@@ -264,7 +270,7 @@ export function SidecarPanel({ className }: { className?: string }) {
       mode: nextMode,
       reasoning_effort: nextEffort,
     });
-  }, [models, sidecar]);
+  }, [defaultChoice, models, sidecar]);
 
   const reportUploadLimitViolations = useCallback(
     (violations: UploadLimitViolation[]) => {
@@ -640,7 +646,7 @@ export function SidecarPanel({ className }: { className?: string }) {
             paddingBottom={MESSAGE_LIST_DEFAULT_PADDING_BOTTOM / 2}
             hasMoreHistory={hasMoreHistory}
             loadMoreHistory={loadMoreHistory}
-            isHistoryLoading={isHistoryLoading}
+            isHistoryLoading={showHistoryLoader}
             tokenUsageInlineMode={tokenUsageInlineMode}
             sidecarSurface
             initialScroll="instant"
@@ -724,7 +730,8 @@ export function SidecarPanel({ className }: { className?: string }) {
               <PromptInputTools className="min-w-0 justify-end">
                 <SidecarModelSelector
                   className="max-w-40 min-w-0 sm:max-w-56 @max-[240px]:hidden"
-                  models={models}
+                  choices={modelChoices}
+                  threadId={sidecar.sidecarThreadId}
                   open={modelDialogOpen}
                   selectedModel={selectedModel}
                   onModelSelect={handleModelSelect}
@@ -1010,14 +1017,16 @@ function SidecarModeMenu({
 
 function SidecarModelSelector({
   className,
-  models,
+  choices,
+  threadId,
   open,
   selectedModel,
   onModelSelect,
   onOpenChange,
 }: {
   className?: string;
-  models: Model[];
+  choices: ReturnType<typeof useModelChoices>;
+  threadId: string | null;
   open: boolean;
   selectedModel?: Model;
   onModelSelect: (modelName: string) => void;
@@ -1040,9 +1049,11 @@ function SidecarModelSelector({
       </ModelPickerTrigger>
       <ModelPickerContent
         open={open}
-        models={models}
+        models={choices.models}
+        strategies={choices.strategies}
         selectedModelName={selectedModel.name}
         onModelSelect={onModelSelect}
+        footer={<ModelPickerFooter choices={choices} threadId={threadId} />}
       />
     </ModelPicker>
   );

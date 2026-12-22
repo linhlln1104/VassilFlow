@@ -42,6 +42,7 @@ from app.gateway.routers import (
     features,
     feedback,
     github_webhooks,
+    harness_search,
     im_notification_preferences,
     input_polish,
     integrations,
@@ -73,6 +74,7 @@ from app.gateway.routers import (
     uploads,
     user_preferences,
     voice_input,
+    work_board,
 )
 from app.gateway.trace_middleware import TraceMiddleware
 from vassilflow.config import app_config as vassilflow_app_config
@@ -1508,6 +1510,9 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
     # Input polishing API is mounted at /api/input-polish
     app.include_router(input_polish.router)
     app.include_router(voice_input.router)
+    # Harness search experiments and library at /api/harness-search
+    app.include_router(harness_search.router)
+    app.include_router(work_board.router)
 
     # User-facing IM channel connection API is mounted at /api/channels
     app.include_router(channel_connections.router)

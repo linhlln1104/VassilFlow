@@ -20,6 +20,18 @@ DEFAULT_AGENT_NAME_METADATA_VALUE: Final[str] = "__default__"
 # Gateway admission and refused by the run worker's runtime-context merge.
 PROJECT_CONTEXT_KEY: Final[str] = "__vassilflow_project_context"
 AGENT_AUTH_CONTEXT_KEY: Final[str] = "__vassilflow_mcp_agent_authority"
+# Server-owned harness overlay for one run (harness search rollouts and a
+# project's approved harness). Pinned at admission like the project snapshot;
+# a client-supplied value is popped from both run-config sections.
+HARNESS_OVERLAY_CONTEXT_KEY: Final[str] = "__vassilflow_harness_overlay"
+# Server-owned project ID that lets one host-started run (a harness search
+# rollout, a work board step) use the project's offline test runner. The
+# operator's grant for that owner and project still decides. Pinned and
+# stripped like the overlay.
+PROJECT_TEST_CONTEXT_KEY: Final[str] = "__vassilflow_project_test_run"
+# The strategy that picks this run's model, with what admission knows about the
+# run. The Gateway pins it; clients ask for one through ``model_strategy``.
+MODEL_ROUTING_CONTEXT_KEY: Final[str] = "__vassilflow_model_routing"
 
 
 def checkpoint_agent_binding_metadata(metadata: object) -> dict[str, str]:

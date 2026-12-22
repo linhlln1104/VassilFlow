@@ -11,6 +11,8 @@ Covers:
 
 import pytest
 
+from vassilflow.config.app_config import AppConfig, reset_app_config, set_app_config
+from vassilflow.config.sandbox_config import SandboxConfig
 from vassilflow.config.subagents_config import (
     DEFAULT_MAX_TOTAL_SUBAGENTS_PER_RUN,
     SubagentOverrideConfig,
@@ -23,6 +25,23 @@ from vassilflow.config.subagents_config import (
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _pinned_app_config():
+    """Pin an app config so no lookup reloads config.yaml mid-test.
+
+    The registry reads managed subagents through ``get_app_config()``. Without a
+    pinned config that call loads the checkout's config.yaml whenever an earlier
+    test left the cache empty or stale, and the load replaces the subagents
+    settings a test has just set.
+    """
+    set_app_config(AppConfig(sandbox=SandboxConfig(use="test")))
+    try:
+        yield
+    finally:
+        reset_app_config()
+        load_subagents_config_from_dict({})
 
 
 def _reset_subagents_config(

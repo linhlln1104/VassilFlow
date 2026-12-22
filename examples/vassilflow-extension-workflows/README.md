@@ -14,14 +14,20 @@ No arbitrary JavaScript continuation serialization or hard monetary budget is pr
 
 ## Install and enable
 
-Requires a POSIX Gateway (Linux/macOS), Python 3.12+, the public extension API 0.2.9,
+Requires a Linux, macOS or Windows Gateway, Python 3.12+, the public extension API 0.2.9,
 and a **single Gateway process per SQLite storage file**, or the shared PostgreSQL
-mode described below. Windows execution is unsupported. SQLite holds an exclusive process lock; another process using that same file
-fails service startup rather than recovering another worker's live workflows.
+mode described below. SQLite holds an exclusive lock for the life of the service.
+A second Gateway using the same file fails startup to protect live workflows.
 Use only a trusted operator-installed package.
 
-Pinned QuickJS 1.19.4 provides CPython 3.12 wheels for macOS universal2 and Linux
-x86_64. Python 3.13/3.14 and Linux arm64 installations build its source distribution:
+On Windows, use an absolute local storage path and CPython 3.12 x64. The
+worker must be allowed to join a Windows Job Object. If an enclosing job
+prevents this, the worker rejects the script. PostgreSQL Gateways need an
+event loop with socket readers and subprocess support. Follow the
+[Windows launch instructions](../../docs/guide/deployment.md).
+
+Pinned QuickJS 1.19.4 provides CPython 3.12 wheels for macOS universal2, Windows
+x64 and Linux x86_64. Python 3.13/3.14 and Linux arm64 installations build its source distribution:
 install a C compiler and matching Python development headers first (for example,
 Xcode Command Line Tools on macOS, or `build-essential` plus the matching
 `python3-dev` package on Debian/Ubuntu). Source-build compatibility depends on your
@@ -138,6 +144,9 @@ it does **not** claim to record a per-run effective assembly fingerprint.
 ## Saved versions, live resume and human review
 
 Use **Workflow name → Save workflow version**, then select an exact saved version.
+Names accept 1–80 characters from `A–Z`, `a–z`, `0–9`, `_` and `-`, such as
+`kiem-tra-42`. **Recent workflows** updates the selected run's status whenever
+its details refresh, including when the run pauses for input.
 The immutable version is the SHA-256 of the script; identical saves are idempotent.
 Definitions are owner-scoped (100 versions per owner). Launching the same saved version
 with new arguments requires a new request ID and records both argument and script hashes.
@@ -232,10 +241,12 @@ Defaults are in the configuration above; ceilings are concurrency 4, global
 concurrency 8, calls 32, active workflows 8 (4 per owner), wall time 600 seconds,
 admission 20 seconds, cumulative worker CPU 10 seconds, JS memory 32 MiB.
 
-Each JS engine entry has a 50 ms CPU interruption limit; stack is 256 KiB. The
-isolated worker additionally has a cumulative POSIX CPU limit, no core dumps,
-zero file-write size allowance, a temporary working directory and a minimal
-credential-free environment. The parent kills/reaps it on termination. This is a
+Each JS engine entry has a 50 ms interruption limit and a 256 KiB stack. The
+worker has its own temporary directory and a minimal credential-free environment.
+POSIX workers have a cumulative CPU limit, no core dumps and a zero file-write
+size allowance. Windows workers use a single-process Job Object with a cumulative
+user-mode CPU limit. The parent closes the input pipe on Windows and terminates
+an unresponsive worker before removing its directory. This is a
 capability-restricted JS interpreter in a separate process, not a general OS
 sandbox or a guarantee against native engine vulnerabilities.
 
@@ -314,7 +325,7 @@ approval is interpreted as authenticated approval of an artifact version.
 
 ## Verify
 
-Backend CI installs QuickJS as a POSIX development dependency; the extension declares
+Backend CI installs QuickJS as a development dependency. The extension declares
 its own pinned runtime dependency. No provider keys are required for these checks.
 
 ```sh
@@ -388,7 +399,7 @@ execution budget, but its original absolute wait expiry still applies. Replay
 also consumes the remaining execution budget. The CPU limit is per worker;
 Agent-call and log quotas are retained across recovery.
 
-The workflow runtime source and QuickJS version must match. Incompatible code,
+The workflow runtime source, operating system and QuickJS version must match. Incompatible code,
 script/arguments, configuration or operator-limit changes reject recovery rather
 than silently migrating execution. The durable configuration digest uses a
 purpose-separated HMAC derived from the host's persisted signing secret. Preserve

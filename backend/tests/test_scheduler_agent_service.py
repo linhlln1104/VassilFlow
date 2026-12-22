@@ -122,6 +122,7 @@ async def test_launch_snapshots_goal_and_explicit_task_notes(scheduler):
     assert result["outcome"] == "launched"
     assert "Use the develop branch" in launches[0]["prompt"]
     assert launches[0]["metadata"]["scheduled_goal_objective"] == task["goal_objective"]
+    assert launches[0]["metadata"]["scheduled_origin_thread_id"] == task["origin_thread_id"]
     async with sf() as session:
         rows = list((await session.scalars(select(NotificationDeliveryRow))).all())
         assert rows == []

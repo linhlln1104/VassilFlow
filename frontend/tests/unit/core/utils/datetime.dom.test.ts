@@ -14,4 +14,6 @@ test("falls back to a known locale for a malformed locale cookie", () => {
 test("uses the locale from the cookie", () => {
   document.cookie = "locale=zh-CN; path=/";
   expect(formatTimeAgo(Date.now() - 5_000)).toContain("前");
+  document.cookie = "locale=vi-VN; path=/";
+  expect(formatTimeAgo(Date.now() - 5_000)).toContain("trước");
 });

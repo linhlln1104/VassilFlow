@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ThreadExecutionStatus } from "@/core/threads/types";
 
 export interface Translations {
+  workBoard: WorkBoardTranslations;
   sharing: {
     title: string;
     description: string;
@@ -66,6 +67,15 @@ export interface Translations {
     date: string;
     model: string;
     noModels: string;
+    outcomes: string;
+    outcomesHint: string;
+    noOutcomes: string;
+    passRate: string;
+    passed: string;
+    failed: string;
+    incomplete: string;
+    unchecked: string;
+    approvalRate: string;
     noRuns: string;
     recentRuns: string;
     recentRunsHint: string;
@@ -491,6 +501,46 @@ export interface Translations {
     noModels: string;
     favoriteModel: (displayName: string, name: string) => string;
     sessionOnly: string;
+    localModelsOnly: (hidden: number) => string;
+    // Keys are the server's strategy names.
+    automatic: string;
+    strategies: Record<
+      "auto" | "economy" | "balanced" | "performance" | "local_only" | "custom",
+      { label: string; help: string }
+    >;
+    // Keys of reasons, notes and excluded are the server's codes.
+    choice: {
+      lastRun: (model: string) => string;
+      local: string;
+      quality: (level: number) => string;
+      price: (amount: number, currency: string) => string;
+      reasons: Record<
+        | "auto_plan"
+        | "auto_thinking"
+        | "auto_direct"
+        | "auto_after_failure"
+        | "economy"
+        | "balanced"
+        | "performance"
+        | "local_only"
+        | "custom"
+        | "preferred",
+        string
+      >;
+      notes: Record<
+        | "no_vision_model"
+        | "below_balanced_quality"
+        | "prices_not_comparable"
+        | "no_prices"
+        | "no_quality"
+        | "preferred_unavailable",
+        string
+      >;
+      excluded: Record<
+        "not_local" | "no_tool_calling" | "no_vision" | "not_in_custom_order",
+        string
+      >;
+    };
   };
 
   // Citations
@@ -729,6 +779,8 @@ export interface Translations {
     demoChats: string;
     agents: string;
     scheduledTasks: string;
+    work: string;
+    inbox: string;
     featureDisabledTooltip: string;
     channels: string;
     more: string;
@@ -812,6 +864,9 @@ export interface Translations {
     threadsLoadFailed: string;
     untitled: string;
     settings: string;
+    localModelsOnly: string;
+    localModelsOnlyHint: string;
+    localModelsOnlyFailed: string;
     notFound: string;
     projectUnavailable: string;
     // Project page — Documents / Instructions tabs (Phase 2)
@@ -1466,6 +1521,7 @@ export interface Translations {
   agents: {
     title: string;
     description: string;
+    catalogDescription: string;
     newAgent: string;
     importAgent: string;
     importTitle: string;
@@ -1615,6 +1671,22 @@ export interface Translations {
     branchCreated: string;
     branchFailed: string;
     streamReplayGap: string;
+    progressGuard: {
+      wrapUp: (remainingModelCalls: number) => string;
+      finalReport: string;
+      researchStall: (streak: number, unchangedRereads: number) => string;
+      researchStallEscalated: (streak: number) => string;
+      argumentRepetition: (tool: string) => string;
+    };
+    runVerification: {
+      success: string;
+      syntaxErrors: (count: number, files: string) => string;
+      missingReferences: (count: number, files: string) => string;
+      apiMismatches: (count: number, files: string) => string;
+      testsFailed: string;
+      partial: (filesWritten: number) => string;
+      untested: (filesWritten: number) => string;
+    };
     sandboxBusy: string;
     streamServerError: (status: number) => string;
     historyFailed: string;
@@ -2191,7 +2263,39 @@ export interface Translations {
       memory: string;
       subagents: string;
       notification: string;
+      harness: string;
       about: string;
+    };
+    harness: {
+      title: string;
+      description: string;
+      readOnly: string;
+      loadFailed: string;
+      retry: string;
+      unavailable: string;
+      on: string;
+      off: string;
+      rows: {
+        progressGuard: string;
+        stepBudget: string;
+        compactionRearm: string;
+        handoffSections: string;
+        writeCheck: string;
+        runVerdict: string;
+        judge: string;
+        dataPolicy: string;
+        harnessSearch: string;
+        harnessApplyApproved: string;
+        modelRouting: string;
+        autoDelegate: string;
+        parallelSubtasks: string;
+      };
+      parallelSubtasksOff: string;
+      parallelSubtasksValue: (count: number) => string;
+      rearmOff: string;
+      rearmValue: (percent: number) => string;
+      dataPolicyAny: string;
+      dataPolicyLocalOnly: string;
     };
     memory: {
       title: string;
@@ -2611,5 +2715,243 @@ export interface Translations {
       password_too_short: string;
       registration_password_too_short: string;
     };
+  };
+}
+
+type WorkStatusKey =
+  | "backlog"
+  | "todo"
+  | "in_progress"
+  | "in_review"
+  | "blocked"
+  | "done"
+  | "cancelled";
+
+export interface WorkBoardTranslations {
+  description: string;
+  disabledTitle: string;
+  disabledDescription: string;
+  loadFailed: string;
+  retry: string;
+  sections: {
+    label: string;
+    board: string;
+    agents: string;
+    teams: string;
+    inbox: string;
+  };
+  columns: Record<WorkStatusKey, string>;
+  priorities: Record<"urgent" | "high" | "medium" | "low", string>;
+  filters: {
+    label: string;
+    all: string;
+    agents: string;
+    teams: string;
+    mine: string;
+  };
+  projectFilter: string;
+  allProjects: string;
+  noProject: string;
+  agentsWorking: (count: number) => string;
+  showCancelled: string;
+  hideCancelled: string;
+  newItem: string;
+  emptyColumn: string;
+  dropHere: string;
+  emptyTitle: string;
+  emptyDescription: string;
+  moveFailed: string;
+  moveNotAllowed: string;
+  boardLabel: string;
+  columnLabel: (column: string, count: number) => string;
+  dragInstructions: string;
+  card: {
+    waitingForYou: string;
+    updated: (time: string) => string;
+    subtasks: (done: number, total: number) => string;
+    tokens: (count: string) => string;
+    unknownModel: string;
+    unassigned: string;
+    assignedToAgent: (name: string) => string;
+    assignedToTeam: (name: string) => string;
+    assignedToYou: string;
+    priority: (priority: string) => string;
+    open: (key: string, title: string) => string;
+  };
+  dialog: {
+    title: string;
+    description: string;
+    titleLabel: string;
+    titlePlaceholder: string;
+    descriptionLabel: string;
+    descriptionPlaceholder: string;
+    project: string;
+    priority: string;
+    status: string;
+    assignee: string;
+    assigneeNone: string;
+    assigneeMe: string;
+    agentsGroup: string;
+    teamsGroup: string;
+    reviewer: string;
+    reviewerNone: string;
+    reviewerHint: string;
+    sourceThread: string;
+    sourceThreadPlaceholder: string;
+    sourceThreadHint: string;
+    create: string;
+    creating: string;
+    created: string;
+    createFailed: string;
+    noAgents: string;
+  };
+  sheet: {
+    loading: string;
+    notFound: string;
+    description: string;
+    noDescription: string;
+    assignee: string;
+    reviewer: string;
+    noReviewer: string;
+    project: string;
+    priority: string;
+    status: string;
+    phase: string;
+    start: string;
+    resume: string;
+    stop: string;
+    starting: string;
+    stopping: string;
+    started: string;
+    stopped: string;
+    startFailed: string;
+    stopFailed: string;
+    startNeedsAssignee: string;
+    blockedReason: string;
+    waitingForYou: string;
+    subtasks: string;
+    noSubtasks: string;
+    history: string;
+    noHistory: string;
+    openThread: string;
+    homeThread: string;
+    sourceThread: string;
+    usage: string;
+    usageRow: (model: string, tokens: string, runs: number) => string;
+    delete: string;
+    deleting: string;
+    deleteTitle: (key: string) => string;
+    deleteBody: string;
+    deleted: string;
+    deleteFailed: string;
+    stopBeforeDelete: string;
+  };
+  history: {
+    started: string;
+    resumed: string;
+    work: (round: number) => string;
+    review: (round: number) => string;
+    done: string;
+    blocked: string;
+    planned: (count: number) => string;
+    planRejected: (attempt: number) => string;
+    replanned: (key: string, count: number) => string;
+    needsUser: string;
+    replaced: string;
+    merged: (key: string) => string;
+    mergeConflict: string;
+    combinedReview: string;
+    after: (keys: string) => string;
+    stopped: string;
+    interrupted: string;
+    unknown: (kind: string) => string;
+    by: (agent: string) => string;
+    runStatus: (status: string) => string;
+    verdict: (verdict: string) => string;
+    changedFiles: (count: number) => string;
+    approved: string;
+    changesRequested: string;
+    noDecision: string;
+    reply: string;
+    notes: string;
+  };
+  roster: {
+    description: string;
+    search: string;
+    sortLabel: string;
+    sortLastActivity: string;
+    sortRuns: string;
+    tableLabel: string;
+    columns: {
+      agent: string;
+      state: string;
+      model: string;
+      teams: string;
+      current: string;
+      runs: string;
+      failed: string;
+      lastActivity: string;
+      tokens: string;
+    };
+    working: string;
+    idle: string;
+    never: string;
+    defaultModel: string;
+    none: string;
+    emptyTitle: string;
+    emptyDescription: string;
+    createAgent: string;
+    noMatches: string;
+    openAgent: (name: string) => string;
+    teamRole: (team: string, role: string) => string;
+  };
+  teams: {
+    description: string;
+    newTeam: string;
+    emptyTitle: string;
+    emptyDescription: string;
+    lead: string;
+    reviewer: string;
+    noReviewer: string;
+    members: string;
+    noMembers: string;
+    memberCount: (count: number) => string;
+    edit: (name: string) => string;
+    delete: (name: string) => string;
+    deleteTitle: (name: string) => string;
+    deleteBody: string;
+    deleting: string;
+    deleted: string;
+    deleteFailed: string;
+    saved: string;
+    saveFailed: string;
+    createTitle: string;
+    editTitle: string;
+    dialogDescription: string;
+    name: string;
+    namePlaceholder: string;
+    descriptionLabel: string;
+    descriptionPlaceholder: string;
+    leadPlaceholder: string;
+    memberAgent: string;
+    memberRole: string;
+    rolePlaceholder: string;
+    addMember: string;
+    removeMember: (index: number) => string;
+    save: string;
+    saving: string;
+    needAgents: string;
+  };
+  inbox: {
+    description: string;
+    emptyTitle: string;
+    emptyDescription: string;
+    kinds: Record<"work_item" | "thread" | "lesson", string>;
+    waitingForInput: string;
+    approval: string;
+    openItem: string;
+    openThread: string;
+    lessonHint: string;
+    waitingForYou: string;
   };
 }

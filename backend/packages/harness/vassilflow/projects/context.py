@@ -48,7 +48,7 @@ PROJECT_CONTEXT_MESSAGE_ID_PREFIX = "__vassilflow_project_context__"
 _PROJECT_CONTEXT_PRODUCER_KIND = "dynamic_context_project"
 
 
-async def resolve_project_context(thread_store: Any, project_repo: Any, thread_id: str, document_repo: Any = None) -> dict[str, Any] | None:
+async def resolve_project_context(thread_store: Any, project_repo: Any, thread_id: str, document_repo: Any = None, *, allow_missing_thread: bool = False) -> dict[str, Any] | None:
     """Resolve the pinned project snapshot for *thread_id*, or ``None``.
 
     Reads ``threads_meta.project_id`` through the thread store; when non-NULL,
@@ -65,13 +65,17 @@ async def resolve_project_context(thread_store: Any, project_repo: Any, thread_i
     or resolution failed (database error, missing thread row, unavailable
     repository). Failures log a warning and never fail the run — the fault is
     organizational, not authorization (§7.1 step 5, §11). Membership itself is
-    never written here (§10.7).
+    never written here (§10.7). When admission will create a missing thread,
+    ``allow_missing_thread`` treats an absent row as unassigned. Existing rows
+    still resolve normally and repository failures still warn.
     """
     try:
         if thread_store is None or project_repo is None:
             raise LookupError("thread store or project repository unavailable")
         record = await thread_store.get(thread_id)
         if record is None:
+            if allow_missing_thread:
+                return None
             raise LookupError("thread row does not exist yet")
         metadata = record.get("metadata")
         project_id = metadata.get(THREAD_PROJECT_METADATA_KEY) if isinstance(metadata, dict) else None

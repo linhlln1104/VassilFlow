@@ -9,6 +9,8 @@ import {
   fetchScheduledTasksFeature,
   fetchSubagentBatchesCapability,
   fetchThreadActivityFeature,
+  fetchWorkBoardEnabled,
+  normalizeHarnessSettings,
 } from "@/core/features/api";
 
 const mockedFetch = rs.mocked(fetch);
@@ -178,5 +180,75 @@ describe("scheduled tasks feature", () => {
       groupNotifications: false,
       minIntervalSeconds: 60,
     });
+  });
+});
+
+describe("work board feature", () => {
+  it.each([
+    ["on", { work_board: true }, true],
+    ["off", { work_board: false }, false],
+    ["missing on an older backend", {}, false],
+    ["malformed", { work_board: "yes" }, false],
+  ])("reads the flag when %s", async (_case, block, enabled) => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse({ agents_api: { enabled: true }, ...block }),
+    );
+    await expect(fetchWorkBoardEnabled()).resolves.toBe(enabled);
+  });
+});
+
+describe("normalizeHarnessSettings", () => {
+  it("is null for a server without the harness block", () => {
+    expect(
+      normalizeHarnessSettings({ agents_api: { enabled: false } }),
+    ).toBeNull();
+  });
+
+  it("reads only exact true values as on and keeps a positive re-arm share", () => {
+    expect(
+      normalizeHarnessSettings({
+        agents_api: { enabled: false },
+        harness: {
+          progress_guard: true,
+          step_budget: true,
+          compaction_rearm_fraction: 0.5,
+          handoff_sections: false,
+          write_check: true,
+          run_verdict: true,
+          judge: "yes" as unknown as boolean,
+          data_policy: "local_only",
+          harness_search: false,
+          harness_apply_approved: false,
+          model_routing: true,
+          auto_delegate: "yes" as unknown as boolean,
+          parallel_subtasks: 3,
+        },
+      }),
+    ).toEqual({
+      progressGuard: true,
+      stepBudget: true,
+      compactionRearmFraction: 0.5,
+      handoffSections: false,
+      writeCheck: true,
+      runVerdict: true,
+      judge: false,
+      dataPolicy: "local_only",
+      harnessSearch: false,
+      harnessApplyApproved: false,
+      modelRouting: true,
+      autoDelegate: false,
+      parallelSubtasks: 3,
+    });
+  });
+
+  it("treats a missing, zero or unknown value as off", () => {
+    const settings = normalizeHarnessSettings({
+      agents_api: { enabled: false },
+      harness: { compaction_rearm_fraction: 0, data_policy: "everything" },
+    });
+    expect(settings?.compactionRearmFraction).toBeNull();
+    expect(settings?.dataPolicy).toBe("any");
+    expect(settings?.progressGuard).toBe(false);
+    expect(settings?.parallelSubtasks).toBe(1);
   });
 });

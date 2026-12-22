@@ -16,7 +16,7 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from vassilflow.persistence.json_compat import dumps_json_safe
-from vassilflow.persistence.sqlite_connection import connect_sqlite
+from vassilflow.persistence.sqlite_connection import close_cancelled_sqlite, connect_sqlite
 from vassilflow.utils.file_io import await_drained
 
 # Recycle pooled Postgres connections before stale idle sockets can hang
@@ -213,6 +213,11 @@ async def init_engine(
             json_serializer=_json_serializer,
             connect_args={"async_creator_fn": connect_sqlite},
         )
+
+        @event.listens_for(_engine.sync_engine, "invalidate")
+        def _drain_cancelled_sqlite(dbapi_conn, _record, cause):
+            if isinstance(cause, asyncio.CancelledError):
+                dbapi_conn.run_async(close_cancelled_sqlite)
 
         # Enable WAL on every new connection. SQLite PRAGMA settings are
         # per-connection, so we wire the listener instead of running PRAGMA

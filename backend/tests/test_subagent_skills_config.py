@@ -556,8 +556,21 @@ class TestRegistryAvailableNames:
 
 
 class TestRegistryListSubagentsWithCustom:
+    def setup_method(self):
+        # list_subagents() reaches the managed-definition store, which calls
+        # get_app_config(). In a process that has loaded no config yet, that
+        # loads the repository's config.yaml and replaces the custom_agents this
+        # suite installs, so the result would depend on test order.
+        from vassilflow.config.app_config import AppConfig, set_app_config
+        from vassilflow.config.sandbox_config import SandboxConfig
+
+        set_app_config(AppConfig(sandbox=SandboxConfig(use="test")))
+
     def teardown_method(self):
+        from vassilflow.config.app_config import reset_app_config
+
         _reset_subagents_config()
+        reset_app_config()
 
     def test_list_includes_custom_agents(self):
         from vassilflow.subagents.registry import list_subagents

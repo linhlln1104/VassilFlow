@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
+import shlex
 import shutil
 import stat
 import subprocess
@@ -14,14 +16,55 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STITCH_SCRIPT = REPO_ROOT / "skills" / "public" / "video-generation" / "scripts" / "stitch.sh"
+# The skills suite runs from either the repo root or backend/. Reuse the
+# Windows shell finder without adding another tests directory to sys.path.
+BASH = runpy.run_path(str(REPO_ROOT / "backend" / "tests" / "support" / "shell.py"))["find_script_bash"]()
+
+
+def _write_command(path: Path, body: str) -> None:
+    path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8", newline="\n")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+def _write_python_tool(path: Path, source: str) -> None:
+    # A direct Python shebang breaks on Windows drive letters or spaces.
+    python = shlex.quote(Path(sys.executable).as_posix())
+    _write_command(
+        path,
+        f"""exec {python} - "$@" <<'PY'
+{source}
+PY""",
+    )
+
+
+def _run_stitch(bin_dir: Path | None, *args: str | Path, isolated: bool = False) -> subprocess.CompletedProcess[str]:
+    assert BASH, "Running stitch.sh requires Bash (Git Bash on Windows)"
+    command = [BASH, "--noprofile", "--norc"]
+    if bin_dir is not None:
+        # Set PATH inside Bash so the Git Bash launcher cannot reintroduce
+        # system media tools into tests for a missing ffmpeg or ffprobe.
+        if isolated:
+            tools = ["tr", "dirname", "basename", "mkdir", "mktemp", "rm", "rmdir", "mv"]
+            if os.name == "nt":
+                tools.append("cygpath")
+            for tool in tools:
+                resolved = f"/usr/bin/{tool}" if os.name == "nt" else shutil.which(tool)
+                assert resolved, f"Missing shell utility {tool}"
+                _write_command(bin_dir / tool, f'exec {shlex.quote(resolved)} "$@"')
+        search = '"$PWD/$1"' if isolated else '"$PWD/$1:$PATH"'
+        command.extend(["-c", f'export PATH={search}; shift; exec "$BASH" "$@"', "stitch", bin_dir.name])
+    command.append(STITCH_SCRIPT.as_posix())
+    command.extend(arg.as_posix() if isinstance(arg, Path) else arg for arg in args)
+    return subprocess.run(command, cwd=bin_dir.parent if bin_dir else None, capture_output=True, text=True, check=False)
 
 
 def _make_fake_ffmpeg(bin_dir: Path, log_path: Path, *, mode: str = "ok") -> Path:
     """Create a fake ffmpeg executable that logs argv and optional concat manifest."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     ffmpeg_path = bin_dir / "ffmpeg"
-    ffmpeg_path.write_text(
-        f"""#!{sys.executable}
+    _write_python_tool(
+        ffmpeg_path,
+        f"""
 import json
 import sys
 from pathlib import Path
@@ -49,9 +92,7 @@ if mode == "empty":
 
 out_path.write_bytes(b"STITCHED_MP4_BYTES")
 """,
-        encoding="utf-8",
     )
-    ffmpeg_path.chmod(ffmpeg_path.stat().st_mode | stat.S_IEXEC)
     return ffmpeg_path
 
 
@@ -64,15 +105,20 @@ def _make_fake_ffprobe(
     specs_path = bin_dir / "ffprobe_specs.json"
     specs_path.write_text(json.dumps(clip_specs), encoding="utf-8")
     ffprobe_path = bin_dir / "ffprobe"
-    ffprobe_path.write_text(
-        f"""#!{sys.executable}
+    _write_python_tool(
+        ffprobe_path,
+        f"""
 import json
 import sys
 from pathlib import Path
 
 args = sys.argv[1:]
 specs = json.loads(Path({str(specs_path)!r}).read_text(encoding="utf-8"))
-clip_name = Path(args[-1]).name
+clip = Path(args[-1])
+if not clip.is_file():
+    sys.stderr.write("ffprobe could not open input clip\\n")
+    sys.exit(1)
+clip_name = clip.name
 spec = specs.get(clip_name, specs.get("*", {{}}))
 
 if spec.get("fail"):
@@ -98,9 +144,7 @@ if "-show_entries" in args and "format=duration" in args[args.index("-show_entri
         print(fmt_dur)
     sys.exit(0)
 """,
-        encoding="utf-8",
     )
-    ffprobe_path.chmod(ffprobe_path.stat().st_mode | stat.S_IEXEC)
     return ffprobe_path
 
 
@@ -122,12 +166,6 @@ def _make_fake_media_tools(
         }
     }
     _make_fake_ffprobe(bin_dir, default_specs)
-
-
-def _env_with_bin(bin_dir: Path) -> dict[str, str]:
-    env = os.environ.copy()
-    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
-    return env
 
 
 def _make_clips(tmp_path: Path, names: tuple[str, ...] = ("clip1.mp4", "clip2.mp4")) -> list[Path]:
@@ -163,25 +201,7 @@ def test_normalize_mode_decodes_heterogeneous_clips_through_concat_filter(tmp_pa
     clips = _make_clips(tmp_path, ("scene 1.mp4", "it's scene 2.mp4", "sub/scene_3.mp4"))
     out_file = tmp_path / "nested" / "outputs" / "final_ad.mp4"
 
-    result = subprocess.run(
-        [
-            "bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(out_file),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-            "sub/scene_3.mp4",
-            "--fps",
-            "24",
-        ],
-        cwd=tmp_path,
-        env=_env_with_bin(bin_dir),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(bin_dir, "--output-file", out_file, "--inputs", clips[0], clips[1], "sub/scene_3.mp4", "--fps", "24")
 
     assert result.returncode == 0, result.stderr
     assert "Stitched 3 clips successfully" in result.stdout
@@ -194,10 +214,11 @@ def test_normalize_mode_decodes_heterogeneous_clips_through_concat_filter(tmp_pa
     recorded = json.loads(log_path.read_text(encoding="utf-8"))
     args = recorded["args"]
     # Normalize mode must decode separate inputs via the concat filter, never the concat demuxer.
+    assert "-xerror" in args
     assert "concat" not in args
     assert recorded["manifest"] is None
     input_args = [args[i + 1] for i, tok in enumerate(args) if tok == "-i"]
-    assert input_args == [str(clips[0].resolve()), str(clips[1].resolve()), str(clips[2].resolve())]
+    assert [Path(arg).as_posix() for arg in input_args] == [clip.resolve().as_posix() for clip in clips]
 
     fg = args[args.index("-filter_complex") + 1]
     # Odd clip 0 dimensions (721x1281) must round up to even H.264 dimensions (722x1282),
@@ -234,21 +255,7 @@ def test_normalize_mode_handles_all_silent_clips_without_audio_track(tmp_path):
     clips = _make_clips(tmp_path)
     out_file = tmp_path / "silent_stitched.mp4"
 
-    result = subprocess.run(
-        [
-            "bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(out_file),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-        ],
-        env=_env_with_bin(bin_dir),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(bin_dir, "--output-file", out_file, "--inputs", *clips)
 
     assert result.returncode == 0, result.stderr
     recorded = json.loads(log_path.read_text(encoding="utf-8"))
@@ -299,21 +306,7 @@ def test_normalize_mode_preserves_anamorphic_display_geometry(tmp_path, clip0_sp
     clips = _make_clips(tmp_path)
     out_file = tmp_path / "anamorphic_stitched.mp4"
 
-    result = subprocess.run(
-        [
-            "bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(out_file),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-        ],
-        env=_env_with_bin(bin_dir),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(bin_dir, "--output-file", out_file, "--inputs", *clips)
 
     assert result.returncode == 0, result.stderr
     recorded = json.loads(log_path.read_text(encoding="utf-8"))
@@ -329,36 +322,17 @@ def test_copy_mode_uses_concat_demuxer_escapes_quotes_and_skips_ffprobe(tmp_path
     log_path = tmp_path / "ffmpeg_log.json"
     # Intentionally install only fake ffmpeg (no ffprobe) to prove copy mode does not require ffprobe.
     _make_fake_ffmpeg(bin_dir, log_path)
-    for tool in ("tr", "dirname", "basename", "mkdir", "mktemp", "rm", "rmdir", "mv"):
-        resolved = shutil.which(tool)
-        if resolved:
-            os.symlink(resolved, bin_dir / tool)
 
     clips = _make_clips(tmp_path, ("scene 1.mp4", "it's scene 2.mp4"))
     out_file = tmp_path / "deliverable.MOV"
 
-    result = subprocess.run(
-        [
-            shutil.which("bash") or "/bin/bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(out_file),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-            "--mode",
-            "copy",
-        ],
-        env={"PATH": str(bin_dir)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(bin_dir, "--output-file", out_file, "--inputs", *clips, "--mode", "copy", isolated=True)
 
     assert result.returncode == 0, result.stderr
     assert out_file.read_bytes() == b"STITCHED_MP4_BYTES"
     recorded = json.loads(log_path.read_text(encoding="utf-8"))
     args = recorded["args"]
+    assert "-xerror" in args
     assert "-f" in args and "concat" in args
     assert "-c" in args and "copy" in args
     assert "libx264" not in args
@@ -366,8 +340,8 @@ def test_copy_mode_uses_concat_demuxer_escapes_quotes_and_skips_ffprobe(tmp_path
     assert args[-1].endswith(".mov")
 
     manifest_lines = recorded["manifest"].splitlines()
-    assert manifest_lines[0] == f"file '{clips[0].resolve()}'"
-    escaped_second = str(clips[1].resolve()).replace("'", "'\\''")
+    assert manifest_lines[0] == f"file '{clips[0].resolve().as_posix()}'"
+    escaped_second = clips[1].resolve().as_posix().replace("'", "'\\''")
     assert manifest_lines[1] == f"file '{escaped_second}'"
 
 
@@ -377,21 +351,7 @@ def test_in_place_output_matching_input_swaps_atomically(tmp_path):
     _make_fake_media_tools(bin_dir, log_path)
     clips = _make_clips(tmp_path)
 
-    result = subprocess.run(
-        [
-            "bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(clips[0]),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-        ],
-        env=_env_with_bin(bin_dir),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(bin_dir, "--output-file", clips[0], "--inputs", *clips)
 
     assert result.returncode == 0, result.stderr
     assert clips[0].read_bytes() == b"STITCHED_MP4_BYTES"
@@ -403,28 +363,18 @@ def test_ffmpeg_failure_or_empty_output_preserves_existing_file(tmp_path, ffmpeg
     log_path = tmp_path / "ffmpeg_log.json"
     _make_fake_media_tools(bin_dir, log_path, ffmpeg_mode=ffmpeg_mode)
     clips = _make_clips(tmp_path)
-    out_file = tmp_path / "existing.mp4"
+    out_file = tmp_path / "director's review" / "existing.mp4"
+    out_file.parent.mkdir()
     out_file.write_bytes(b"ORIGINAL_VIDEO")
 
-    result = subprocess.run(
-        [
-            "bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(out_file),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-        ],
-        env=_env_with_bin(bin_dir),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(bin_dir, "--output-file", out_file, "--inputs", *clips)
 
     assert result.returncode == 1
+    assert log_path.is_file(), result.stderr
+    expected_err = "simulated ffmpeg failure" if ffmpeg_mode == "fail" else "without producing a non-empty output file"
+    assert expected_err in result.stderr
     assert out_file.read_bytes() == b"ORIGINAL_VIDEO"
-    leftovers = [p for p in tmp_path.iterdir() if p.name.startswith(".stitch-tmp.")]
+    leftovers = [p for p in out_file.parent.iterdir() if p.name.startswith(".stitch-tmp.")]
     assert leftovers == []
 
 
@@ -445,22 +395,7 @@ def test_rejects_invalid_options_before_creating_output_dir(tmp_path, extra_args
     out_dir = tmp_path / "never-created"
     out_file = out_dir / "out.mp4"
 
-    result = subprocess.run(
-        [
-            "bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(out_file),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-            *extra_args,
-        ],
-        env=_env_with_bin(bin_dir),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(bin_dir, "--output-file", out_file, "--inputs", *clips, *extra_args)
 
     assert result.returncode == 1
     assert error_fragment in result.stderr
@@ -485,22 +420,16 @@ def test_rejects_bad_inputs_extensions_and_probe_errors_before_touching_output(t
     out_dir = tmp_path / "untouched"
 
     cases = [
-        (["--output-file", str(out_dir / "out.mp4"), "--inputs", str(clips[0])], "at least 2 video clips"),
-        (["--output-file", str(out_dir / "out.webm"), "--inputs", str(clips[0]), str(clips[1])], "unsupported output extension"),
-        (["--output-file", str(out_dir / "out.mp4"), "--inputs", str(clips[0]), str(tmp_path / "missing.mp4")], "input clip not found"),
-        (["--output-file", str(out_dir / "out.mp4"), "--inputs", str(clips[0]), str(empty_clip)], "input clip is empty"),
-        (["--output-file", str(tmp_path), "--inputs", str(clips[0]), str(clips[1])], "existing directory"),
-        (["--output-file", str(out_dir / "out.mp4"), "--inputs", str(clips[0]), str(clips[2])], "no valid video stream dimensions"),
-        (["--output-file", str(out_dir / "out.mp4"), "--inputs", str(clips[0]), str(clips[3])], "could not determine duration of silent clip"),
+        (["--output-file", out_dir / "out.mp4", "--inputs", clips[0]], "at least 2 video clips"),
+        (["--output-file", out_dir / "out.webm", "--inputs", clips[0], clips[1]], "unsupported output extension"),
+        (["--output-file", out_dir / "out.mp4", "--inputs", clips[0], tmp_path / "missing.mp4"], "input clip not found"),
+        (["--output-file", out_dir / "out.mp4", "--inputs", clips[0], empty_clip], "input clip is empty"),
+        (["--output-file", tmp_path, "--inputs", clips[0], clips[1]], "existing directory"),
+        (["--output-file", out_dir / "out.mp4", "--inputs", clips[0], clips[2]], "no valid video stream dimensions"),
+        (["--output-file", out_dir / "out.mp4", "--inputs", clips[0], clips[3]], "could not determine duration of silent clip"),
     ]
     for argv, expected_err in cases:
-        result = subprocess.run(
-            ["bash", str(STITCH_SCRIPT), *argv],
-            env=_env_with_bin(bin_dir),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        result = _run_stitch(bin_dir, *argv)
         assert result.returncode == 1
         assert expected_err in result.stderr
         assert not out_dir.exists()
@@ -520,45 +449,59 @@ def test_reports_missing_media_tools_cleanly_without_creating_output_dir(tmp_pat
 
     minimal_bin = tmp_path / "minimal_bin"
     minimal_bin.mkdir()
-    for tool in ("tr", "dirname", "basename", "mkdir", "mktemp", "rm", "rmdir", "mv"):
-        resolved = shutil.which(tool)
-        if resolved:
-            os.symlink(resolved, minimal_bin / tool)
     if include_ffmpeg:
         _make_fake_ffmpeg(minimal_bin, tmp_path / "log.json")
 
-    bash_exe = shutil.which("bash") or "/bin/bash"
-    result = subprocess.run(
-        [
-            bash_exe,
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(out_dir / "out.mp4"),
-            "--inputs",
-            str(clips[0]),
-            str(clips[1]),
-        ],
-        env={"PATH": str(minimal_bin)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(minimal_bin, "--output-file", out_dir / "out.mp4", "--inputs", *clips, isolated=True)
 
     assert result.returncode == 1
     assert expected_err in result.stderr
     assert not out_dir.exists()
 
 
-@pytest.mark.skipif(
+requires_media_tools = pytest.mark.skipif(
     not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
     reason="Real ffmpeg and ffprobe are not installed in this environment",
 )
+
+
+@requires_media_tools
+def test_real_ffmpeg_copy_preserves_output_when_a_later_clip_is_corrupt(tmp_path):
+    first = tmp_path / "scene 1.mp4"
+    second = tmp_path / "it's scene 2.mp4"
+    output = tmp_path / "director's review" / "final cut.mov"
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=160x90:r=24:d=1", "-c:v", "libx264", "-an", str(first)],
+        capture_output=True,
+        check=True,
+    )
+    shutil.copyfile(first, second)
+    args = ("--mode", "copy", "--output-file", output, "--inputs", first, second)
+    result = _run_stitch(None, *args)
+    assert result.returncode == 0, result.stderr
+    frames = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "csv=p=0", str(output)],
+        text=True,
+    )
+    assert int(frames) == 48
+    previous = output.read_bytes()
+
+    # The concat demuxer can finish the first clip before discovering the
+    # invalid second one and leave a playable but incomplete movie behind.
+    second.write_bytes(b"invalid MP4")
+    result = _run_stitch(None, *args)
+    assert result.returncode == 1, result.stderr
+    assert output.read_bytes() == previous
+    assert not list(output.parent.glob(".stitch-tmp.*"))
+
+
+@requires_media_tools
 def test_real_ffmpeg_normalizes_heterogeneous_clips_end_to_end(tmp_path):
     """Verify real ffmpeg stitches heterogeneous clips including an anamorphic SAR input."""
     clip_a = tmp_path / "clip_a.mp4"
-    clip_b = tmp_path / "clip_b.mov"
+    clip_b = tmp_path / "client's clip b.mov"
     clip_c = tmp_path / "clip_c_anamorphic.mp4"
-    stitched = tmp_path / "stitched.mp4"
+    stitched = tmp_path / "director's review" / "stitched.mp4"
 
     # Clip A: 320x180 (16:9, SAR 1:1), 24fps, H.264 + 44.1kHz mono audio, 1s.
     subprocess.run(
@@ -635,23 +578,7 @@ def test_real_ffmpeg_normalizes_heterogeneous_clips_end_to_end(tmp_path):
         capture_output=True,
     )
 
-    result = subprocess.run(
-        [
-            "bash",
-            str(STITCH_SCRIPT),
-            "--output-file",
-            str(stitched),
-            "--inputs",
-            str(clip_a),
-            str(clip_b),
-            str(clip_c),
-            "--fps",
-            "24",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_stitch(None, "--output-file", stitched, "--inputs", clip_a, clip_b, clip_c, "--fps", "24")
     assert result.returncode == 0, result.stderr
     assert stitched.is_file() and stitched.stat().st_size > 0
 

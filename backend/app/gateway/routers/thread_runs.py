@@ -395,6 +395,32 @@ class ArtifactArchiveManifestResponse(BaseModel):
     file_count: int
 
 
+class RunVerificationResponse(BaseModel):
+    """Run-level verdict from harness-recorded evidence, see ``backend/docs/RUN_VERIFICATION.md``."""
+
+    run_id: str
+    recorded: bool = Field(description="False when the run has no persisted verdict (active, older or failed to persist)")
+    verdict: str | None = Field(default=None, description="success | failed | partial | unverified | waiting | interrupted; null while the run is active")
+    reasons: list[str] = Field(default_factory=list)
+    status: str
+    stop_reason: str | None = None
+    files_written: int = 0
+    files_checked: int = 0
+    files_failing: list[dict[str, str]] = Field(default_factory=list)
+    files_failing_count: int = 0
+    missing_references: list[dict[str, str]] = Field(default_factory=list, description="Local files a written page or module refers to that do not exist")
+    missing_references_count: int = 0
+    api_mismatches: list[dict[str, str]] = Field(default_factory=list, description="API calls in written frontend files that no declared backend route answers; recorded only with write_check.api_contract")
+    api_mismatches_count: int = 0
+    tests: dict[str, Any] = Field(default_factory=dict)
+
+
+class ThreadModelChoiceResponse(BaseModel):
+    run_id: str | None = None
+    model: str | None = Field(default=None, description="The model the run used")
+    choice: dict[str, Any] | None = Field(default=None, description="strategy, applied, model, reason, notes and the considered models, see backend/docs/CONFIGURATION.md")
+
+
 class ThreadTokenUsageModelBreakdown(BaseModel):
     tokens: int = 0
     runs: int = Field(
@@ -1020,7 +1046,40 @@ def _run_status_value(record: Any) -> str | None:
     return str(status) if status is not None else None
 
 
-async def _require_terminal_source_run(thread_id: str, run_id: str, request: Request) -> RunRecord:
+async def _is_inherited_branch_turn(
+    thread_id: str,
+    run_id: str,
+    request: Request,
+    *,
+    user_id: str | None,
+    head: Any,
+    assistant_message_id: str,
+) -> bool:
+    """Match the child checkpoint to its owner-scoped, server-written history seed."""
+    metadata = getattr(head, "metadata", None) or {}
+    if metadata.get("vassilflow_branch") is not True or not re.fullmatch(rf"branch-seed-{re.escape(thread_id)}-[1-9][0-9]*", run_id):
+        return False
+    parent = metadata.get("branch_parent_thread_id")
+    if not isinstance(parent, str) or not parent or parent == thread_id or metadata.get("branch_parent_message_id") != assistant_message_id:
+        return False
+
+    rows = await get_run_event_store(request).list_messages_by_run(thread_id, run_id, limit=REGENERATE_HISTORY_SCAN_LIMIT, user_id=user_id)
+    for row in reversed(rows):
+        if row.get("event_type") != "llm.ai.response" or _event_message_id(row) != assistant_message_id:
+            continue
+        seed = row.get("metadata") or {}
+        return row.get("thread_id") == thread_id and row.get("run_id") == run_id and seed.get("branch_seed") is True and seed.get("branch_parent_thread_id") == parent
+    return False
+
+
+async def _require_terminal_source_run(
+    thread_id: str,
+    run_id: str,
+    request: Request,
+    *,
+    head: Any = None,
+    assistant_message_id: str | None = None,
+) -> RunRecord | None:
     run_mgr = get_run_manager(request)
     user_id = await _run_scope_user_id(request, thread_id)
     record = await run_mgr.get(run_id, user_id=user_id)
@@ -1030,6 +1089,10 @@ async def _require_terminal_source_run(thread_id: str, run_id: str, request: Req
         records = await run_mgr.list_by_thread(thread_id, user_id=user_id, limit=20)
         record = next((candidate for candidate in records if getattr(candidate, "run_id", None) == run_id), None)
     if record is None:
+        # Branch creation copies the settled checkpoint and seeds a synthetic
+        # journal turn, never a RunRecord. Supersede only that child turn.
+        if assistant_message_id and await _is_inherited_branch_turn(thread_id, run_id, request, user_id=user_id, head=head, assistant_message_id=assistant_message_id):
+            return None
         raise HTTPException(status_code=409, detail="Could not find source run for assistant message")
     record_thread_id = getattr(record, "thread_id", None)
     if isinstance(record_thread_id, str) and record_thread_id and record_thread_id != thread_id:
@@ -1278,7 +1341,7 @@ async def _prepare_edit_regenerate_payload(
     )
     if target_run_id is None:
         target_run_id = await _find_target_run_id(thread_id, source_ai_id, source_ai, source_human, request)
-    source_record = await _require_terminal_source_run(thread_id, target_run_id, request)
+    source_record = await _require_terminal_source_run(thread_id, target_run_id, request, head=latest_checkpoint, assistant_message_id=source_ai_id)
     checkpoint = _checkpoint_response(base_checkpoint_tuple)
     source_metadata = getattr(source_record, "metadata", None) or {}
     existing_group_id = source_metadata.get("edit_version_group_id") if isinstance(source_metadata, dict) else None
@@ -2131,6 +2194,49 @@ async def get_run_artifact_archive_manifest(
     await _require_run_visible_to_scope(run_id, thread_id, request)
     presented_paths = await _archive_presented_paths(thread_id, run_id, request)
     return ArtifactArchiveManifestResponse(file_count=len(dict.fromkeys(presented_paths)))
+
+
+@router.get("/{thread_id}/runs/{run_id}/verification", response_model=RunVerificationResponse)
+@require_permission("runs", "read", owner_check=True, require_existing=True)
+async def get_run_verification(
+    thread_id: ThreadId,
+    run_id: str,
+    request: Request,
+) -> RunVerificationResponse:
+    """Return the run's verification verdict, or a derived one when none was recorded."""
+    from vassilflow.runtime.runs.verification import RUN_VERIFICATION_EVENT_TYPE, verification_without_evidence
+
+    await _require_run_visible_to_scope(run_id, thread_id, request)
+    user_id = await _run_scope_user_id(request, thread_id)
+    run = await get_run_store(request).get(run_id, user_id=user_id)
+    if run is None or run.get("thread_id") != thread_id or run.get("operation_kind", "run") != "run":
+        raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+    status = str(run.get("status") or "")
+    events = await get_run_event_store(request).list_events(thread_id, run_id, event_types=[RUN_VERIFICATION_EVENT_TYPE], limit=2, user_id=user_id)
+    content = next((event.get("content") for event in events if isinstance(event, dict) and isinstance(event.get("content"), dict)), None)
+    if content is not None and status not in {RunStatus.pending.value, RunStatus.running.value, RunStatus.waiting_for_input.value}:
+        payload = {**content, "recorded": True}
+    else:
+        payload = verification_without_evidence(status, run.get("stop_reason"))
+    fields = set(RunVerificationResponse.model_fields)
+    return RunVerificationResponse(run_id=run_id, **{key: value for key, value in payload.items() if key in fields and key != "run_id"})
+
+
+@router.get("/{thread_id}/model-choice", response_model=ThreadModelChoiceResponse)
+@require_permission("runs", "read", owner_check=True, require_existing=True)
+async def get_thread_model_choice(thread_id: ThreadId, request: Request) -> ThreadModelChoiceResponse:
+    """Why the thread's last run used its model; ``choice`` is null when no strategy picked it."""
+    from vassilflow.runtime.events.catalog import RUN_MODEL_CHOICE_EVENT
+
+    user_id = await _run_scope_user_id(request, thread_id)
+    runs = await get_run_store(request).list_by_thread(thread_id, user_id=user_id, limit=1)
+    if not runs:
+        return ThreadModelChoiceResponse()
+    run = runs[0]
+    await _require_run_visible_to_scope(run["run_id"], thread_id, request)
+    events = await get_run_event_store(request).list_events(thread_id, run["run_id"], event_types=[RUN_MODEL_CHOICE_EVENT.event_type], limit=1, user_id=user_id)
+    content = events[0].get("content") if events else None
+    return ThreadModelChoiceResponse(run_id=run["run_id"], model=run.get("model_name"), choice=content if isinstance(content, dict) else None)
 
 
 @router.post("/{thread_id}/runs/{run_id}/artifacts/archive")

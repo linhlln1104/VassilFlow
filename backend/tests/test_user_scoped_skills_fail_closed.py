@@ -1,9 +1,4 @@
-"""A broken extensions config must not take down a user-scoped skill listing.
-
-``UserScopedSkillStorage._load_skills_unlocked`` re-reads the extensions config to AND the per-user state
-with the global default. That second read is unguarded, so a config that cannot be read raised out of
-``load_skills()`` for user-scoped deployments even after the local/global path learned to degrade.
-"""
+"""A broken extensions config leaves public and user-scoped skills listed but disabled."""
 
 from __future__ import annotations
 
@@ -61,14 +56,7 @@ def test_user_scoped_custom_skill_with_per_user_state_degrades_when_the_config_c
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CUSTOM/LEGACY skills are the second read's own responsibility.
-
-    Their per-user state exists only to be ANDed with the global default, so
-    the degraded branch has to cover them too: with a per-user state present,
-    an unreadable config still lists the custom skill — disabled — instead of
-    raising out of ``load_skills()``. Dropping the guard turns this red: the
-    second read raises out of the listing.
-    """
+    """An explicit per-user opt-in cannot override an unreadable global policy."""
     from vassilflow.config.paths import Paths
 
     # Route the user custom root (and the per-user states file) into tmp.

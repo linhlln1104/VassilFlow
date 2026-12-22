@@ -10,12 +10,14 @@ import {
 
 const mocks = rs.hoisted(() => ({
   usage: rs.fn(),
+  outcomes: rs.fn(),
   runs: rs.fn(),
   permissions: ["runs:read"],
   staticMode: false,
 }));
 rs.mock("@/core/usage/api", () => ({
   fetchUsage: mocks.usage,
+  fetchModelOutcomes: mocks.outcomes,
   fetchUsageRuns: mocks.runs,
 }));
 rs.mock("@/core/auth/AuthProvider", () => ({
@@ -76,6 +78,7 @@ beforeEach(() => {
   mocks.permissions = ["runs:read"];
   mocks.staticMode = false;
   mocks.usage.mockReset().mockResolvedValue(usage);
+  mocks.outcomes.mockReset().mockResolvedValue([]);
   mocks.runs.mockReset().mockResolvedValue({ runs: [], has_more: false });
 });
 afterEach(() => {

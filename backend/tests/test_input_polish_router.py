@@ -86,6 +86,40 @@ def test_polish_input_uses_config_model_and_preserves_response(monkeypatch):
     assert fake_model.ainvoke.await_args.kwargs["config"]["run_name"] == "input_polish"
 
 
+@pytest.mark.parametrize("locale", ["en-US", "zh-CN", None])
+def test_polish_keeps_the_draft_language_independent_of_the_ui(monkeypatch, locale):
+    draft = "tính 40 cộng 9, trả lời gọn"
+    model = MagicMock()
+    model.ainvoke = AsyncMock(return_value=MagicMock(content="Hãy tính tổng của 40 và 9, chỉ trả lời kết quả."))
+    monkeypatch.setattr(oneshot_llm, "create_chat_model", lambda **kwargs: model)
+    request = input_polish.InputPolishRequest(text=draft, locale=locale)
+    result = asyncio.run(input_polish.polish_input.__wrapped__(request, request=None, config=_config()))
+    messages = model.ainvoke.await_args.args[0]
+    assert draft in messages[-1].content
+    assert "en-US" not in messages[-1].content and "zh-CN" not in messages[-1].content
+    assert result.changed
+
+
+@pytest.mark.parametrize(
+    ("draft", "rewrite", "accepted"),
+    [
+        ("tóm tắt báo cáo", "Tóm tắt báo cáo. [[VASSILFLOW_REF_REPORT]]", False),
+        ("ask [[VASSILFLOW_REF_1]]", "Please ask [[VASSILFLOW_REF_2]]", False),
+        ("ask [[VASSILFLOW_REF_1]]", "Ask [[VASSILFLOW_REF_1]] and [[VASSILFLOW_REF_1]]", False),
+        ("ask [[VASSILFLOW_REF_1]]", "Please ask.", False),
+        ("ask [[VASSILFLOW_REF_1]] and [[VASSILFLOW_REF_2]]", "Please ask [[VASSILFLOW_REF_2]] and [[VASSILFLOW_REF_1]].", True),
+        ("ask [[VASSILFLOW_REF__1]]", "Please ask [[VASSILFLOW_REF__1]].", True),
+    ],
+)
+def test_polish_only_accepts_the_original_references(monkeypatch, draft, rewrite, accepted):
+    model = FakeMessagesListChatModel(responses=[AIMessage(content=rewrite)])
+    monkeypatch.setattr(oneshot_llm, "create_chat_model", lambda **kwargs: model)
+    request = input_polish.InputPolishRequest(text=draft)
+    result = asyncio.run(input_polish.polish_input.__wrapped__(request, request=None, config=_config()))
+    assert result.changed is accepted
+    assert result.rewritten_text == (rewrite if accepted else draft)
+
+
 def test_polish_input_uses_default_model_when_config_model_is_missing(monkeypatch):
     request = input_polish.InputPolishRequest(text="make this clearer")
     fake_model = MagicMock()
@@ -151,6 +185,30 @@ def test_polish_input_preserves_unicode_separators_in_fenced_json():
     assert result.rewritten_text == draft
     assert json.loads(result.rewritten_text) == json.loads(draft)
     assert result.changed is False
+
+
+@pytest.mark.parametrize("target", [{"project_id": "secret"}, {"thread_id": "copy"}, {"project_id": "open"}, {}])
+def test_polish_input_keeps_a_local_only_projects_draft_on_local_models(monkeypatch, target):
+    from test_extension_agent_runs import PolicyProjects
+
+    from vassilflow.config.app_config import AppConfig
+    from vassilflow.models.data_policy import THREAD_POLICY_PROJECTS_KEY
+
+    models = [{"name": "cloud", "use": "langchain_openai:ChatOpenAI", "model": "cloud", "api_key": "synthetic-test-key"}]
+    config = AppConfig.model_validate({"sandbox": {"use": "test"}, "models": models})
+    build = oneshot_llm.create_chat_model
+    fake_model = MagicMock(ainvoke=AsyncMock(return_value=MagicMock(content="Better draft")))
+    monkeypatch.setattr(oneshot_llm, "create_chat_model", lambda **kwargs: build(**kwargs) and fake_model)
+    threads = SimpleNamespace(get=AsyncMock(return_value={"metadata": {THREAD_POLICY_PROJECTS_KEY: ["secret"]}}))
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(project_repo=PolicyProjects(secret="local_only", open=None), thread_store=threads)))
+    call = input_polish.polish_input.__wrapped__(input_polish.InputPolishRequest(text="draft", **target), request=request, config=config)
+    if target and target != {"project_id": "open"}:
+        with pytest.raises(HTTPException) as refused:
+            asyncio.run(call)
+        assert refused.value.status_code == 400 and "the data policy of this chat's project" in refused.value.detail
+        fake_model.ainvoke.assert_not_called()
+    else:
+        assert asyncio.run(call).rewritten_text == "Better draft"
 
 
 def test_polish_input_returns_404_when_disabled(monkeypatch):

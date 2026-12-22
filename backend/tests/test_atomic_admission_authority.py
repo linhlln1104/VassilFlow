@@ -6,6 +6,7 @@ import pytest
 from test_terminal_store_contract import store as store
 
 from vassilflow.config.run_ownership_config import RunOwnershipConfig
+from vassilflow.persistence.run import RunRepository
 from vassilflow.runtime import RunManager, RunStatus
 
 
@@ -567,10 +568,13 @@ async def test_foreign_claim_downgrades_rollback_for_every_unreachable_lease(sto
         expiry = None
     else:
         expiry = "not-a-timestamp"
-    if lease == "malformed" and type(store).__name__ != "MemoryRunStore":
-        # SQL stores parse lease timestamps at the column boundary; the
-        # malformed-string shape is only reachable on dict-backed stores.
-        pytest.skip("SQL lease columns cannot hold a malformed timestamp")
+    if lease == "malformed" and isinstance(store, RunRepository):
+        # SQL rejects malformed leases before they can participate in a
+        # takeover. The memory store can hold the raw value and must fence it.
+        with pytest.raises(ValueError):
+            await store.put("foreign-run", thread_id="thread", status="running", owner_worker_id="dead-worker", lease_expires_at=expiry)
+        assert await store.get("foreign-run") is None
+        return
     await store.put("foreign-run", thread_id="thread", status="running", owner_worker_id="dead-worker", lease_expires_at=expiry)
     replacer = RunManager(store=store, worker_id="replacer", run_ownership_config=RunOwnershipConfig(heartbeat_enabled=True, lease_seconds=5, grace_seconds=10))
     await replacer.create_or_reject("thread", multitask_strategy="rollback")

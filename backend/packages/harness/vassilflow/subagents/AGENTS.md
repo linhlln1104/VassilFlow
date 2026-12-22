@@ -88,7 +88,7 @@ from `vassilflow.utils.messages`. Keep delayed Steer reports as sanitized histor
 
 - **Acceptance is decided in code.** The lead supplies acceptance criteria and
   `acceptance_checks.py` evaluates them against recorded tool results. The
-  subagent's own report cannot mark a criterion as met.
+  subagent's own report cannot mark a criterion as met, nor can the judge.
 - **Unverified is the safe result.** Missing criteria, a checker error, a legacy
   row or a failed execution is never treated as accepted. A path the caller may
   not read stays unverified.

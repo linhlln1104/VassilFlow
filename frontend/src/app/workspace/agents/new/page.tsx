@@ -177,10 +177,10 @@ export default function NewAgentPage() {
         err.reason === "request_failed"
       ) {
         // Surface the backend-provided detail (e.g. validation error) when
-        // one is present, wrapped in a localised prefix so zh-CN users
-        // don't see a bare English string next to the surrounding Chinese
-        // UI. Falls back to the generic localised fallback when the backend
-        // sent no detail — `err.message` is unreliable for this branch
+        // one is present, wrapped in a localised prefix so zh-CN and vi-VN
+        // users don't see a bare English string next to the surrounding
+        // localised UI. Falls back to the generic localised fallback when the
+        // backend sent no detail — `err.message` is unreliable for this branch
         // because `checkAgentName` substitutes a generated fallback string
         // ("Failed to check agent name: ${statusText}") when `detail` is
         // missing, so testing `err.message` would always be truthy and the

@@ -208,13 +208,16 @@ def test_backend_code_names_no_frontend_path_outside_the_backend_scope() -> None
 
 
 def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+    # After environment restoration on Windows, empty GIT_CONFIG_VALUE_* entries
+    # can survive only in os.environ. Pass that mapping to Git and the CI script.
+    return subprocess.run(["git", *args], cwd=cwd, env=os.environ.copy(), check=True, capture_output=True, text=True).stdout
 
 
 def _run_script(checkout: Path, event: str) -> dict[str, str]:
     result = subprocess.run(
         [sys.executable, "scripts/ci_changed_scopes.py", "--event", event],
         cwd=checkout,
+        env=os.environ.copy(),
         check=True,
         capture_output=True,
         text=True,

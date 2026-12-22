@@ -50,6 +50,13 @@ Leaf families:
   string (e.g. inside an ``echo`` argument or a comment) cannot anchor the
   leaf. Full parent-side re-execution stays deferred to the read-only
   verifier (RFC §6).
+- ``api_contract:<source> ["js/a.js", "web"]`` — compare the API calls in
+  frontend files or folders with the backend's routes: an OpenAPI JSON file, or a folder with
+  FastAPI source. Static and read-only (``vassilflow.utils.api_contract``).
+  It holds only when calls were found and every one matches; a call that
+  cannot be resolved leaves the criterion UNVERIFIED.
+- ``http:<METHOD> <url> <status>`` — anchored to a recorded ``curl`` call that
+  shows the response status. The parent never sends the request itself.
 - Anything else is undecidable in code: ``checked=False``, rendered
   ``UNVERIFIED``, never silently passed.
 
@@ -83,7 +90,9 @@ from typing import Any, Literal, TypedDict
 from markdown_it import MarkdownIt
 
 from vassilflow.config.paths import VIRTUAL_PATH_PREFIX
+from vassilflow.subagents.http_evidence import curl_request, normalize_url
 from vassilflow.subagents.report_contract import MAX_ACCEPTANCE_CRITERIA, normalize_acceptance_criteria
+from vassilflow.utils.api_contract import FRONTEND_SUFFIXES, Finding, api_calls, compare, describe_mismatch, openapi_routes
 
 CHECK_SOURCE = "acceptance_checklist"
 CHECK_REQUIREMENT = "delegation_acceptance_criteria"
@@ -103,6 +112,8 @@ _FILE_NAME_LIST_LEAF_RE = re.compile(
 )
 _FILE_WRITTEN_RE = re.compile(r"^file_written:(?P<path>.+)$", re.IGNORECASE)
 _TESTS_PASSED_RE = re.compile(r"^tests_passed:(?P<command>.+)$", re.IGNORECASE)
+_API_CONTRACT_RE = re.compile(r"^api_contract:(?P<source>[^\r\n\[]+?)\s+(?P<payload>\[[\s\S]*)$", re.IGNORECASE)
+_HTTP_RE = re.compile(r"^http:(?P<method>GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(?P<url>https?://\S+)\s+(?P<status>[2-5]\d\d)$", re.IGNORECASE)
 
 #: Byte budget for the content read behind ``file:`` leaves — the same scale
 #: at which ``read_file_output_max_chars`` caps the read tool's output. A
@@ -110,6 +121,9 @@ _TESTS_PASSED_RE = re.compile(r"^tests_passed:(?P<command>.+)$", re.IGNORECASE)
 #: loading ~2× its size (decoded text plus the utf-8 re-encode used for the
 #: byte count) onto the worker thread, once per ``file:`` criterion.
 _FILE_CONTENT_READ_CAP_BYTES = 50_000
+#: OpenAPI documents and frontend scripts are routinely larger than a report.
+_API_CONTRACT_READ_CAP_BYTES = 1_000_000
+_API_CONTRACT_MAX_FILES = 200
 
 #: Test-runner summary shapes recognized in a recorded bash output tail.
 #: Pass shapes require an explicit success summary; fail shapes require an
@@ -331,6 +345,11 @@ def parse_file_criterion(criterion: str) -> tuple[str, str] | None:
     if written_match is not None:
         return "file_written", written_match.group("path")
     return None
+
+
+def criterion_reads_files(criterion: str) -> bool:
+    """Whether checking this criterion needs an admitted sandbox."""
+    return parse_file_criterion(criterion) is not None or _API_CONTRACT_RE.match(criterion) is not None
 
 
 def _bound_detail(text: str) -> str:
@@ -595,6 +614,7 @@ def _read_bounded_file_content(
     *,
     deadline: float | None = None,
     admission_denied: bool | None = None,
+    limit: int = _FILE_CONTENT_READ_CAP_BYTES,
 ) -> bytes | None:
     """Read up to the cap plus one byte to detect growth; return None if completeness is uncertain.
 
@@ -608,7 +628,7 @@ def _read_bounded_file_content(
         sandbox = ensure_sandbox_initialized(runtime)
         root = "/".join(resolved.split("/")[:4])
         output = sandbox.execute_command(
-            f"/usr/bin/env -i /bin/sh -c {shlex.quote(_JSON_READ_INNER_SCRIPT)} json-read {shlex.quote(resolved)} {shlex.quote(root)} {_FILE_CONTENT_READ_CAP_BYTES + 1}",
+            f"/usr/bin/env -i /bin/sh -c {shlex.quote(_JSON_READ_INNER_SCRIPT)} json-read {shlex.quote(resolved)} {shlex.quote(root)} {limit + 1}",
             env={"_VASSILFLOW_SIZE_PROBE": "1"},
             timeout=10,
         )
@@ -620,7 +640,7 @@ def _read_bounded_file_content(
         if not output.startswith("JSON\n") or not output.endswith("\nEND"):
             return None
         encoded = output[5:-4]
-        if len(encoded) > 4 * ((_FILE_CONTENT_READ_CAP_BYTES + 5 + 2) // 3):
+        if len(encoded) > 4 * ((limit + 5 + 2) // 3):
             return None
         try:
             payload = base64.b64decode(encoded, validate=True)
@@ -639,10 +659,10 @@ def _read_bounded_file_content(
             return None
         content = bytearray()
         # Disable buffered read-ahead; continue short reads to EOF or cap plus one to distinguish complete from truncated content.
-        while len(content) <= _FILE_CONTENT_READ_CAP_BYTES:
+        while len(content) <= limit:
             if deadline is not None and time.monotonic() >= deadline:
                 return None
-            chunk = handle.read(_FILE_CONTENT_READ_CAP_BYTES + 1 - len(content))
+            chunk = handle.read(limit + 1 - len(content))
             if not chunk:
                 break
             content.extend(chunk)
@@ -668,15 +688,16 @@ def _read_complete_bounded_file(
     *,
     file_type: str,
     admission_denied: bool | None,
+    limit: int = _FILE_CONTENT_READ_CAP_BYTES,
 ) -> bytes | None:
     """Read a complete file within the cap or record why the bytes are unavailable."""
     from vassilflow.sandbox.exceptions import SandboxError, SandboxFileNotFoundError
 
-    if probed_size > _FILE_CONTENT_READ_CAP_BYTES:
-        base["detail"] = f"{file_type} file exceeds {_FILE_CONTENT_READ_CAP_BYTES}-byte read cap; content not read"
+    if probed_size > limit:
+        base["detail"] = f"{file_type} file exceeds {limit}-byte read cap; content not read"
         return None
     try:
-        content = _read_bounded_file_content(runtime, resolved, thread_data, admission_denied=admission_denied)
+        content = _read_bounded_file_content(runtime, resolved, thread_data, admission_denied=admission_denied, limit=limit)
     except (FileNotFoundError, SandboxFileNotFoundError):
         base["checked"] = True
         base["detail"] = "file does not exist"
@@ -684,7 +705,7 @@ def _read_complete_bounded_file(
     except (OSError, SandboxError):
         base["detail"] = f"bounded {file_type} read failed"
         return None
-    if content is None or len(content) > _FILE_CONTENT_READ_CAP_BYTES or len(content) != probed_size:
+    if content is None or len(content) > limit or len(content) != probed_size:
         base["detail"] = f"complete {file_type} content unavailable within the read cap"
         return None
     return content
@@ -874,6 +895,23 @@ def _check_csv_header(base: AcceptanceLeaf, runtime: Any, resolved: str, thread_
     return base
 
 
+def _sandbox_denied(runtime: Any, admission_denied: bool | None) -> bool:
+    """Apply a carried admission decision, or run the live gate for a local sandbox."""
+    if admission_denied is not None:
+        return admission_denied
+    from vassilflow.authz.sandbox_authz import authorize_sandbox_execution, safe_app_config
+    from vassilflow.sandbox.exceptions import SandboxError
+    from vassilflow.sandbox.tools import is_local_sandbox
+
+    if not is_local_sandbox(runtime):
+        return False
+    try:
+        authorize_sandbox_execution(context=getattr(runtime, "context", None) or {}, app_config=safe_app_config())
+    except SandboxError:
+        return True
+    return False
+
+
 def _check_file_leaf(
     family: str,
     path: str,
@@ -913,19 +951,11 @@ def _check_file_leaf(
     if family == "file_markdown_headings" and markdown_headings is None:
         base["detail"] = "markdown-headings requires a nonempty JSON array of unique nonempty strings"
         return base
-    if admission_denied is True:
+    # Authorize before canonicalization or metadata probes.
+    if _sandbox_denied(runtime, admission_denied):
         base["detail"] = "sandbox access denied; file unverified"
         return base
     local = is_local_sandbox(runtime)
-    if local and admission_denied is None:
-        from vassilflow.authz.sandbox_authz import authorize_sandbox_execution, safe_app_config
-
-        # Authorize before canonicalization or metadata probes.
-        try:
-            authorize_sandbox_execution(context=getattr(runtime, "context", None) or {}, app_config=safe_app_config())
-        except SandboxError:
-            base["detail"] = "sandbox access denied; file unverified"
-            return base
 
     # Symlink escapes are a local-sandbox concern (host-visible links); remote
     # providers resolve paths inside the sandbox where the parent cannot
@@ -2240,24 +2270,9 @@ def _check_tests_passed_leaf(command: str, bash_executions: list[dict[str, Any]]
     if latest_outcome == "unprovable":
         base["detail"] = "recorded command is truncated; the match cannot be proven" if latest.get("command_truncated") else "matching segment cannot be proven to have executed"
         return base
-    shell_persistent = latest.get("shell_persistent")
-    if shell_persistent is not False:
-        # Provenance comes from the harvest stamp (``_harvest_bash_executions``
-        # resolves ``Sandbox.persistent_shell_sessions`` against the sandbox
-        # recorded in the state that CARRIED the evidence — the subagent's own
-        # graph state — never the parent task runtime, which has no
-        # ``sandbox`` key when the parent delegated before touching one).
-        # True: the matched run shared one persistent shell with every earlier
-        # call — any of them (including one since capped away or compacted
-        # out) could have exported PATH or redefined the runner. None: the
-        # producing sandbox could not be identified OR never declared its
-        # session semantics (a custom provider's silence is not fresh-shell
-        # proof) — fail closed either way. Re-execution belongs to the
-        # read-only verifier (RFC §6).
-        if shell_persistent is True:
-            base["detail"] = "recorded bash evidence comes from a persistent shell session; earlier calls' state cannot be proven clean"
-        else:
-            base["detail"] = "the producing sandbox does not declare one-shot shell sessions (or could not be identified); shell state cannot be proven clean"
+    gap = _shell_provenance_gap(latest)
+    if gap is not None:
+        base["detail"] = gap
         return base
     status = str(latest.get("status") or "")
     if status != "success":
@@ -2291,6 +2306,221 @@ def _check_tests_passed_leaf(command: str, bash_executions: list[dict[str, Any]]
         base["detail"] = "recorded output carries a passing test summary"
         return base
     base["detail"] = "matching run recorded no test-summary shape"
+    return base
+
+
+def _shell_provenance_gap(execution: Mapping[str, Any]) -> str | None:
+    """Why the shell state behind a recorded execution cannot be trusted, or ``None``.
+
+    Provenance comes from the harvest stamp (``_harvest_bash_executions``
+    resolves ``Sandbox.persistent_shell_sessions`` against the sandbox recorded
+    in the state that CARRIED the evidence — the subagent's own graph state —
+    never the parent task runtime, which has no ``sandbox`` key when the parent
+    delegated before touching one). True: the matched run shared one persistent
+    shell with every earlier call — any of them (including one since capped away
+    or compacted out) could have exported PATH or redefined the runner. None:
+    the producing sandbox could not be identified OR never declared its session
+    semantics (a custom provider's silence is not fresh-shell proof) — fail
+    closed either way. Re-execution belongs to the read-only verifier (RFC §6).
+    """
+    shell_persistent = execution.get("shell_persistent")
+    if shell_persistent is False:
+        return None
+    if shell_persistent is True:
+        return "recorded bash evidence comes from a persistent shell session; earlier calls' state cannot be proven clean"
+    return "the producing sandbox does not declare one-shot shell sessions (or could not be identified); shell state cannot be proven clean"
+
+
+def _recorded_request(command: str, *, executed_success: bool, thread_data: Mapping[str, Any] | None) -> tuple[str, str, bool, bool] | None:
+    """Return ``(method, url, shows_status, provable)`` when a command ends in a curl call."""
+    parsed = _shell_parse(command)
+    if parsed is None or not parsed[0]:
+        return None
+    segments, ops = parsed
+    request = curl_request(segments[-1])
+    if request is None:
+        return None
+    # A write-out format may end in ``\n``; no other backslash is expected in a curl call.
+    text = re.sub(r"(%\{(?:http|response)_code\})\\n", r"\1", command)
+    last = len(segments) - 1
+    provable = (
+        not _command_requires_shell_provenance(text)
+        and not any(_segment_pollutes_state(segment) or not _is_silent_segment(segment, thread_data) for segment in segments[:-1])
+        and not any(_REDIRECTION_CHAR_RE.search(token) or _EXPANSION_CHAR_RE.search(token) for token in segments[-1])
+        and _span_attributable(ops[:last], [], ops[last:], executed_success)
+    )
+    return (*request, provable)
+
+
+def _check_http_leaf(method: str, url: str, status: int, bash_executions: list[dict[str, Any]] | None, thread_data: Mapping[str, Any] | None = None) -> AcceptanceLeaf:
+    base: AcceptanceLeaf = {"criterion": "", "family": "http", "checked": False, "holds": False, "detail": ""}
+    expected = normalize_url(url)
+    if expected is None:
+        base["detail"] = "not an absolute HTTP URL without credentials"
+        return base
+    method = method.upper()
+    latest: dict[str, Any] | None = None
+    usable = False
+    for execution in bash_executions or []:
+        request = _recorded_request(str(execution.get("command") or ""), executed_success=execution.get("status") == "success", thread_data=thread_data)
+        if request is not None and request[:2] == (method, expected):
+            latest = execution
+            usable = request[2] and request[3] and not execution.get("command_truncated")
+    if latest is None or not usable:
+        found = "no recorded request matches" if latest is None else "the recorded request does not prove its status"
+        base["detail"] = f"{found}; run one bash call with only: curl -s -i -X {method} '<url>'"
+        return base
+    gap = _shell_provenance_gap(latest)
+    if gap is not None:
+        base["detail"] = gap
+        return base
+    if latest.get("status") != "success":
+        # No response is no status. The command may also not have been curl at all:
+        # Windows PowerShell 5.1 runs Invoke-WebRequest under this name.
+        base["detail"] = "latest matching request ended without a response"
+        return base
+    recorded = latest.get("http_status")
+    if not isinstance(recorded, int) or isinstance(recorded, bool):
+        base["detail"] = "recorded output does not begin with an HTTP status line"
+        return base
+    base["checked"] = True
+    base["holds"] = recorded == status
+    base["detail"] = f"latest recorded response was {recorded}"
+    return base
+
+
+def _parse_file_list(payload: str) -> list[str] | None:
+    try:
+        names = json.loads(payload)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(names, list) or not names or any(not isinstance(name, str) or not name.strip() for name in names):
+        return None
+    return list(dict.fromkeys(names))
+
+
+def _check_api_contract_leaf(
+    source: str,
+    payload: str,
+    *,
+    runtime: Any,
+    thread_data: Mapping[str, Any] | None,
+    content_reader: Callable[[Any, str], str],
+    size_prober: Callable[[Any, str, Mapping[str, Any] | None], int | None],
+    admission_denied: bool | None = None,
+) -> AcceptanceLeaf:
+    """Compare the API calls in frontend files with the backend's routes."""
+    from vassilflow.sandbox.exceptions import SandboxError, SandboxFileNotFoundError
+    from vassilflow.sandbox.project_routes import find_frontend_files, project_routes
+    from vassilflow.sandbox.tools import is_local_sandbox
+
+    base: AcceptanceLeaf = {"criterion": "", "family": "api_contract", "checked": False, "holds": False, "detail": ""}
+    names = _parse_file_list(payload)
+    if names is None:
+        # A long list is cut at the criterion length limit and no longer parses.
+        base["detail"] = "api_contract requires a JSON array of frontend files; name their folder when the list is long"
+        return base
+    if _sandbox_denied(runtime, admission_denied):
+        base["detail"] = "sandbox access denied; files unverified"
+        return base
+    local = is_local_sandbox(runtime)
+
+    def read(path: str, file_type: str) -> str | None:
+        """Return complete text, or record in ``base`` why the leaf stops here."""
+        resolved = _resolve_scoped_path(path, thread_data, resolve_symlinks=local)
+        if resolved is None:
+            base["detail"] = f"path is outside the shared thread workspace: {path}"
+            return None
+        try:
+            size = size_prober(runtime, resolved, thread_data)
+        except (FileNotFoundError, SandboxFileNotFoundError):
+            base["checked"] = True
+            base["detail"] = f"file does not exist: {path}"
+            return None
+        if size is None:
+            base["detail"] = f"file size could not be established: {path}"
+            return None
+        content = _read_complete_bounded_file(base, runtime, resolved, thread_data, size, file_type=file_type, admission_denied=admission_denied, limit=_API_CONTRACT_READ_CAP_BYTES)
+        if content is None:
+            return None
+        try:
+            return content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            base["detail"] = f"not UTF-8 text: {path}"
+            return None
+
+    if source.lower().endswith(".json"):
+        text = read(source, "OpenAPI")
+        if text is None:
+            return base
+        try:
+            table = openapi_routes(json.loads(text))
+        except (ValueError, RecursionError):
+            table = None
+        if table is None:
+            base["detail"] = "no routes found; the source is not an OpenAPI JSON document"
+            return base
+    else:
+        root = _resolve_scoped_path(source, thread_data, resolve_symlinks=local)
+        if root is None:
+            base["detail"] = "path is outside the shared thread workspace" if thread_data else "shared thread workspace unavailable"
+            return base
+        try:
+            table = project_routes(runtime, root, read=content_reader)
+        except (OSError, SandboxError) as exc:
+            base["detail"] = f"backend folder could not be searched: {type(exc).__name__}"
+            return base
+        if table is None:
+            base["detail"] = "no FastAPI routes found in the backend folder; name an OpenAPI JSON file instead"
+            return base
+    if not table.complete:
+        base["detail"] = "the backend registers routes in a way that cannot be read statically; name an OpenAPI JSON file instead"
+        return base
+
+    files: list[str] = []
+    for name in names:
+        if name.lower().endswith(FRONTEND_SUFFIXES):
+            files.append(name)
+            continue
+        folder = _resolve_scoped_path(name, thread_data, resolve_symlinks=local)
+        if folder is None:
+            base["detail"] = f"path is outside the shared thread workspace: {name}"
+            return base
+        try:
+            found, truncated = find_frontend_files(runtime, folder)
+        except (OSError, SandboxError) as exc:
+            base["detail"] = f"frontend folder could not be searched ({type(exc).__name__}): {name}"
+            return base
+        if truncated or not found:
+            base["detail"] = f"{'too many files to list' if truncated else 'no frontend scripts or pages'} in {name}"
+            return base
+        files.extend(found)
+    files = list(dict.fromkeys(files))
+    if len(files) > _API_CONTRACT_MAX_FILES:
+        base["detail"] = f"{len(files)} frontend files exceed the limit of {_API_CONTRACT_MAX_FILES}; name fewer"
+        return base
+
+    findings: list[tuple[str, Finding]] = []
+    for name in files:
+        text = read(name, "frontend")
+        if text is None:
+            return base
+        findings.extend((posixpath.basename(name.replace("\\", "/")), finding) for finding in compare(api_calls(name, text), table))
+    wrong = [(name, finding) for name, finding in findings if finding.result in ("unknown_path", "wrong_method")]
+    unresolved = [(name, finding) for name, finding in findings if finding.result == "unresolved"]
+    if wrong:
+        base["checked"] = True
+        more = f" (+{len(wrong) - 1} more)" if len(wrong) > 1 else ""
+        base["detail"] = describe_mismatch(wrong[0][1], wrong[0][0]) + more
+    elif not findings:
+        base["detail"] = "no API calls found in the named files"
+    elif unresolved:
+        name, finding = unresolved[0]
+        base["detail"] = f"{len(unresolved)} of {len(findings)} calls cannot be matched to a route, first {name}:{finding.call.line} {finding.call.path}"
+    else:
+        base["checked"] = base["holds"] = True
+        unknown = sum(finding.call.method is None for _, finding in findings)
+        base["detail"] = f"{len(findings)} calls match the backend's routes" + (f"; HTTP method not visible in {unknown}" if unknown else "") + "; payloads not compared"
     return base
 
 
@@ -2339,6 +2569,8 @@ def check_acceptance_criteria(
     for criterion in criteria:
         file_criterion = parse_file_criterion(criterion)
         tests_match = _TESTS_PASSED_RE.match(criterion)
+        contract_match = _API_CONTRACT_RE.match(criterion)
+        http_match = _HTTP_RE.match(criterion)
         if file_criterion is not None:
             family, path = file_criterion
             leaf = _check_file_leaf(
@@ -2356,6 +2588,18 @@ def check_acceptance_criteria(
             )
         elif tests_match is not None:
             leaf = _check_tests_passed_leaf(tests_match.group("command"), bash_executions, thread_data)
+        elif contract_match is not None:
+            leaf = _check_api_contract_leaf(
+                contract_match.group("source"),
+                contract_match.group("payload"),
+                runtime=runtime,
+                thread_data=thread_data,
+                content_reader=content_reader,
+                size_prober=size_prober,
+                admission_denied=admission_denied,
+            )
+        elif http_match is not None:
+            leaf = _check_http_leaf(http_match.group("method"), http_match.group("url"), int(http_match.group("status")), bash_executions, thread_data)
         else:
             leaf = AcceptanceLeaf(criterion="", family="undecidable", checked=False, holds=False, detail="not deterministically checkable")
         leaf["criterion"] = criterion
@@ -2397,7 +2641,7 @@ async def check_acceptance_criteria_async(
 
     admission_denied: bool | None = None
     token = None
-    if any(parse_file_criterion(criterion) is not None for criterion in criteria):
+    if any(criterion_reads_files(criterion) for criterion in criteria):
         try:
             await authorize_sandbox_execution_async(
                 context=getattr(runtime, "context", None) or {},

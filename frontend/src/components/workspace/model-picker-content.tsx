@@ -4,6 +4,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { CheckIcon, StarIcon } from "lucide-react";
 import {
   type KeyboardEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -29,9 +30,15 @@ export const ModelPickerTrigger = PopoverPrimitive.Trigger;
 export interface ModelPickerContentProps {
   open: boolean;
   models: readonly Model[];
+  /** Entries of `strategyModels`, listed above the models. */
+  strategies?: readonly Model[];
   selectedModelName?: string;
   onModelSelect: (name: string) => void;
+  /** Shown under the list, for example why the last run used its model. */
+  footer?: ReactNode;
 }
+
+const NO_STRATEGIES: readonly Model[] = [];
 
 type FocusedControl = {
   modelName: string;
@@ -52,8 +59,10 @@ function ModelDetails({ model }: { model: Model }) {
 export function ModelPickerContent({
   open,
   models,
+  strategies = NO_STRATEGIES,
   selectedModelName,
   onModelSelect,
+  footer,
 }: ModelPickerContentProps) {
   const { t } = useI18n();
   const { user, isLoading } = useAuth();
@@ -96,6 +105,11 @@ export function ModelPickerContent({
     (model) => !recentModels.some((recent) => recent.name === model.name),
   );
   const groups = [
+    {
+      key: "strategies",
+      heading: t.modelPicker.automatic,
+      models: provider ? [] : filterModels(strategies, query, ""),
+    },
     {
       key: "favorites",
       heading: t.modelPicker.favorites,
@@ -223,6 +237,7 @@ export function ModelPickerContent({
           {groupModels.map((model) => {
             const isFavorite = favorites.names.includes(model.name);
             const isCurrent = model.name === selectedModelName;
+            const isStrategy = strategies.includes(model);
             return (
               <li
                 key={model.name}
@@ -238,7 +253,11 @@ export function ModelPickerContent({
                   }}
                   type="button"
                   className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-l-sm px-2 py-1.5 outline-none focus-visible:ring-2"
-                  aria-label={`${model.display_name} (${model.name})`}
+                  aria-label={
+                    isStrategy
+                      ? `${model.display_name}: ${model.model}`
+                      : `${model.display_name} (${model.name})`
+                  }
                   aria-current={isCurrent ? "true" : undefined}
                   data-model-picker-option="true"
                   data-current-model={isCurrent ? "true" : undefined}
@@ -249,7 +268,8 @@ export function ModelPickerContent({
                     };
                   }}
                   onClick={() => {
-                    if (!isLoading) rememberModel(user?.id ?? null, model.name);
+                    if (!isLoading && !isStrategy)
+                      rememberModel(user?.id ?? null, model.name);
                     onModelSelect(model.name);
                   }}
                   onKeyDown={(event) => handleRowKeyDown(event, model.name)}
@@ -259,7 +279,7 @@ export function ModelPickerContent({
                     <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
                   ) : null}
                 </button>
-                {user !== null ? (
+                {user !== null && !isStrategy ? (
                   <Button
                     ref={(node) => {
                       if (node) {
@@ -367,6 +387,7 @@ export function ModelPickerContent({
             </>
           )}
         </div>
+        {footer}
         {favorites.persistence === "memory" && user !== null ? (
           <p
             role="status"

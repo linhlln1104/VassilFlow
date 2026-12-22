@@ -6,6 +6,10 @@ do not inherit the application's Gateway, channels or full harness dependencies.
 
 ## Authentication and persistence
 
+- When a cancelled SQL statement invalidates a SQLite connection, the
+  application waits for the worker to finish and roll back any open transaction
+  before returning cancellation. Repeated cancellations keep waiting, so a busy
+  statement can delay cleanup while the event loop continues serving other tasks.
 - Initial administrator creation serializes the count and insert in one database
   transaction: SQLite reserves the writer with `BEGIN IMMEDIATE`; PostgreSQL
   locks the users table for the short bootstrap transaction. Hashing happens

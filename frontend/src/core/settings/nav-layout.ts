@@ -26,6 +26,8 @@ export interface NavItemShape {
 export interface NavGateContext {
   user: Pick<User, "permissions"> | null;
   staticMode: boolean;
+  /** The work board is on (`GET /api/features`); absent means off. */
+  workBoard?: boolean;
 }
 
 export interface NavLayout {

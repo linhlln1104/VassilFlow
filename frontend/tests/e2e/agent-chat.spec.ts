@@ -267,13 +267,14 @@ test.describe("Agent chat", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 664 });
+    const description = "这是一个用于验证移动端欢迎页布局的测试智能体。".repeat(
+      16,
+    );
     mockLangGraphAPI(page, {
       agents: [
         {
           ...MOCK_AGENTS[0]!,
-          description: "这是一个用于验证移动端欢迎页布局的测试智能体。".repeat(
-            16,
-          ),
+          description,
         },
       ],
     });
@@ -284,6 +285,8 @@ test.describe("Agent chat", () => {
     });
     await page.reload();
 
+    // Measure only once the long welcome text has replaced the loading view.
+    await expect(page.getByText(description, { exact: true })).toBeVisible();
     const sidebarTrigger = page
       .locator("[data-sidebar='trigger']:visible")
       .first();
@@ -293,7 +296,7 @@ test.describe("Agent chat", () => {
     const triggerReceivesPointerEvents = await page.evaluate(
       ({ x, y }) => {
         const trigger = document.elementFromPoint(x, y);
-        return trigger?.closest("[data-sidebar='trigger']") !== null;
+        return Boolean(trigger?.closest("[data-sidebar='trigger']"));
       },
       {
         x: triggerBox!.x + triggerBox!.width / 2,

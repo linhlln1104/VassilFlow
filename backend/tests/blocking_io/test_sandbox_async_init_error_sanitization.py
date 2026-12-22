@@ -78,8 +78,10 @@ async def test_ls_async_init_unexpected_error_sanitizes_off_event_loop(tmp_path:
 
     result = await sandbox_tools._ls_tool_async(runtime, "/mnt/user-data/workspace")
 
-    assert result == "Error: Unexpected error initializing sandbox: RuntimeError: boom at /mnt/user-data/workspace/secret.txt"
-    assert workspace_path not in result
+    assert isinstance(result, ToolMessage)
+    assert (result.status, result.name, result.tool_call_id) == ("error", "ls", "tc-ls-1")
+    assert result.content == "Error: Unexpected error initializing sandbox: RuntimeError: boom at /mnt/user-data/workspace/secret.txt"
+    assert workspace_path not in result.content
     assert exists_on_loop, "expected Path.exists() to run during local path sanitization"
     assert realpath_on_loop, "expected os.path.realpath() to run during local path sanitization"
     assert not any(exists_on_loop), "Path.exists() ran on the asyncio event loop thread"
@@ -148,7 +150,8 @@ async def test_non_local_sandbox_and_sandbox_error_semantics_unchanged(monkeypat
         tool_call_id="tc-non-local",
     )
     res_non_local = await sandbox_tools._ls_tool_async(non_local_runtime, "/mnt/user-data/workspace")
-    assert res_non_local == "Error: Unexpected error initializing sandbox: RuntimeError: remote provider unavailable"
+    assert isinstance(res_non_local, ToolMessage) and res_non_local.status == "error"
+    assert res_non_local.content == "Error: Unexpected error initializing sandbox: RuntimeError: remote provider unavailable"
 
     class SandboxErrorProvider:
         def get_scoped(self, sandbox_id: str, *, thread_id: str, user_id: str | None = None):
@@ -156,7 +159,8 @@ async def test_non_local_sandbox_and_sandbox_error_semantics_unchanged(monkeypat
 
     monkeypatch.setattr(sandbox_tools, "get_sandbox_provider", lambda: SandboxErrorProvider())
     res_sandbox_err = await sandbox_tools._ls_tool_async(non_local_runtime, "/mnt/user-data/workspace")
-    assert res_sandbox_err == "Error: sandbox lease expired"
+    assert isinstance(res_sandbox_err, ToolMessage) and res_sandbox_err.status == "error"
+    assert res_sandbox_err.content == "Error: sandbox lease expired"
 
 
 async def test_async_init_error_sanitization_drains_on_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -326,9 +330,15 @@ async def test_async_write_and_replace_readonly_guard_stays_off_event_loop_with_
         # 2. Rejected read-only paths with a cold cache must stay off-loop and avoid acquisition.
         init_calls.clear()
         _clear_skills_cache()
-        assert await sandbox_tools._write_file_tool_async(runtime, "/mnt/skills/public/demo/SKILL.md", "tamper") == "Error: Permission denied writing to file: /mnt/skills/public/demo/SKILL.md"
+        denied = await sandbox_tools._write_file_tool_async(runtime, "/mnt/skills/public/demo/SKILL.md", "tamper")
+        assert isinstance(denied, ToolMessage)
+        assert (denied.name, denied.status, denied.additional_kwargs[sandbox_tools.TOOL_META_KEY]["error_type"]) == ("write_file", "error", "permission")
+        assert denied.content == "Error: Permission denied writing to file: /mnt/skills/public/demo/SKILL.md"
         _clear_skills_cache()
-        assert await sandbox_tools._str_replace_tool_async(runtime, "/mnt/skills/public/demo/SKILL.md", "a", "b") == "Error: Permission denied accessing file: /mnt/skills/public/demo/SKILL.md"
+        denied = await sandbox_tools._str_replace_tool_async(runtime, "/mnt/skills/public/demo/SKILL.md", "a", "b")
+        assert isinstance(denied, ToolMessage)
+        assert (denied.name, denied.status, denied.additional_kwargs[sandbox_tools.TOOL_META_KEY]["error_type"]) == ("str_replace", "error", "permission")
+        assert denied.content == "Error: Permission denied accessing file: /mnt/skills/public/demo/SKILL.md"
         assert init_calls == []
 
         assert len(config_reads_on_loop) >= 4

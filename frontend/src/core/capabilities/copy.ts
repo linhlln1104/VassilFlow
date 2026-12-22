@@ -69,5 +69,43 @@ const zh: typeof en = {
   noPlugins: "暂无已配置插件",
   invalidUrl: "请输入 HTTP 或 HTTPS 服务地址。",
 };
+const vi: typeof en = {
+  platformTitle: "Do nền tảng cung cấp",
+  platformHint:
+    "Các năng lực dùng chung, được quản lý qua cấu hình triển khai.",
+  personalTitle: "Plugin của tôi",
+  personalHint:
+    "Kết nối và cấu hình của bạn chỉ được dùng cho tài khoản của bạn.",
+  install: "Cấu hình plugin",
+  name: "Tên kết nối",
+  url: "URL máy chủ",
+  authorization: "Header Authorization (không bắt buộc)",
+  access_token: "Access token",
+  sign_secret: "Khóa ký của bot",
+  webhook_key: "Khóa webhook của bot (tham số key trong URL)",
+  save: "Lưu cấu hình",
+  accountHint:
+    "Cấu hình này được lưu vào tài khoản của bạn và chỉ dùng cho các lượt chạy của bạn.",
+  saved: "Đã lưu cấu hình",
+  unknown: "Chưa kiểm tra",
+  required: "Cần kết nối tài khoản",
+  configured: "Đã cấu hình thông tin xác thực",
+  notConfigured: "Chưa cấu hình",
+  connected: "Đã kết nối tài khoản",
+  notRequired: "Chưa cấu hình tài khoản",
+  catalogError: "Không thể tải danh mục plugin",
+  adapterError: "Không lấy được trạng thái tích hợp",
+  installed: "Đã cấu hình",
+  selectionTitle: "Plugin và kỹ năng",
+  plugins: "Plugin MCP",
+  skills: "Kỹ năng (bao gồm kỹ năng tích hợp)",
+  all: "Dùng tất cả năng lực đã bật",
+  selected: "Chọn năng lực",
+  unavailable: "Không khả dụng",
+  hint: "Chọn các plugin và kỹ năng mà agent này được dùng. Thay đổi có hiệu lực từ lượt chạy tiếp theo, kể cả với các tác vụ được ủy quyền.",
+  version: "Phiên bản danh mục",
+  noPlugins: "Chưa có plugin nào được cấu hình",
+  invalidUrl: "Nhập URL máy chủ HTTP hoặc HTTPS.",
+};
 export const capabilityCopy = (locale: string) =>
-  locale === "zh-CN" ? zh : en;
+  locale === "zh-CN" ? zh : locale === "vi-VN" ? vi : en;

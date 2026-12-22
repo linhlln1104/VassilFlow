@@ -3899,6 +3899,72 @@ def _make_start_run_persistence_context():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["fresh_thread_per_run", "reuse_thread"])
+async def test_first_scheduled_launch_creates_unassigned_thread_without_project_warning(_stub_app_config, monkeypatch, caplog, mode):
+    from unittest.mock import AsyncMock
+
+    from app.gateway.services import launch_scheduled_thread_run
+    from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
+
+    request, _, threads = _make_start_run_persistence_context()
+    request.app.state.project_repo = AsyncMock()
+    worker = AsyncMock()
+    monkeypatch.setattr("app.gateway.services.run_agent", worker)
+    monkeypatch.setattr("app.gateway.services.resolve_agent_factory", lambda *args, **kwargs: object())
+    monkeypatch.setattr("app.gateway.services.resolve_trusted_internal_owner_for_attribution", AsyncMock(return_value=SimpleNamespace(id="user-1", system_role="user")))
+    with caplog.at_level(logging.WARNING, logger="vassilflow.projects.context"):
+        run = await launch_scheduled_thread_run(
+            app=request.app,
+            thread_id="scheduled-first",
+            assistant_id="lead_agent",
+            prompt="scheduled tick",
+            owner_user_id="user-1",
+            metadata={"scheduled_task_id": "task-1", "scheduled_task_run_id": "tick-1", "scheduled_context_mode": mode},
+        )
+        record = await request.app.state.run_manager.get(run["run_id"], user_id="user-1")
+        await record.task
+
+    assert await threads.get("scheduled-first", user_id="user-1") is not None
+    assert PROJECT_CONTEXT_KEY not in worker.await_args.kwargs["config"]["context"]
+    request.app.state.project_repo.get.assert_not_awaited()
+    assert not [r for r in caplog.records if r.name == "vassilflow.projects.context" and r.levelno >= logging.WARNING]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_key", ["scheduled_origin_thread_id", "scheduled_previous_thread_id", None])
+async def test_scheduled_launch_keeps_the_data_policy_of_the_chat_it_came_from(_stub_app_config, monkeypatch, source_key):
+    from unittest.mock import AsyncMock
+
+    from test_extension_agent_runs import PolicyProjects
+
+    from app.gateway.services import launch_scheduled_thread_run
+    from vassilflow.models.data_policy import THREAD_POLICY_PROJECTS_KEY, local_only_project
+
+    request, _, threads = _make_start_run_persistence_context()
+    request.app.state.project_repo = PolicyProjects(secret="local_only")
+    await threads.create("source-chat", user_id="user-1", metadata={THREAD_POLICY_PROJECTS_KEY: ["secret"]})
+    seen = []
+
+    async def worker(*_args, **_kwargs):
+        seen.append(local_only_project())
+
+    monkeypatch.setattr("app.gateway.services.run_agent", worker)
+    monkeypatch.setattr("app.gateway.services.resolve_agent_factory", lambda *args, **kwargs: object())
+    monkeypatch.setattr("app.gateway.services.resolve_trusted_internal_owner_for_attribution", AsyncMock(return_value=SimpleNamespace(id="user-1", system_role="user")))
+    metadata = {"scheduled_task_id": "task-1", "scheduled_task_run_id": "tick-1", "scheduled_context_mode": "fresh_thread_per_run"}
+    if source_key:
+        metadata[source_key] = "source-chat"
+    run = await launch_scheduled_thread_run(app=request.app, thread_id="scheduled-thread", assistant_id="lead_agent", prompt="tick", owner_user_id="user-1", metadata=metadata)
+    record = await request.app.state.run_manager.get(run["run_id"], user_id="user-1")
+    await record.task
+
+    assert seen == ["secret" if source_key else None]
+    # The new thread keeps the policy, so a later chat in it stays restricted.
+    row = await threads.get("scheduled-thread", user_id="user-1")
+    assert row["metadata"].get(THREAD_POLICY_PROJECTS_KEY) == (["secret"] if source_key else None)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("reclaim", [False, True], ids=["current", "reclaimed-by-same-worker"])
 async def test_gateway_admits_only_current_scheduled_claim(_stub_app_config, tmp_path, monkeypatch, reclaim, set_launch_db_time):
     from datetime import UTC, datetime, timedelta

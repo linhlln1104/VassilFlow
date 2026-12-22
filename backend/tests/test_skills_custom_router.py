@@ -1412,6 +1412,57 @@ class TestMultiUserSkillIsolation:
         )
         return alice_storage, bob_storage, config
 
+    def test_invalid_user_state_disables_only_owner_skills_and_rejects_toggle(self, monkeypatch, tmp_path):
+        alice, bob, config = self._setup_two_user_env(monkeypatch, tmp_path, tmp_path / "skills")
+        for storage in (alice, bob):
+            storage.write_custom_skill("demo", "SKILL.md", _skill_content("demo"))
+
+        bad_state = b'{"private-value":'
+        alice._skill_states_file.write_bytes(bad_state)
+        monkeypatch.setattr(skills_router, "_get_user_skill_storage", lambda cfg: alice)
+        monkeypatch.setattr(skills_router, "get_effective_user_id", lambda: "alice")
+        with TestClient(_make_test_app(config)) as client:
+            listing = client.get("/api/skills")
+            detail = client.get("/api/skills/demo")
+            toggle = client.put("/api/skills/demo", json={"enabled": True})
+            assert listing.status_code == detail.status_code == 200
+            assert [s["enabled"] for s in listing.json()["skills"]] == [False]
+            assert detail.json()["enabled"] is False
+            assert toggle.status_code == 503
+            assert "private-value" not in toggle.text
+            assert "_skill_states" not in toggle.text
+            assert alice._skill_states_file.read_bytes() == bad_state
+
+            monkeypatch.setattr(skills_router, "_get_user_skill_storage", lambda cfg: bob)
+            monkeypatch.setattr(skills_router, "get_effective_user_id", lambda: "bob")
+            assert client.get("/api/skills/demo").json()["enabled"] is True
+
+    def test_failed_toggle_replace_returns_retryable_error_and_keeps_state(self, monkeypatch, tmp_path):
+        alice, _, config = self._setup_two_user_env(monkeypatch, tmp_path, tmp_path / "skills")
+        alice.write_custom_skill("demo", "SKILL.md", _skill_content("demo"))
+        alice.set_skill_enabled_state("demo", False)
+        saved = alice._skill_states_file.read_bytes()
+        monkeypatch.setattr(skills_router, "_get_user_skill_storage", lambda cfg: alice)
+        monkeypatch.setattr(skills_router, "get_effective_user_id", lambda: "alice")
+        replace = Path.replace
+        failed = []
+
+        def fail_publication(source, target):
+            if target == alice._skill_states_file:
+                failed.append(target)
+                raise OSError(errno.ENOSPC, "private-value", str(target))
+            return replace(source, target)
+
+        monkeypatch.setattr(Path, "replace", fail_publication)
+        with TestClient(_make_test_app(config)) as client:
+            response = client.put("/api/skills/demo", json={"enabled": True})
+            assert failed == [alice._skill_states_file]
+            assert response.status_code == 503
+            assert "private-value" not in response.text
+            assert "_skill_states" not in response.text
+            assert alice._skill_states_file.read_bytes() == saved
+            assert client.get("/api/skills/demo").json()["enabled"] is False
+
     def test_alice_skill_not_visible_to_bob_via_list_api(self, monkeypatch, tmp_path):
         """Alice installs a skill; Bob's /api/skills listing does not include it."""
         skills_root = tmp_path / "skills"

@@ -168,8 +168,12 @@ returns `authority_expired` when the account is no longer active.
 - **Language.** The agent writes the title, instructions and stop condition in
   your language, and scheduled runs answer in the language of the instructions.
 
-New tasks default to a fresh conversation for each occurrence. A configured
-`goal_objective` applies only to that occurrence: success does not stop a
+New tasks default to a fresh conversation for each occurrence. A conversation
+created by the scheduler starts without a project, including the first run of
+a task that reuses a new conversation. Later runs in an existing conversation
+use its current project. A failure to read project data still logs a warning.
+
+A configured `goal_objective` applies only to that occurrence. Success does not stop a
 recurring schedule. The running agent can request `stop_scheduled_task` for its
 own schedule when your stop condition has been met; the request takes
 effect during terminal finalization. `max_runs` counts automatic launches only,

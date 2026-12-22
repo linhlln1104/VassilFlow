@@ -2,7 +2,6 @@
 
 import asyncio
 import copy
-import os
 from dataclasses import replace
 
 import pytest
@@ -12,7 +11,7 @@ from test_workflow_plugin import context, done, launch, waiting
 plugin = fixtures.plugin
 
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.name != "posix", reason="Workflow execution requires POSIX")]
+pytestmark = pytest.mark.asyncio
 
 
 async def restart_snapshot(plugin, run_id):
@@ -220,6 +219,48 @@ async def test_graceful_shutdown_pause_and_cancel_recovery(plugin):
     with pytest.raises(ValueError, match="not recoverable"):
         await actions["recover"]({"run_id": run_id}, session)
     assert not runs.starts
+
+
+async def test_recovery_queued_behind_shutdown_cannot_publish_a_worker(plugin, monkeypatch):
+    _, actions, service, runs = plugin
+    run_id = (await launch(plugin, "await pause({stepId:'p'}); return 7;"))["run_id"]
+    await waiting(plugin, run_id, "paused")
+    await service.stop()
+    await service.start(None)
+    before = await asyncio.to_thread(service.store.get, "alice", run_id)
+    assert before["status"] == "recoverable"
+    session = replace(context(runs), interaction="session")
+
+    # Queue both callers while the service is still available. The real FIFO
+    # lock lets shutdown snapshot its workers before recovery can publish one.
+    queued = asyncio.Event()
+    acquire = service.launch_lock.acquire
+
+    async def observed_acquire():
+        queued.set()
+        return await acquire()
+
+    tasks = []
+    try:
+        async with service.launch_lock:
+            monkeypatch.setattr(service.launch_lock, "acquire", observed_acquire)
+            tasks.append(asyncio.create_task(service.stop()))
+            await asyncio.wait_for(queued.wait(), 5)
+            queued.clear()
+            tasks.append(asyncio.create_task(actions["recover"]({"run_id": run_id}, session)))
+            await asyncio.wait_for(queued.wait(), 5)
+    finally:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    stopping, recovery = tasks
+    await stopping
+    assert not service.workers and not service.entries and not service.processes
+    with pytest.raises(ValueError, match="unavailable"):
+        await recovery
+    assert await asyncio.to_thread(service.store.get, "alice", run_id) == before
+    await service.start(None)
+    assert (await actions["recover"]({"run_id": run_id}, session))["status"] == "queued"
+    await waiting(plugin, run_id, "paused")
 
 
 @pytest.mark.parametrize("change", ["runtime", "journal", "expiry", "owner", "tool"])

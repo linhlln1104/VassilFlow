@@ -3,11 +3,38 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import sqlite3
+from contextlib import suppress
 from functools import partial
 from typing import Any
 
 import aiosqlite
+
+from vassilflow.utils.file_io import await_drained
+
+logger = logging.getLogger(__name__)
+
+
+async def close_cancelled_sqlite(connection: aiosqlite.Connection) -> None:
+    """Drain the worker before SQLAlchemy releases the invalidated connection.
+
+    A second cancellation can interrupt SQLAlchemy's shielded close and
+    force-stop the worker while a statement still holds the write lock.
+    The pool is already propagating the first cancellation. Absorb any
+    further ones here so it can finish invalidation and check-in.
+    """
+
+    async def close() -> None:
+        try:
+            await connection.close()
+        except Exception:
+            # Preserve the original cancellation and let the pool discard
+            # the connection. Report a close failure even on repeated cancel.
+            logger.exception("Error closing a cancelled SQLite connection")
+
+    with suppress(asyncio.CancelledError):
+        await await_drained(close())
 
 
 class RollbackOnCloseConnection(sqlite3.Connection):

@@ -19,6 +19,7 @@ from vassilflow.config.subagent_batches_config import SubagentBatchesConfig
 from vassilflow.config.subagent_runtime_config import SubagentRuntimeConfig
 from vassilflow.extensions import LoadedExtensions, get_loaded_extensions
 from vassilflow.mcp_scope import THREAD_INCARNATION_CONTEXT_KEY
+from vassilflow.models.data_policy import project_model_policy
 from vassilflow.skills.projection import ThreadSkillViewPin, ThreadSkillViewRevision, pin_thread_skill_view
 from vassilflow.subagents.batch_acceptance import check_batch_acceptance
 from vassilflow.subagents.batch_lease import BatchItemLease
@@ -924,7 +925,8 @@ class SubagentBatchService:
             async with BatchItemLease(self._repository, item_id=item["id"], owner=lease_owner, seconds=self._config.lease_seconds) as lease:
                 entered = True
                 if lease.valid:
-                    await self._execute_leased_item(item, lease)
+                    with project_model_policy(item["batch"]["execution_spec"].get("local_only_project")):
+                        await self._execute_leased_item(item, lease)
         except asyncio.CancelledError:
             if not entered:
                 await self._release_unstarted_claims([(item["id"], lease_owner)])

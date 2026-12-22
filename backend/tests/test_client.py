@@ -208,6 +208,18 @@ class TestClientInit:
 
 
 class TestConfigQueries:
+    def test_empty_catalog_allows_listing_before_chat_is_configured(self, tmp_path, monkeypatch):
+        from vassilflow.config.app_config import AppConfig
+
+        monkeypatch.setattr("vassilflow.config.paths._paths", Paths(tmp_path))
+        config = AppConfig(models=[], sandbox={"use": "vassilflow.sandbox.local:LocalSandboxProvider"})
+        monkeypatch.setattr("vassilflow.client.get_app_config", lambda: config)
+        client = VassilFlowClient()
+
+        assert client.list_models()["models"] == []
+        with pytest.raises(ValueError, match=r"No chat models are configured.*config\.yaml"):
+            client.chat("Hello", thread_id="empty-catalog")
+
     def test_list_models(self, client):
         result = client.list_models()
         assert "models" in result
@@ -2208,6 +2220,7 @@ class TestEnsureAgent:
             "full",
             10,
             get_effective_user_id(),
+            frozenset(),  # No per-user skills are disabled.
             None,
             None,
         )
@@ -2270,6 +2283,49 @@ class TestEnsureAgent:
             client._ensure_agent(config)
 
         assert mock_apply_prompt.call_args.kwargs["max_total_subagents"] == 4
+
+    def test_graph_cache_tracks_user_skill_settings_recovery(self, client, tmp_path, monkeypatch):
+        import httpx
+        from langgraph.checkpoint.memory import InMemorySaver
+
+        from vassilflow.config.app_config import AppConfig
+
+        paths = Paths(tmp_path)
+        monkeypatch.setattr("vassilflow.config.paths._paths", paths)
+        skill_dir = paths.user_custom_skills_dir("alice") / "report-gen"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("---\nname: report-gen\ndescription: Generate reports\n---\nBody", encoding="utf-8", newline="\n")
+        settings = paths.user_skills_dir("alice") / "_skill_states.json"
+        extensions = tmp_path / "extensions_config.json"
+        extensions.write_text("{}", encoding="utf-8")
+        monkeypatch.setenv("VASSILFLOW_EXTENSIONS_CONFIG_PATH", str(extensions))
+        prompts = []
+
+        def respond(request):
+            prompts.append(json.loads(request.content)["messages"][0]["content"])
+            chunk = {"id": "chatcmpl-skills", "choices": [{"index": 0, "delta": {"content": "Done"}, "finish_reason": "stop"}]}
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+
+        with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+            config = AppConfig(
+                models=[{"name": "offline", "use": "langchain_openai:ChatOpenAI", "model": "offline", "api_key": "test", "http_client": transport, "use_responses_api": False}],
+                sandbox={"use": "vassilflow.sandbox.local:LocalSandboxProvider"},
+                skills={"path": str(tmp_path / "skills"), "deferred_discovery": True},
+                memory={"enabled": False},
+                title={"enabled": False},
+            )
+            monkeypatch.setattr("vassilflow.config.app_config._app_config", config)
+            monkeypatch.setattr("vassilflow.config.app_config._app_config_is_custom", True)
+            client._app_config = config
+            client._checkpointer = InMemorySaver()
+            graphs = []
+            for contents in ("{", "{}", "{}", "{"):
+                settings.write_text(contents, encoding="utf-8")
+                assert client.chat("Hello", thread_id="settings", user_id="alice") == "Done"
+                graphs.append(client._agent_cache.graph)
+
+        assert ["report-gen" in prompt.partition("<disabled_skills>")[0] for prompt in prompts] == [False, True, True, False]
+        assert graphs[1] is graphs[2]
 
     def test_deferred_skill_discovery_wired_when_enabled(self, client, mock_app_config):
         """When skills.deferred_discovery=True, skill_names reaches apply_prompt_template

@@ -12,6 +12,7 @@ EXPECTED_GUIDANCE_PATHS = {
     "skills/public/data-analysis/AGENTS.md",
     "skills/public/video-generation/AGENTS.md",
     "backend/AGENTS.md",
+    "backend/extensions/sources/vassilflow-extension-workflows/AGENTS.md",
     "backend/tests/AGENTS.md",
     "backend/scripts/benchmark/AGENTS.md",
     "frontend/AGENTS.md",

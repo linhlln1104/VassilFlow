@@ -52,6 +52,11 @@ Replay source lookup excludes failed edit attempts and superseded runs before
 counting messages in the history window. The prepare response for an unchanged
 Edit & Rerun carries the current title and the source message's files, quoted
 messages, skill references, extension mentions, and knowledge scope.
+A fresh branch has a synthetic history group for each inherited turn. For
+the last inherited reply, the checkpoint's branch parent and target message
+must match a branch seed event in the child's owner-scoped journal. This
+allows editing without a local run record. The replacement supersedes only
+the child's group. Existing run records still require a terminal status.
 Regenerate and Edit & Rerun preserve inline images and document attachments.
 An unchanged edit retains interleaved captions, including their surrounding
 whitespace. Replay and history restoration use saved user text to recognize

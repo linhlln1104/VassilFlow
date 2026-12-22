@@ -11,14 +11,20 @@ reconciliation end-to-end — that logic is covered by unit tests in
 ``test_sandbox_orphan_reconciliation.py``.
 
 Run with: PYTHONPATH=. uv run pytest tests/test_sandbox_orphan_reconciliation_e2e.py -v -s
-Requires: Docker running locally
+Requires: Docker running locally with busybox:latest already available.
 """
 
+import json
+import re
 import subprocess
-import time
 import uuid
+from pathlib import Path
 
 import pytest
+
+E2E_TEST_IMAGE = "busybox:latest"
+# Exit promptly on docker stop, and bound the lifetime if the test runner dies.
+_SLEEP_CMD = ["sh", "-c", "trap 'exit 0' TERM; sleep 300 & wait"]
 
 
 def _docker_available() -> bool:
@@ -29,194 +35,120 @@ def _docker_available() -> bool:
         return False
 
 
-def _container_running(container_name: str) -> bool:
-    result = subprocess.run(
-        ["docker", "inspect", "-f", "{{.State.Running}}", container_name],
-        capture_output=True,
+def _container_exists(container_id: str) -> bool:
+    # A Docker error is not proof of removal. Include stopped containers.
+    found = subprocess.check_output(
+        ["docker", "ps", "-aq", "--no-trunc", "--filter", f"id={container_id}"],
         text=True,
-        timeout=5,
-    )
-    return result.returncode == 0 and result.stdout.strip().lower() == "true"
+        timeout=10,
+    ).strip()
+    assert found in ("", container_id)
+    return bool(found)
 
 
-def _stop_container(container_id: str) -> None:
-    subprocess.run(["docker", "rm", "-f", container_id], capture_output=True, timeout=15)
-
-
-def _start_container(container_name: str) -> str:
-    result = subprocess.run(
-        ["docker", "run", "--rm", "-d", "--name", container_name, E2E_TEST_IMAGE, *_SLEEP_CMD],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, f"Failed to start {container_name}: {result.stderr}"
-    container_id = result.stdout.strip()
-    assert container_id, f"Docker returned empty container ID for {container_name}"
+def _container_id(receipt: Path) -> str:
+    container_id = receipt.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise ValueError(f"Invalid Docker container ID in {receipt}")
     return container_id
 
 
-def _wait_container_stopped(container_name: str, *, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if not _container_running(container_name):
-            return
-        time.sleep(0.05)
+def _cleanup_container(receipt: Path) -> None:
+    if not receipt.exists():
+        return
+    container_id = _container_id(receipt)
+    if _container_exists(container_id):
+        subprocess.run(["docker", "rm", "-f", container_id], capture_output=True, check=True, timeout=15)
+        assert not _container_exists(container_id)
 
 
-# Use a lightweight image for testing to avoid pulling the heavy sandbox image.
-# Trap SIGTERM in PID 1 so `docker stop` inside `backend.destroy()` exits cleanly
-# instead of blocking for Docker's 10-second SIGTERM grace timeout per container.
-E2E_TEST_IMAGE = "busybox:latest"
-E2E_PREFIX = "vassilflow-sandbox-e2e-test"
-_SLEEP_CMD = ["sh", "-c", "trap 'exit 0' TERM; sleep 3600 & wait"]
+@pytest.fixture
+def start_container(tmp_path, request):
+    def start(name: str) -> str:
+        # Docker writes a host-side receipt even if the CLI fails after creation.
+        # Register one finalizer per receipt so a partial setup also gets cleaned.
+        receipt = tmp_path / f"{name}.cid"
+        request.addfinalizer(lambda: _cleanup_container(receipt))
+        result = subprocess.run(
+            ["docker", "run", "--pull=never", "--network", "none", "--rm", "-d", "--cidfile", str(receipt), "--name", name, "--label", f"vassilflow.test={name}", E2E_TEST_IMAGE, *_SLEEP_CMD],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, f"Failed to start {name}: {result.stderr}"
+        container_id = _container_id(receipt)
+        assert result.stdout.strip() == container_id
+        (entry,) = json.loads(subprocess.check_output(["docker", "container", "inspect", container_id], timeout=10))
+        assert entry["Id"] == container_id and entry["Name"] == f"/{name}"
+        assert entry["Config"]["Labels"]["vassilflow.test"] == name
+        assert entry["State"]["Running"]
+        assert entry["HostConfig"]["NetworkMode"] == "none"
+        assert not entry["HostConfig"].get("PortBindings")
+        assert not entry.get("Mounts")
+        return container_id
+
+    return start
 
 
-@pytest.fixture(autouse=True)
-def cleanup_test_containers():
-    """Ensure all test containers are cleaned up after the test."""
-    yield
-    # Cleanup: stop any remaining test containers
-    result = subprocess.run(
-        ["docker", "ps", "-a", "--filter", f"name={E2E_PREFIX}-", "--format", "{{.Names}}"],
-        capture_output=True,
-        text=True,
-        timeout=10,
+@pytest.fixture
+def prefix():
+    return f"vf-orphan-e2e-{uuid.uuid4().hex}"
+
+
+def _make_backend(prefix: str):
+    from vassilflow.community.aio_sandbox.local_backend import LocalContainerBackend
+
+    return LocalContainerBackend(
+        image=E2E_TEST_IMAGE,
+        base_port=9990,
+        container_prefix=prefix,
+        config_mounts=[],
+        environment={},
     )
-    for name in result.stdout.strip().splitlines():
-        name = name.strip()
-        if name:
-            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=10)
+
+
+def _destroy_orphan(backend, info, expected_id: str) -> None:
+    from vassilflow.community.aio_sandbox.quarantine import DockerTeardownTarget
+
+    # BusyBox has no published sandbox API port. Use the provider's generation
+    # fence so replacement never cleans up a proxy or network by logical name.
+    assert info.requires_replacement and not info.sandbox_url
+    assert info.container_id == expected_id
+    target = backend.capture_docker_resources(DockerTeardownTarget(info.sandbox_id, expected_id))
+    assert target == DockerTeardownTarget(info.sandbox_id, expected_id, resources_captured=True)
+    backend.destroy_generation(target)
+    assert not _container_exists(expected_id)
 
 
 @pytest.mark.skipif(not _docker_available(), reason="Docker not available")
 class TestOrphanReconciliationE2E:
     """E2E tests for orphan container reconciliation."""
 
-    def test_orphan_container_destroyed_on_startup(self):
-        """Core issue scenario: container from a previous process is destroyed on new process init.
+    def test_orphan_container_destroyed_on_startup(self, prefix, start_container):
+        """Discover a previously started container and remove its exact generation."""
+        container_id = start_container(f"{prefix}-orphan01")
+        backend = _make_backend(prefix)
+        (orphan,) = backend.list_running()
+        assert orphan.sandbox_id == "orphan01"
+        assert orphan.created_at > 0, "created_at should be parsed from docker inspect"
+        _destroy_orphan(backend, orphan, container_id)
 
-        Steps:
-        1. Start a container manually (simulating previous process)
-        2. Create a LocalContainerBackend with matching prefix
-        3. Call list_running() → should find the container
-        4. Simulate _reconcile_orphans() logic → container should be destroyed
-        """
-        container_name = f"{E2E_PREFIX}-orphan01"
-        created_ids: list[str] = []
-
-        try:
-            # Step 1: Start a container (simulating previous process lifecycle)
-            created_ids.append(_start_container(container_name))
-            assert _container_running(container_name), "Test container should be running"
-
-            # Step 2: Create backend and list running containers
-            from vassilflow.community.aio_sandbox.local_backend import LocalContainerBackend
-
-            backend = LocalContainerBackend(
-                image=E2E_TEST_IMAGE,
-                base_port=9990,
-                container_prefix=E2E_PREFIX,
-                config_mounts=[],
-                environment={},
-            )
-
-            # Step 3: list_running should find our container
-            running = backend.list_running()
-            found_ids = {info.sandbox_id for info in running}
-            assert "orphan01" in found_ids, f"Should find orphan01, got: {found_ids}"
-
-            # Step 4: Simulate reconciliation — this container's created_at is recent,
-            # so with a very short idle_timeout it would be destroyed
-            orphan_info = next(info for info in running if info.sandbox_id == "orphan01")
-            assert orphan_info.created_at > 0, "created_at should be parsed from docker inspect"
-
-            # Destroy it (simulating what _reconcile_orphans does for old containers)
-            backend.destroy(orphan_info)
-
-            _wait_container_stopped(container_name)
-
-            # Verify container is gone
-            assert not _container_running(container_name), "Orphan container should be stopped after destroy"
-
-        finally:
-            # Safety cleanup only for containers started by this test
-            for cid in created_ids:
-                _stop_container(cid)
-
-    def test_multiple_orphans_all_cleaned(self):
+    def test_multiple_orphans_all_cleaned(self, prefix, start_container):
         """Multiple orphaned containers are all found and can be cleaned up."""
-        containers: list[str] = []
-        created_ids: list[str] = []
-        try:
-            # Start 3 containers
-            for i in range(3):
-                name = f"{E2E_PREFIX}-multi{i:02d}"
-                created_ids.append(_start_container(name))
-                containers.append(name)
+        created = {f"multi{i:02d}": start_container(f"{prefix}-multi{i:02d}") for i in range(3)}
+        backend = _make_backend(prefix)
+        running = backend.list_running()
+        assert len(running) == len(created)
+        assert {info.sandbox_id: info.container_id for info in running} == created
+        for info in running:
+            _destroy_orphan(backend, info, created[info.sandbox_id])
 
-            from vassilflow.community.aio_sandbox.local_backend import LocalContainerBackend
-
-            backend = LocalContainerBackend(
-                image=E2E_TEST_IMAGE,
-                base_port=9990,
-                container_prefix=E2E_PREFIX,
-                config_mounts=[],
-                environment={},
-            )
-
-            running = backend.list_running()
-            found_ids = {info.sandbox_id for info in running}
-
-            assert "multi00" in found_ids
-            assert "multi01" in found_ids
-            assert "multi02" in found_ids
-
-            # Destroy all
-            for info in running:
-                backend.destroy(info)
-
-            for name in containers:
-                _wait_container_stopped(name)
-
-            # Verify all gone
-            for name in containers:
-                assert not _container_running(name), f"{name} should be stopped"
-
-        finally:
-            for cid in created_ids:
-                _stop_container(cid)
-
-    def test_list_running_ignores_unrelated_containers(self):
-        """Containers with different prefixes should not be listed."""
-        unrelated_suffix = uuid.uuid4().hex[:8]
-        unrelated_name = f"unrelated-e2e-{unrelated_suffix}"
-        our_name = f"{E2E_PREFIX}-ours001"
-        created_ids: list[str] = []
-
-        try:
-            # Start an unrelated container and our container; both starts must succeed.
-            created_ids.append(_start_container(unrelated_name))
-            created_ids.append(_start_container(our_name))
-
-            from vassilflow.community.aio_sandbox.local_backend import LocalContainerBackend
-
-            backend = LocalContainerBackend(
-                image=E2E_TEST_IMAGE,
-                base_port=9990,
-                container_prefix=E2E_PREFIX,
-                config_mounts=[],
-                environment={},
-            )
-
-            running = backend.list_running()
-            found_ids = {info.sandbox_id for info in running}
-
-            # Should find ours but not unrelated
-            assert "ours001" in found_ids
-            for info in running:
-                assert not info.sandbox_id.startswith("unrelated")
-
-        finally:
-            for cid in created_ids:
-                _stop_container(cid)
+    def test_list_running_ignores_unrelated_containers(self, prefix, start_container):
+        """Docker's name filter matches substrings, but the backend requires the exact prefix."""
+        unrelated = start_container(f"unrelated-{prefix}-other")
+        ours = start_container(f"{prefix}-ours001")
+        backend = _make_backend(prefix)
+        (found,) = backend.list_running()
+        assert found.sandbox_id == "ours001"
+        assert found.container_id == ours
+        assert _container_exists(unrelated)

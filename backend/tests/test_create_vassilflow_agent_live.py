@@ -3,7 +3,8 @@
 Verifies the factory produces a working LangGraph agent that can actually
 process messages end-to-end with a real LLM.
 
-Tests marked ``requires_llm`` are skipped in CI or when OPENAI_API_KEY is unset.
+Tests marked ``requires_llm`` call a real model, so they run only with
+``VASSILFLOW_RUN_LIVE_TESTS=1`` and ``OPENAI_API_KEY`` set, and never in CI.
 """
 
 import os
@@ -13,8 +14,8 @@ import pytest
 from langchain_core.tools import tool
 
 requires_llm = pytest.mark.skipif(
-    os.getenv("CI", "").lower() in ("true", "1") or not os.getenv("OPENAI_API_KEY"),
-    reason="Requires LLM API key — skipped in CI or when OPENAI_API_KEY is unset",
+    os.getenv("CI", "").lower() in ("true", "1") or os.getenv("VASSILFLOW_RUN_LIVE_TESTS") != "1" or not os.getenv("OPENAI_API_KEY"),
+    reason="Live test: set VASSILFLOW_RUN_LIVE_TESTS=1 and OPENAI_API_KEY",
 )
 
 

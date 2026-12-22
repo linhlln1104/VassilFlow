@@ -1,5 +1,6 @@
 """Static coverage for VassilFlow documentation and runtime naming."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def test_docs_and_scripts_do_not_reintroduce_external_product_tokens():
     }
 
     offenders: list[str] = []
-    tracked = subprocess.check_output(["git", "ls-files"], cwd=REPO_ROOT, text=True, encoding="utf-8")
+    tracked = subprocess.check_output(["git", "ls-files"], cwd=REPO_ROOT, env=os.environ.copy(), text=True, encoding="utf-8")
     for relative_text in tracked.splitlines():
         relative = Path(relative_text)
         if any(relative == prefix or prefix in relative.parents for prefix in skipped_prefixes):

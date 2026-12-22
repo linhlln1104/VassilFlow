@@ -66,7 +66,7 @@ def test_reads_bom_json_spec(monkeypatch, tmp_path):
     mus.generate_music(str(spec), str(out))
 
     assert captured["json"]["prompt"] == "lofi verification"
-    assert out.read_bytes() == b"songbytes"
+    assert out.read_bytes() == _ID3_AUDIO
 
 
 def test_instrumental_sets_flag(monkeypatch, tmp_path):

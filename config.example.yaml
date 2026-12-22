@@ -161,6 +161,37 @@ max_recursion_limit: 1000
 #     input_cache_hit_per_million: 0.8 # price per 1M cache-hit input tokens
 #                                      # (optional; omit → hits billed at miss price)
 
+# Data policy for model calls. any (default) keeps today's behavior.
+# local_only refuses to build any model not declared locality: local, so the
+# lead agent, subagents, provider fallbacks, summaries, titles, memory and other
+# background calls all stay on local models; a run that asks for another model
+# is rejected with 400. A memory backend's own model block (memory.backend_config.model)
+# needs locality: local too, or memory extraction is disabled. Restart the
+# Gateway after changing it, because the memory backend is built once.
+# A project can set local_only for its own chats on its page. It can only tighten
+# this value.
+#
+# routing lets a chat pick a strategy instead of a model, and records why each
+# run got its model. A strategy never picks a model that the data policy or
+# model:use forbids. It ranks by what the models below declare: pricing,
+# locality, supports_vision, routing.quality and routing.tool_calling.
+#   economy      the cheapest model
+#   balanced     the cheapest model rated balanced_min_quality or better
+#   performance  the best rated model
+#   local_only   the best rated local model, for every model call of the run
+#   custom       the first usable name in custom_order
+#   auto         economy, balanced or performance by chat mode, one step up
+#                after a run whose checks failed
+#   manual       the model that the chat or the agent names, else the first one
+# strategy is used by a run that names neither a model nor a strategy.
+model_policy:
+  data_policy: any
+  routing:
+    enabled: false
+    strategy: manual
+    balanced_min_quality: 3
+    custom_order: []
+
 models:
   # Provider-availability fallbacks are opt-in per model. When the primary
   # provider stays unavailable after the retry budget is exhausted (or its
@@ -175,6 +206,21 @@ models:
   #   use: langchain_openai:ChatOpenAI
   #   model: gpt-4o
   #   fallbacks: [backup-model]
+  #
+  # locality declares where a model runs: local (a model server on
+  # infrastructure you control), remote (a third-party API) or unknown (the
+  # default). It is never inferred from base_url, because a local address can
+  # proxy to a cloud API. model_policy.data_policy: local_only allows only
+  # models declared local.
+  #
+  # - name: on-prem-model
+  #   use: langchain_openai:ChatOpenAI
+  #   model: my-local-model
+  #   base_url: http://127.0.0.1:8080/v1
+  #   locality: local
+  #   routing:
+  #     quality: 3          # your own rating, 1 to 5; unrated models rank last
+  #     tool_calling: true  # false keeps strategies from picking the model
 
   # Example: Volcengine (Doubao) model
   # - name: doubao-seed-1.8
@@ -1734,6 +1780,116 @@ pii_redaction:
 #     - task
 
 # ============================================================================
+# Progress Guard (lead agent)
+# ============================================================================
+# Three protections for long runs that loop detection does not cover. The
+# guard only wraps model and tool calls, so it costs no graph step itself.
+# See backend/docs/PROGRESS_GUARD.md.
+#
+# - step_budget: LangGraph's recursion_limit counts graph steps, and one model
+#   call costs about a dozen of them (every middleware hook is a node). The
+#   guard measures that cost, asks the model to wrap up while a few calls
+#   remain, and runs the last call without tool execution so the run ends with
+#   a report. Such a run records stop_reason=step_budget_capped and is shown as
+#   stopped, not completed.
+# - research_stall: counts consecutive read/search calls since the last
+#   producing action and unchanged re-reads. "nudge" adds one notice per level
+#   to the next model request; "observe" only records events. Never stops a run.
+# - argument_repetition: rejects, before execution, a tool call whose string
+#   argument ends with one unit repeated many times (a generation loop).
+
+progress_guard:
+  enabled: true
+  step_budget:
+    enabled: true
+    wrap_up_model_calls: 3
+    final_model_calls: 1
+  research_stall:
+    enabled: true
+    mode: nudge                 # nudge | observe
+    nudge_after: 8              # consecutive exploration calls before the first notice
+    escalate_after: 16          # consecutive exploration calls before the stronger notice
+    redundant_reads_nudge: 3    # unchanged re-reads in one streak that also trigger the first notice
+    # explore_tools / neutral_tools default to the built-in read, search and
+    # planning tool names; override them for custom tool names.
+  argument_repetition:
+    enabled: true
+    min_chars: 2000
+    min_repeats: 10
+    min_coverage: 0.4
+    max_period: 400
+    min_distinct_chars: 4
+
+# Harness search: adapt a task's instruction harness (guidance, facts and
+# on-demand skills; never tools or permissions) from the agent's own runs of
+# that task, by the Propose/Probe/Compose/Evaluate method of Harness².
+# One experiment makes 4k rollouts and 3k proposer sessions on copies of a
+# thread's files, one after another. A changed harness that wins enters the
+# project library as a proposal; nothing applies until a person approves it.
+# See backend/docs/HARNESS_SEARCH.md.
+harness_search:
+  enabled: false
+  max_k: 2
+  rollout_timeout_seconds: 3600
+  max_experiment_seconds: 43200
+  # rollout_recursion_limit: 1000   # default: the Gateway's run default
+  session_recursion_limit: 400
+  # Apply a project's approved harness to that project's ordinary runs.
+  apply_approved: false
+
+# Work board: hand work items to custom agents and agent teams. A reviewer
+# agent approves each result or sends it back with notes; a team lead splits an
+# item into subtasks that run one after another on the merged result. Needs the
+# database and the local sandbox. See backend/docs/WORK_BOARD.md.
+work_board:
+  enabled: false
+  max_review_rounds: 2
+  max_subtasks: 8
+  # Times per start the lead may re-split work after a subtask fails its review,
+  # its checks or its budget. 0 blocks the item for the user at once.
+  max_replans: 1
+  # Subtasks of one team item that may run at the same time (1-8), each on its
+  # own copy of the files. Results are merged one by one; a clash goes back to
+  # the worker, and the reviewer checks the combined result. Every running
+  # subtask is one more agent on the model server.
+  max_parallel_subtasks: 1
+  max_concurrent_items: 1
+  step_timeout_seconds: 3600
+  # Steps of one worker run, as in the web chat. One model call takes about 20.
+  worker_recursion_limit: 1000
+  reviewer_recursion_limit: 300
+
+
+# ============================================================================
+# Write Check and Run Verification
+# ============================================================================
+# After a successful write_file or str_replace, the lead agent's file is read
+# back and parsed: Python with ast, JSON with json, and .js/.mjs/.cjs with
+# `node --check` when Node.js is on the Gateway host (it parses, it does not
+# run the file). Local files an HTML page or an ES module refers to must
+# exist. A file that does not parse stays written and the error is appended
+# to the tool result. When the run ends, the worker stores a
+# run.verification verdict (success, failed, partial, unverified, waiting,
+# interrupted) from these checks and from test runs, never from the model's
+# report. See backend/docs/RUN_VERIFICATION.md.
+
+write_check:
+  enabled: true
+  javascript: true
+  references: true                  # local script/link/img and relative imports must exist
+  # Compare the API calls in a written frontend file with the routes that the
+  # FastAPI source of the same project declares, and report calls to a path or
+  # method that certainly does not exist. Off until its effect is measured.
+  api_contract: false
+  timeout_seconds: 10
+  max_file_bytes: 2000000
+  test_tools: [run_project_tests]   # bash test commands (pytest, npm test, ...) count too
+  # A coordination task whose run ends success with one of these verdicts
+  # settles as verification_failed, so dependent tasks do not start.
+  block_dependents_on: [failed]     # add partial or unverified for stricter gates
+  verdict_enabled: true
+
+# ============================================================================
 # Read-Before-Write File Gate (issue #3857)
 # ============================================================================
 # Blocks write_file (append / overwrite of an existing file) and str_replace
@@ -2289,6 +2445,12 @@ subagent_runtime:
 #   # `max_total_subagents`, clamped to the same 1-50 range.
 #   max_total_per_run: 6
 #
+#   # Let the lead agent decide by itself whether to delegate in the Thinking
+#   # and Pro chat modes, not only in Ultra. It delegates when that clearly pays
+#   # off (independent parallel parts, a specialist, or a context-heavy side
+#   # investigation) and works directly otherwise. Flash stays direct.
+#   # auto_delegate: false
+#
 #   # Per-run token ceiling for subagents (#3875 Phase 2). A backstop against a
 #   # subagent that burns tokens on trivial work. At the hard-stop threshold the
 #   # in-flight turn is capped (tool calls stripped, finish_reason forced to
@@ -2381,8 +2543,13 @@ verification:
   # Lead-chain ledger rendering: 'delegation_only' renders only while
   # processing subagent results (subagent chains always render).
   receipts_render_mode: "delegation_only"
+  # Advisory judge: one model call labels the acceptance criteria that no
+  # deterministic check covers (supported / contradicted /
+  # insufficient_evidence). It never turns UNVERIFIED into holds, and it
+  # states when it runs on the worker's own model. Each judged delegation
+  # costs one extra model call. See backend/docs/RUN_VERIFICATION.md.
   judge_enabled: false
-  judge_model_name: null
+  judge_model_name: null          # unset: the subagent's own model (not independent)
 
 # ============================================================================
 # HITL tool approval
@@ -2628,6 +2795,23 @@ summarization:
   # Maximum tokens to keep when preparing messages for summarization
   # Set to null to skip trimming (not recommended for very long conversations)
   trim_tokens_to_summarize: 15564
+
+  # Re-arm hysteresis. After an automatic compaction, the token trigger fires
+  # again only once the history has grown by this share of the smallest token
+  # threshold. Without it, a request whose system prompt, tool schemas and kept
+  # tail already sit near the threshold compacts on almost every model call and
+  # keeps discarding what the agent just read. 0 or null restores the immediate
+  # re-trigger. Compaction still runs whenever the request reaches
+  # window_guard_fraction of the run model's declared context_window.
+  rearm_growth_fraction: 0.5
+  window_guard_fraction: 0.85
+
+  # Handoff sections. Adds WORKING REFERENCE (exact identifiers, fields, routes
+  # and signatures the remaining steps need, copied verbatim) and FILES READ to
+  # the built-in summary prompt, so the agent does not re-read unchanged files
+  # after a compaction only to recover facts the summary dropped. Ignored when
+  # summary_prompt is set.
+  handoff_sections: false
 
   # Custom summary prompt template (null = use VassilFlow's built-in prompt)
   # The prompt should guide the model to extract important context
@@ -3488,7 +3672,7 @@ scheduler:
 #   # Security: keep this enabled unless you intentionally want legacy open-bot behavior.
 #   # Disabling it lets unbound external IM users create VassilFlow threads/runs.
 #   require_bound_identity: true
-#   # Language (en-US or zh-CN) of VassilFlow's own IM texts: scheduled-task
+#   # Language (en-US, zh-CN or vi-VN) of VassilFlow's own IM texts: scheduled-task
 #   # notices and the /connect and /goal replies. Used for owners without a web
 #   # UI language preference (e.g. auth disabled) and for replies with no known
 #   # owner (an invalid connect code). Restart-required.

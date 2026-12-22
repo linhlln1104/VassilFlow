@@ -94,6 +94,12 @@ async def batch_host(runtime, repo, monkeypatch, request):
     await service.submit(submission)
     release.set()
     assert (await runs.wait(thread_id=thread, run_id=source.run_id, timeout=5)).status == "success"
+    # The run view can expose staged success. Dispatch checks the committed
+    # row and defers admission while that row still owns the thread slot.
+    async with asyncio.timeout(5):
+        while (source_row := await state.run_store.get(source.run_id, user_id=owner))["status"] in ("pending", "running"):
+            await asyncio.sleep(0.01)
+    assert source_row["status"] == "success"
     now = datetime.now(UTC)
     item = (await repo.claim_items(now=now, lease_owner="item-worker", lease_seconds=120, limit=1))[0]
     await repo.finalize_item(

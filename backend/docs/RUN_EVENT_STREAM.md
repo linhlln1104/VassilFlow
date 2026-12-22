@@ -81,6 +81,20 @@ event retains its original marker. The marker describes evidence origin and
 grants no publication authority. Field definitions remain in the
 [JSON contract](../../contracts/run_event_stream_contract.json).
 
+A terminal lead run stopped by a loop, token budget, response length,
+interrupted tool stream, safety filter or subagent limit records an error
+and preserves the stop reason. After the durable commit the stream reports
+the error before ending. A pending interaction remains waiting for input.
+Historical terminal events retain their original status.
+
+For built-in file and shell tools, the optional progress description is
+limited to 1,024 characters. OpenAI-compatible streaming adapters check
+the field as it arrives. The model middleware also checks assembled calls.
+An oversized description discards the entire proposed batch before dispatch.
+If retries are enabled, one corrected request per run asks the model to
+omit the label. Repeated failure ends the turn with a visible error. This
+limit does not apply to file contents or replacement text.
+
 `run.start` retains its root-invocation producer, timing, and metadata. `run.end`
 is published at most once by the owning Worker's finalization, after the RunRow
 terminal commit and the Journal drain, so its `metadata.status` mirrors the
@@ -88,6 +102,19 @@ confirmed outcome (`success`, `error`, `interrupted`, or `timeout`). A paused
 (`waiting_for_input`) run publishes no `run.end`; the resumed run publishes the
 end when it terminates. Content is the latest captured root graph output and
 remains opaque. Use `run.terminal` for the confirmed Run outcome singleton.
+
+`run.verification` (`outputs`) is the owning Worker's verdict on the work, a
+second singleton next to the delivery receipt. It is built from the evidence
+`WriteCheckMiddleware` recorded (post-write syntax checks and test runs), never
+from the model's report, and only the owning Worker may write it. A paused run
+stores none until it settles. See
+[write check and run verification](RUN_VERIFICATION.md).
+
+`run.model_choice` (`trace`) explains which model a strategy picked: `strategy`,
+the rule `applied`, `model`, the `reason` and `notes` codes, and the models
+`considered` with their rating, price, locality and why they were excluded. It
+exists only when a strategy chose the model, and lists only models the user may
+use. See [automatic model choice](CONFIGURATION.md#automatic-model-choice).
 
 ### Publication Authority
 
@@ -235,7 +262,7 @@ switch as `run.terminal`.
 
 Current middleware tags are `guardrail`, `loop_detection`,
 `safety_termination`, `skill_activation`, `skill_secrets`, `tool_promotion`,
-`tool_progress`, and `summarize`. The pattern is intentionally open so new middleware tags
+`tool_progress`, `progress_guard`, and `summarize`. The pattern is intentionally open so new middleware tags
 are additive. Because the full event type is limited to 32 characters and
 `middleware:` uses 11, a tag must contain 1-21 characters.
 
@@ -253,6 +280,8 @@ identifies the detection layer, affected tool names, observed count, effective
 threshold, whether the producer was a subagent, and its agent id when applicable. Tool arguments,
 prompts, message content, tool results, and argument-derived hashes are not
 persisted in this event.
+
+`middleware:progress_guard` records the lead agent's progress guard (`ProgressGuardMiddleware`, see [progress guard](PROGRESS_GUARD.md)). The `action` is `step_budget_wrap_up` when a few model calls remain before the graph step limit, `step_budget_final` when the last call runs as a report and the run records `stop_reason=step_budget_capped`, `research_stall` when consecutive read or search calls reach a notice level, and `argument_repetition` when a tool call was rejected because a string argument ended in a runaway repetition. `changes` holds counts only (remaining model calls, streak length, unchanged re-reads, notice level, repeated-unit length and coverage) and, for a rejected call, the tool name. Arguments, paths and results are not persisted. The same payload is streamed live as a custom event with `type: "progress_guard"`.
 
 `middleware:tool_progress` records effective result-quality state transitions
 from `ToolProgressMiddleware`: `warn` for ACTIVE → WARNED, `block` for a

@@ -94,6 +94,22 @@ def test_features_reports_agents_api_enabled() -> None:
         "tool_approval": {"enabled": False, "default_mode": "ask", "allowed_modes": []},
         "run_inputs": False,
         "sidebar_run_status": False,
+        "work_board": False,
+        "harness": {
+            "progress_guard": False,
+            "step_budget": False,
+            "compaction_rearm_fraction": None,
+            "handoff_sections": False,
+            "write_check": False,
+            "run_verdict": False,
+            "judge": False,
+            "data_policy": "any",
+            "harness_search": False,
+            "harness_apply_approved": False,
+            "model_routing": False,
+            "auto_delegate": False,
+            "parallel_subtasks": 1,
+        },
         "voice_input": {"enabled": False, "max_audio_bytes": 0, "max_duration_seconds": 0},
         "browser_control": {"enabled": False},
         "mcp_tasks": {"enabled": False},
@@ -121,6 +137,22 @@ def test_features_reports_agents_api_disabled() -> None:
         "tool_approval": {"enabled": False, "default_mode": "ask", "allowed_modes": []},
         "run_inputs": False,
         "sidebar_run_status": False,
+        "work_board": False,
+        "harness": {
+            "progress_guard": False,
+            "step_budget": False,
+            "compaction_rearm_fraction": None,
+            "handoff_sections": False,
+            "write_check": False,
+            "run_verdict": False,
+            "judge": False,
+            "data_policy": "any",
+            "harness_search": False,
+            "harness_apply_approved": False,
+            "model_routing": False,
+            "auto_delegate": False,
+            "parallel_subtasks": 1,
+        },
         "voice_input": {"enabled": False, "max_audio_bytes": 0, "max_duration_seconds": 0},
         "browser_control": {"enabled": False},
         "mcp_tasks": {"enabled": False},
@@ -321,3 +353,54 @@ def test_features_reports_thread_activity_only_with_sql_persistence(run_store, r
         response = client.get("/api/features")
     assert response.status_code == 200
     assert response.json()["thread_activity"] == {"available": available}
+
+
+def test_feature_exposes_live_project_reviews_only_for_the_operator_account(monkeypatch):
+    app = _app_with_config(agents_api_enabled=False)
+    monkeypatch.setattr(features, "windows_project_owner", lambda user_id: user_id == "owner")
+    with TestClient(app) as client:
+        monkeypatch.setattr(features, "get_effective_user_id", lambda: "other")
+        assert not client.get("/api/features").json()["tool_approval"]["enabled"]
+        monkeypatch.setattr(features, "get_effective_user_id", lambda: "owner")
+        assert client.get("/api/features").json()["tool_approval"] == {"enabled": True, "default_mode": "ask", "allowed_modes": ["ask"]}
+
+
+def test_features_report_the_work_board_only_with_its_flag_and_a_database():
+    app = _app_with_config(agents_api_enabled=False)
+    config = app.dependency_overrides[get_config]()
+    config.work_board = SimpleNamespace(enabled=True)
+    with TestClient(app) as client:
+        assert client.get("/api/features").json()["work_board"] is False
+        app.state.work_item_repo = object()
+        assert client.get("/api/features").json()["work_board"] is True
+        config.work_board.enabled = False
+        assert client.get("/api/features").json()["work_board"] is False
+
+
+def test_features_report_the_harness_settings_read_only():
+    config = AppConfig.model_validate(
+        {
+            "sandbox": {"use": "test"},
+            "summarization": {"rearm_growth_fraction": 0.5, "handoff_sections": True},
+            "model_policy": {"data_policy": "local_only", "routing": {"enabled": True}},
+            "verification": {"judge_enabled": True},
+            "harness_search": {"enabled": False, "apply_approved": True},
+            "subagents": {"auto_delegate": True},
+            "work_board": {"enabled": True, "max_parallel_subtasks": 3},
+        }
+    )
+    app = _app_with_config(agents_api_enabled=False)
+    app.dependency_overrides[get_config] = lambda: config
+    with TestClient(app) as client:
+        harness = client.get("/api/features").json()["harness"]
+
+    assert harness["progress_guard"] is config.progress_guard.enabled
+    assert harness["step_budget"] is (config.progress_guard.enabled and config.progress_guard.step_budget.enabled)
+    assert harness["compaction_rearm_fraction"] == 0.5
+    assert harness["handoff_sections"] is True
+    assert harness["write_check"] is config.write_check.enabled
+    assert harness["judge"] is True
+    assert harness["data_policy"] == "local_only"
+    # apply_approved does nothing while harness search is off, so it reads as off.
+    assert harness["harness_search"] is False and harness["harness_apply_approved"] is False
+    assert (harness["model_routing"], harness["auto_delegate"], harness["parallel_subtasks"]) == (True, True, 3)

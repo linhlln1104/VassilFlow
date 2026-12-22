@@ -420,6 +420,42 @@ def test_same_llm_call_routes_project_facts_without_global_leak(repo, tmp_path, 
     assert metrics[0]["project_memory_prescreen_veto"] is True
 
 
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_local_only_project_extracts_project_facts_and_nothing_else(repo, tmp_path, monkeypatch, enabled):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
+    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
+    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+    from vassilflow.models.data_policy import project_model_policy
+    from vassilflow.projects.memory import prepare_project_extraction, with_project_memory
+    from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
+
+    model = Mock()
+    model.invoke.return_value = AIMessage(content=json.dumps({"user": {"workContext": {"summary": "Works on the secret project", "shouldUpdate": True}}, "history": {}, "newFacts": [fact(), dict(fact("Prefers Chinese"), scope="user")]}))
+    config = DeerMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
+    config.project_memory = lambda messages, thread_id, user_id: prepare_project_extraction(messages, thread_id, user_id, repo=repo)
+    config.judge = Mock(side_effect=AssertionError("the judge model must not see this conversation"))
+    storage = FileMemoryStorage(config)
+    updater = MemoryUpdater(config=config, storage=storage, llm=model)
+    judged = []
+    monkeypatch.setattr(updater, "_judge_batch", lambda judge, **kwargs: judged.append(judge))
+    monkeypatch.setattr("vassilflow.config.app_config.get_app_config", lambda: SimpleNamespace(model_policy=None))
+    snapshot = {"project_id": "p1", "memory": repo.get("p1", "u1")}
+    with project_model_policy("p1"):
+        messages = with_project_memory([HumanMessage(content="Reports exclude tax", id="h1"), AIMessage(content="Understood", id="a1")], {PROJECT_CONTEXT_KEY: snapshot})
+    # The owner may switch project memory off while the batch waits in the queue.
+    if not enabled:
+        repo.set_enabled("p1", "u1", False)
+    assert updater.update_memory(messages, thread_id="t1", agent_name="__default__", user_id="u1")
+    assert updater.update_memory(messages, thread_id="t1", agent_name="__default__", user_id="u1")
+    assert model.invoke.call_count == int(enabled) and judged == [None] * int(enabled)
+    assert [f["content"] for f in repo.get("p1", "u1")["facts"]] == (["Reports exclude tax"] if enabled else [])
+    stored = storage.load("__default__", user_id="u1")
+    assert stored["facts"] == [] and "secret" not in json.dumps(stored)
+
+
 @pytest.mark.parametrize("error", [RuntimeError("synthetic project store failure"), json.JSONDecodeError("synthetic project parse failure", "", 0)])
 def test_project_apply_failure_consumes_committed_batch_without_replaying_llm(repo, tmp_path, monkeypatch, caplog, error):
     from unittest.mock import Mock

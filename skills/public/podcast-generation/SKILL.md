@@ -55,7 +55,7 @@ python /mnt/skills/public/podcast-generation/scripts/generate.py \
 
 Parameters:
 
-- `--script-file`: Absolute path to JSON script file (required)
+- `--script-file` accepts an absolute path to a UTF-8 JSON script, with or without a byte order mark (required).
 - `--output-file`: Absolute path to output MP3 file (required)
 - `--transcript-file`: Absolute path to output transcript markdown file (optional, but recommended)
 
@@ -164,8 +164,8 @@ The generated podcast follows the "Hello VassilFlow" format:
 ## Output Handling
 
 The command exits with status 1 and writes diagnostics to stderr if generation
-fails. Only present the MP3 after a successful command; an existing audio file
-or a newly written transcript does not establish that audio generation succeeded.
+fails. A TTS failure leaves both the previous MP3 and transcript untouched.
+Only present the files after a successful command.
 
 After generation:
 

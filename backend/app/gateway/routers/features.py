@@ -18,7 +18,9 @@ from app.gateway.deps import get_config
 from app.gateway.routers.thread_activity import thread_activity_available
 from app.gateway.run_models import MAX_CONVERSATION_REFERENCES
 from vassilflow.config.app_config import AppConfig
+from vassilflow.config.hitl_approval_config import windows_project_owner
 from vassilflow.knowledge.providers import get_knowledge_capabilities
+from vassilflow.runtime.user_context import get_effective_user_id
 from vassilflow.scheduler.runtime import scheduler_tools_enabled
 from vassilflow.subagents.capacity import configured_subagent_max_running
 
@@ -90,6 +92,52 @@ class ToolApprovalFeature(BaseModel):
     allowed_modes: list[Literal["ask", "auto", "full"]] = Field(default_factory=list)
 
 
+class HarnessFeature(BaseModel):
+    """Read-only view of the harness mechanisms the operator set in config.yaml."""
+
+    progress_guard: bool = False
+    step_budget: bool = False
+    compaction_rearm_fraction: float | None = None
+    handoff_sections: bool = False
+    write_check: bool = False
+    run_verdict: bool = False
+    judge: bool = False
+    data_policy: str = "any"
+    harness_search: bool = False
+    harness_apply_approved: bool = False
+    model_routing: bool = False
+    auto_delegate: bool = False
+    parallel_subtasks: int = 1
+
+
+def _harness_feature(config: object) -> HarnessFeature:
+    # Test doubles and older configs may lack a section; a missing one reads as off.
+    def section(name: str) -> object:
+        return getattr(config, name, None)
+
+    def flag(name: str, field: str) -> bool:
+        return getattr(section(name), field, False) is True
+
+    progress_guard = section("progress_guard")
+    parallel = getattr(section("work_board"), "max_parallel_subtasks", 1) if flag("work_board", "enabled") else 1
+    rearm = getattr(section("summarization"), "rearm_growth_fraction", None)
+    return HarnessFeature(
+        progress_guard=flag("progress_guard", "enabled"),
+        step_budget=flag("progress_guard", "enabled") and getattr(getattr(progress_guard, "step_budget", None), "enabled", False) is True,
+        compaction_rearm_fraction=rearm if isinstance(rearm, float) else None,
+        handoff_sections=flag("summarization", "handoff_sections"),
+        write_check=flag("write_check", "enabled"),
+        run_verdict=flag("write_check", "verdict_enabled"),
+        judge=flag("verification", "judge_enabled"),
+        data_policy=str(getattr(section("model_policy"), "data_policy", "any") or "any"),
+        harness_search=flag("harness_search", "enabled"),
+        harness_apply_approved=flag("harness_search", "enabled") and flag("harness_search", "apply_approved"),
+        model_routing=getattr(getattr(section("model_policy"), "routing", None), "enabled", False) is True,
+        auto_delegate=flag("subagents", "auto_delegate"),
+        parallel_subtasks=parallel if type(parallel) is int else 1,
+    )
+
+
 class VoiceInputFeature(BaseModel):
     enabled: bool = False
     max_audio_bytes: int = 0
@@ -109,6 +157,8 @@ class FeaturesResponse(BaseModel):
     thread_activity: ThreadActivityFeature
     run_inputs: bool = False
     sidebar_run_status: bool = False
+    work_board: bool = False
+    harness: HarnessFeature = Field(default_factory=HarnessFeature)
     voice_input: VoiceInputFeature = Field(default_factory=VoiceInputFeature)
     tool_approval: ToolApprovalFeature = Field(default_factory=ToolApprovalFeature)
 
@@ -123,13 +173,18 @@ async def list_features(request: Request, config: AppConfig = Depends(get_config
     """Return availability of optional frontend features."""
     browser = browser_capability(config)
     approval = getattr(config, "hitl_approval", None)
+    tool_approval = ToolApprovalFeature(enabled=approval.enabled, default_mode=approval.default_mode, allowed_modes=approval.allowed_modes) if approval is not None else ToolApprovalFeature()
+    if not tool_approval.enabled and windows_project_owner(get_effective_user_id()):
+        tool_approval = ToolApprovalFeature(enabled=True, allowed_modes=["ask"])
     voice = getattr(config, "voice_input", None)
     subagent_batch_worker_running = bool(getattr(request.app.state, "subagent_batches_available", False))
     return FeaturesResponse(
         voice_input=VoiceInputFeature(enabled=True, max_audio_bytes=voice.max_audio_bytes, max_duration_seconds=voice.max_duration_seconds) if voice is not None else VoiceInputFeature(),
-        tool_approval=ToolApprovalFeature(enabled=approval.enabled, default_mode=approval.default_mode, allowed_modes=approval.allowed_modes) if approval is not None else ToolApprovalFeature(),
+        tool_approval=tool_approval,
         run_inputs=getattr(getattr(request.app.state, "run_manager", None), "input_store", None) is not None,
         sidebar_run_status=getattr(config, "sidebar_run_status", False),
+        harness=_harness_feature(config),
+        work_board=bool(getattr(getattr(config, "work_board", None), "enabled", False)) and getattr(request.app.state, "work_item_repo", None) is not None,
         agents_api=AgentsApiFeature(enabled=config.agents_api.enabled),
         browser_control=BrowserControlFeature(enabled=browser.available),
         # MCP task bindings and the submitter are startup-scoped. Report the

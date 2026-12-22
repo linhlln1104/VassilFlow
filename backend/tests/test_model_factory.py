@@ -120,6 +120,11 @@ def test_uses_first_model_when_name_is_none(monkeypatch):
     assert FakeChatModel.captured_kwargs.get("model") == "alpha"
 
 
+def test_default_model_requires_a_nonempty_catalog():
+    with pytest.raises(ValueError, match=r"No chat models are configured.*config\.yaml"):
+        factory_module.create_chat_model(app_config=_make_app_config([]))
+
+
 def test_legacy_chatopenai_config_uses_empty_choice_guard():
     config = _make_app_config([_make_model("alpha")])
 
@@ -3049,3 +3054,72 @@ def test_gpt6_explicit_use_responses_api_false_keeps_sampling_parameters(monkeyp
     assert captured.get("temperature") == 0.4
     assert captured.get("top_p") == 0.8
     assert captured.get("top_logprobs") == 2
+
+
+# ---------------------------------------------------------------------------
+# model_policy.data_policy (local_only) at the provider transport
+# ---------------------------------------------------------------------------
+
+
+def _policy_config(data_policy: str, *, remote_locality: str = "unknown") -> AppConfig:
+    from vassilflow.config.model_policy_config import ModelPolicyConfig
+
+    def model(name: str, base_url: str, locality: str) -> ModelConfig:
+        return ModelConfig(name=name, use="langchain_openai:ChatOpenAI", model=name, base_url=base_url, api_key="synthetic-test-key", locality=locality)
+
+    return AppConfig(
+        models=[model("local-model", "http://127.0.0.1:8080/v1", "local"), model("remote-model", "https://api.remote.example.test/v1", remote_locality)],
+        sandbox=SandboxConfig(use="test"),
+        model_policy=ModelPolicyConfig(data_policy=data_policy),
+    )
+
+
+def _recording_client(seen: list[tuple[str, dict]]):
+    import json
+
+    import httpx
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.host, json.loads(request.content)))
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "m",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            },
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(respond))
+
+
+def test_local_only_never_reaches_a_remote_provider_and_keeps_the_local_one_unchanged(monkeypatch):
+    from vassilflow.models.data_policy import ModelDataPolicyError
+
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    seen: list[tuple[str, dict]] = []
+    with _recording_client(seen) as http_client:
+        build = lambda name, cfg: factory_module.create_chat_model(name=name, app_config=cfg, attach_tracing=False, http_client=http_client, max_retries=0)  # noqa: E731
+        # Default policy: both models are callable, so the transport sees the remote host.
+        build("remote-model", _policy_config("any")).invoke([HumanMessage("hi")])
+        build("local-model", _policy_config("local_only")).invoke([HumanMessage("hi")])
+        for remote_locality in ("unknown", "remote"):
+            with pytest.raises(ModelDataPolicyError, match="local_only"):
+                build("remote-model", _policy_config("local_only", remote_locality=remote_locality))
+
+    assert [host for host, _ in seen] == ["api.remote.example.test", "127.0.0.1"]
+    # locality is deployment metadata; it never reaches the provider payload.
+    assert all("locality" not in body for _, body in seen)
+
+
+def test_local_only_does_not_infer_locality_from_a_loopback_endpoint():
+    from vassilflow.config.model_policy_config import ModelPolicyConfig
+    from vassilflow.models.data_policy import ModelDataPolicyError
+
+    # A loopback address can be a proxy to a cloud API, so only the declaration counts.
+    undeclared = ModelConfig(name="proxy", use="langchain_openai:ChatOpenAI", model="proxy", base_url="http://127.0.0.1:4000/v1", api_key="synthetic-test-key")
+    cfg = AppConfig(models=[undeclared], sandbox=SandboxConfig(use="test"), model_policy=ModelPolicyConfig(data_policy="local_only"))
+    with pytest.raises(ModelDataPolicyError):
+        factory_module.create_chat_model(name=None, app_config=cfg, attach_tracing=False)

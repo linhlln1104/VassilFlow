@@ -12,10 +12,11 @@ which persists no run history to report on.
 """
 
 import asyncio
+import json
 import logging
 import math
 import re
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from datetime import timezone as fixed_timezone
 from typing import Annotated, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -29,9 +30,12 @@ from app.gateway.deps import get_current_user
 from vassilflow.config import get_app_config
 from vassilflow.config.agents_config import list_custom_agents
 from vassilflow.persistence.engine import get_session_factory
+from vassilflow.persistence.models.run_event import RunEventRow
 from vassilflow.persistence.run.model import RunRow
 from vassilflow.persistence.subagent_batches import SubagentBatchRepository
 from vassilflow.persistence.thread_meta.model import ThreadMetaRow
+from vassilflow.persistence.work_board.model import WorkItemRow
+from vassilflow.runtime.runs.verification import RUN_VERIFICATION_EVENT_CATEGORY, RUN_VERIFICATION_EVENT_TYPE, VERDICTS
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/console", tags=["console"])
@@ -120,9 +124,53 @@ class ConsoleUsageResponse(BaseModel):
     currency: str | None = Field(default=None, description="Display currency taken from the first configured pricing entry")
 
 
+class ConsoleModelOutcome(BaseModel):
+    """How the finished runs of one model ended, from recorded evidence."""
+
+    model: str | None = Field(default=None, description="The model the runs were started with; null when the run row names none")
+    runs: int = Field(default=0, description="Finished runs: every status except pending and running")
+    verdicts: dict[str, int] = Field(default_factory=dict, description="Runs per run.verification verdict; a run without a stored verdict is in none")
+    pass_rate: float | None = Field(default=None, description="success / (success + failed + partial); null when the harness could check no run")
+    reviews: int = Field(default=0, description="Work board reviews of these runs that ended in a decision")
+    approved: int = Field(default=0, description="Reviews that approved the result")
+    approval_rate: float | None = Field(default=None, description="approved / reviews; null without a review")
+
+
+class ConsoleOutcomesResponse(BaseModel):
+    models: list[ConsoleModelOutcome] = Field(description="Most runs first")
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+async def _local_window(days: int, tz_offset_minutes: int, timezone: str | None) -> tuple[tzinfo, date, datetime]:
+    """The caller's time zone, the first local day of the window, and its start in UTC."""
+    if timezone is None:
+        tz: tzinfo = fixed_timezone(timedelta(minutes=tz_offset_minutes))
+    else:
+        try:
+            tz = await asyncio.to_thread(ZoneInfo, timezone)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid time zone") from exc
+    start_local = datetime.now(tz).date() - timedelta(days=days - 1)
+    return tz, start_local, datetime.combine(start_local, time.min, tzinfo=tz).astimezone(UTC)
+
+
+def _reviewed_runs(history: object) -> list[tuple[str, bool]]:
+    """``(work run id, approved)`` for every review of one work item that reached a decision."""
+    reviewed: list[tuple[str, bool]] = []
+    work_run: str | None = None
+    for entry in history if isinstance(history, list) else ():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("kind") == "work":
+            work_run = entry.get("run_id")
+        elif entry.get("kind") == "review" and work_run and entry.get("decision") in ("APPROVE", "CHANGES"):
+            reviewed.append((work_run, entry["decision"] == "APPROVE"))
+            work_run = None
+    return reviewed
 
 
 def _session_factory_or_503():
@@ -517,17 +565,7 @@ async def console_usage(
     sf = _session_factory_or_503()
     user_id = await get_current_user(request)
 
-    if timezone is None:
-        tz = fixed_timezone(timedelta(minutes=tz_offset_minutes))
-    else:
-        try:
-            tz = await asyncio.to_thread(ZoneInfo, timezone)
-        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
-            raise HTTPException(status_code=422, detail="Invalid time zone") from exc
-
-    today_local = datetime.now(tz).date()
-    start_local = today_local - timedelta(days=days - 1)
-    window_start_utc = datetime.combine(start_local, time.min, tzinfo=tz).astimezone(UTC)
+    tz, start_local, window_start_utc = await _local_window(days, tz_offset_minutes, timezone)
 
     stmt = select(RunRow).where(RunRow.operation_kind == "run", RunRow.created_at >= window_start_utc)
     if user_id:
@@ -660,3 +698,63 @@ async def console_usage(
         total_cost=total_cost,
         currency=_pricing_currency(pricing),
     )
+
+
+@router.get(
+    "/outcomes",
+    response_model=ConsoleOutcomesResponse,
+    summary="Run Outcomes By Model",
+    description="How finished runs ended per model: the harness's own verification verdicts and the decisions of work board reviewers.",
+)
+@require_permission("runs", "read")
+async def console_outcomes(
+    request: Request,
+    days: int = Query(default=30, ge=1, le=90),
+    tz_offset_minutes: int = Query(default=0, ge=-840, le=840, description="UTC offset in minutes for the window start when timezone is omitted"),
+    timezone: Annotated[str | None, Query(max_length=128, description="IANA time zone that overrides tz_offset_minutes")] = None,
+) -> ConsoleOutcomesResponse:
+    """Count verdicts and reviews per model over runs that started in the window."""
+    sf = _session_factory_or_503()
+    user_id = await get_current_user(request)
+    _, _, window_start_utc = await _local_window(days, tz_offset_minutes, timezone)
+
+    finished = [RunRow.operation_kind == "run", RunRow.created_at >= window_start_utc, RunRow.status.not_in(_ACTIVE_STATUSES)]
+    reviewed = [WorkItemRow.updated_at >= window_start_utc]
+    if user_id:
+        finished.append(RunRow.user_id == user_id)
+        reviewed.append(WorkItemRow.user_id == user_id)
+    # The category keeps the lookup on its index instead of every event of a thread.
+    verdict_events = select(RunEventRow.run_id, RunEventRow.content).where(
+        RunEventRow.thread_id.in_(select(RunRow.thread_id).where(*finished)),
+        RunEventRow.category == RUN_VERIFICATION_EVENT_CATEGORY,
+        RunEventRow.event_type == RUN_VERIFICATION_EVENT_TYPE,
+    )
+    async with sf() as session:
+        models = {run_id: model for run_id, model in await session.execute(select(RunRow.run_id, RunRow.model_name).where(*finished))}
+        verdicts = (await session.execute(verdict_events)).all()
+        histories = (await session.execute(select(WorkItemRow.history).where(*reviewed))).scalars().all()
+
+    outcomes: dict[str | None, ConsoleModelOutcome] = {}
+    for model in models.values():
+        outcomes.setdefault(model, ConsoleModelOutcome(model=model)).runs += 1
+    for run_id, content in verdicts:
+        if run_id not in models:
+            continue
+        try:
+            verdict = json.loads(content).get("verdict")
+        except (ValueError, AttributeError):
+            continue
+        if verdict in VERDICTS:
+            counts = outcomes[models[run_id]].verdicts
+            counts[verdict] = counts.get(verdict, 0) + 1
+    for history in histories:
+        for run_id, approved in _reviewed_runs(history):
+            if run_id in models:
+                outcome = outcomes[models[run_id]]
+                outcome.reviews += 1
+                outcome.approved += approved
+    for outcome in outcomes.values():
+        checked = sum(outcome.verdicts.get(verdict, 0) for verdict in ("success", "failed", "partial"))
+        outcome.pass_rate = round(outcome.verdicts.get("success", 0) / checked, 4) if checked else None
+        outcome.approval_rate = round(outcome.approved / outcome.reviews, 4) if outcome.reviews else None
+    return ConsoleOutcomesResponse(models=sorted(outcomes.values(), key=lambda row: (-row.runs, row.model or "")))

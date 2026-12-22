@@ -165,7 +165,15 @@ export function hasScheduleSpec(spec: ScheduleSpec): boolean {
   return typeof spec.every_seconds === "number" && spec.every_seconds > 0;
 }
 
-export type ScheduleLocale = "en" | "zh";
+export type ScheduleLocale = "en" | "zh" | "vi";
+
+/** The schedule wording for an app locale such as "zh-CN" or "vi-VN". */
+export function scheduleLocaleOf(locale: string): ScheduleLocale {
+  const lower = locale.toLowerCase();
+  if (lower.startsWith("zh")) return "zh";
+  if (lower.startsWith("vi")) return "vi";
+  return "en";
+}
 
 export const WEEKDAYS: Weekday[] = [
   "mon",
@@ -216,6 +224,16 @@ const ZH_WEEKDAY: Record<Weekday, string> = {
   fri: "周五",
   sat: "周六",
   sun: "周日",
+};
+
+const VI_WEEKDAY: Record<Weekday, string> = {
+  mon: "Thứ Hai",
+  tue: "Thứ Ba",
+  wed: "Thứ Tư",
+  thu: "Thứ Năm",
+  fri: "Thứ Sáu",
+  sat: "Thứ Bảy",
+  sun: "Chủ Nhật",
 };
 
 function clamp(
@@ -350,9 +368,11 @@ export function describeSchedule(
 ): string {
   const tz = state.timezone;
   const zh = locale === "zh";
+  const vi = locale === "vi";
 
   if (state.scheduleType === "once") {
     const runAt = (state.runAtLocal ?? "").replace("T", " ");
+    if (vi) return `Một lần lúc ${runAt} (${tz})`;
     return zh ? `单次 ${runAt} (${tz})` : `Once at ${runAt} (${tz})`;
   }
 
@@ -369,6 +389,16 @@ export function describeSchedule(
       }
       return amount === 1 ? "每分钟" : `每 ${amount} 分钟`;
     }
+    if (vi) {
+      // "Mỗi phút" / "Mỗi giờ", never "Mỗi 1 phút".
+      if (unit === "hours") {
+        return amount === 1 ? "Mỗi giờ" : `Mỗi ${amount} giờ`;
+      }
+      if (unit === "seconds") {
+        return amount === 1 ? "Mỗi giây" : `Mỗi ${amount} giây`;
+      }
+      return amount === 1 ? "Mỗi phút" : `Mỗi ${amount} phút`;
+    }
     if (unit === "hours") {
       return amount === 1 ? "Every hour" : `Every ${amount} hours`;
     }
@@ -384,16 +414,23 @@ export function describeSchedule(
   switch (state.preset) {
     case "hourly": {
       const minute = parts.minute ?? 0;
+      if (vi) return `Mỗi giờ vào phút ${pad2(minute)} (${tz})`;
       return zh
         ? `每小时第 ${minute} 分钟 (${tz})`
         : `Every hour at :${pad2(minute)} (${tz})`;
     }
     case "daily":
+      if (vi) return `Hằng ngày lúc ${hhmm} (${tz})`;
       return zh ? `每天 ${hhmm} (${tz})` : `Every day at ${hhmm} (${tz})`;
     case "weekly": {
       const ordered = orderedWeekdays(parts.weekdays);
       if (ordered.length === 0) {
+        if (vi) return `Hằng ngày lúc ${hhmm} (${tz})`;
         return zh ? `每天 ${hhmm} (${tz})` : `Every day at ${hhmm} (${tz})`;
+      }
+      if (vi) {
+        const names = ordered.map((w) => VI_WEEKDAY[w]).join(", ");
+        return `${names} hằng tuần lúc ${hhmm} (${tz})`;
       }
       if (zh) {
         const names = ordered.map((w) => ZH_WEEKDAY[w]).join("、");
@@ -404,16 +441,19 @@ export function describeSchedule(
     }
     case "monthly": {
       const dom = parts.dayOfMonth ?? 1;
+      if (vi) return `Ngày ${dom} hằng tháng lúc ${hhmm} (${tz})`;
       return zh
         ? `每月 ${dom} 日 ${hhmm} (${tz})`
         : `On day ${dom} of every month at ${hhmm} (${tz})`;
     }
     case "custom":
+      if (vi) return `Tùy chỉnh: ${parts.raw ?? ""} (${tz})`;
       return zh
         ? `自定义: ${parts.raw ?? ""} (${tz})`
         : `Custom: ${parts.raw ?? ""} (${tz})`;
   }
   // Unreachable — switch is exhaustive over CronPreset.
+  if (vi) return `Tùy chỉnh (${tz})`;
   return zh ? `自定义 (${tz})` : `Custom (${tz})`;
 }
 
@@ -497,12 +537,12 @@ export function describeTaskSchedule(
   locale: string,
   options: { time?: TaskTimeLabels; now?: Date } = {},
 ): TaskScheduleDescription {
-  const lang: ScheduleLocale = locale.toLowerCase().startsWith("zh")
-    ? "zh"
-    : "en";
+  const lang = scheduleLocaleOf(locale);
   const zh = lang === "zh";
+  const vi = lang === "vi";
   const spec = storedScheduleSpec(task);
   if (!hasScheduleSpec(spec)) {
+    if (vi) return { text: "Lịch chạy không hợp lệ", raw: null };
     return { text: zh ? "无效的执行计划" : "Invalid schedule", raw: null };
   }
   const timezone = displayTimeZone(task);
@@ -516,6 +556,8 @@ export function describeTaskSchedule(
       let text = days === 1 ? "Every day" : `Every ${days} days`;
       if (zh) {
         text = days === 1 ? "每天" : `每 ${days} 天`;
+      } else if (vi) {
+        text = days === 1 ? "Hằng ngày" : `Mỗi ${days} ngày`;
       }
       return { text, raw: null };
     }
@@ -551,6 +593,7 @@ export function describeTaskSchedule(
           locale,
           now: options.now,
         });
+    if (vi) return { text: `Một lần, ${when} (${timezone})`, raw: null };
     return {
       text: zh ? `单次，${when} (${timezone})` : `Once, ${when} (${timezone})`,
       raw: null,
@@ -560,6 +603,7 @@ export function describeTaskSchedule(
   const cron = typeof spec.cron === "string" ? spec.cron.trim() : "";
   const { preset, parts } = parseDisplayCron(cron);
   if (preset === "custom") {
+    if (vi) return { text: `Lịch tùy chỉnh (${timezone})`, raw: cron };
     return {
       text: zh ? `自定义时间 (${timezone})` : `Custom schedule (${timezone})`,
       raw: cron,
@@ -567,6 +611,9 @@ export function describeTaskSchedule(
   }
   if (preset === "weekly" && isWeekdays(parts.weekdays)) {
     const hhmm = `${pad2(parts.hour ?? 0)}:${pad2(parts.minute ?? 0)}`;
+    if (vi) {
+      return { text: `Ngày làm việc lúc ${hhmm} (${timezone})`, raw: cron };
+    }
     return {
       text: zh
         ? `工作日 ${hhmm} (${timezone})`

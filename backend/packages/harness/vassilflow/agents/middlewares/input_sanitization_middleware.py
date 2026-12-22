@@ -115,6 +115,9 @@ _BLOCKED_TAG_NAMES: frozenset[str] = frozenset(
         # pre-declaring acceptance criteria as met).
         "report_contract",
         "acceptance_criteria",
+        # Acceptance judge prompt (subagents/judge.py): wraps the subagent's
+        # report as data. Forging it elsewhere mimics that framing.
+        "worker_report",
         # Project context blocks (projects/context.py, Projects Phase 2):
         # rendered request-scoped into model input carrying user-managed
         # project identity/instructions and the bounded shelf index. Forging
@@ -132,6 +135,10 @@ _BLOCKED_TAG_NAMES: frozenset[str] = frozenset(
         # carries untrusted screen text inside a framework-delimited wrapper.
         # Forging it in untrusted input mimics a real computer_observe payload.
         "computer_observation",
+        # Harness overlay block (harness_search/overlay.py): an approved or
+        # experimental harness rendered into the lead system prompt. Forging it
+        # in untrusted input mimics server-pinned standing instructions.
+        "harness_adaptation",
         # Common prompt-injection tag patterns
         "system",
         "instruction",

@@ -1,0 +1,33 @@
+"""Configuration for the work board: items, agent teams and the review loop."""
+
+from pydantic import BaseModel, Field
+
+
+class WorkBoardConfig(BaseModel):
+    """Off by default. Starting an item runs the assigned custom agent as the user.
+
+    Each agent step is an ordinary run of the owner on a board thread, with the
+    owner's permissions and the deployment's model policy. A reviewer agent
+    reads a copy of the result and approves it or sends it back, at most
+    ``max_review_rounds`` times. A team item adds one lead run that splits the
+    work into subtasks for the members; the subtasks run one after another, each
+    on the merged result of the ones before it, or up to ``max_parallel_subtasks``
+    at a time on separate copies. When a subtask cannot be finished the lead
+    plans the rest again, at most ``max_replans`` times per start.
+    """
+
+    enabled: bool = Field(default=False, description="Expose the work board, agent teams, the agent roster and the inbox")
+    max_review_rounds: int = Field(default=2, ge=0, le=10, description="Reviewer send-backs before an item is blocked for the user; 0 skips agent review")
+    max_subtasks: int = Field(default=8, ge=1, le=30, description="Most subtasks a team lead may create in one plan")
+    max_replans: int = Field(default=1, ge=0, le=5, description="Times per start a team lead may replace a subtask that failed its review, its checks or its budget; 0 blocks the item at once")
+    max_parallel_subtasks: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        description="Subtasks of one team item that may run at the same time, each on its own copy of the files; 1 runs them one after another. Every running subtask is one more agent on the model server",
+    )
+    max_concurrent_items: int = Field(default=1, ge=1, le=16, description="Items whose agents run at the same time in this Gateway; the rest wait in their column")
+    step_timeout_seconds: int = Field(default=3600, ge=60, le=6 * 3600, description="Wall time for one agent run before it is cancelled and the item blocked")
+    # One model call takes about 20 graph steps, so the Gateway default of 100 ends a worker after five calls.
+    worker_recursion_limit: int | None = Field(default=1000, ge=50, le=5000, description="Step budget of a worker run, as in the web chat; None uses the Gateway default")
+    reviewer_recursion_limit: int = Field(default=300, ge=50, le=5000, description="Step budget of a reviewer or lead run")

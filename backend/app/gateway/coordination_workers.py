@@ -13,6 +13,7 @@ from app.channels.connection_identity import feishu_private_binding
 from app.gateway.agent_binding import THREAD_BINDING_CONFLICT
 from app.gateway.auth_disabled import AUTH_SOURCE_AUTH_DISABLED, AUTH_SOURCE_SESSION
 from app.gateway.deps import get_agent_runs
+from app.gateway.project_model_policy import thread_policy_projects
 from vassilflow.agents.human_input import extract_unanswered_human_input_request
 from vassilflow.coordination_runtime import background_tool_submission_key, is_text_clarification, summarize_pending_input
 from vassilflow.persistence.coordination.model import WAITING_FOR_CLARIFICATION, TaskStatus
@@ -30,7 +31,7 @@ WORKER_CANCEL_PERMISSIONS = frozenset({"runs:read", "runs:cancel"})
 WORKER_PERMISSIONS = WORKER_RUN_PERMISSIONS | WORKER_CANCEL_PERMISSIONS
 GRANT_REVOKED_ERROR = "Task authorization was revoked"
 COORDINATOR_GRANT_STALE_ERROR = "Coordinator authorization is no longer current"
-WORKER_CONTEXT_KEYS = ("model_name", "thinking_enabled", "is_plan_mode", "locale")
+WORKER_CONTEXT_KEYS = ("model_name", "model_strategy", "thinking_enabled", "is_plan_mode", "locale")
 OPEN_TASK_STATUSES = (TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.CANCELLING)
 
 
@@ -532,7 +533,9 @@ class CoordinationWorkers:
             is_resume = is_interrupt_resume(execution)
             try:
                 try:
-                    await runs.create_thread(thread_id=thread, assistant_id=worker["assistant_id"], project_id=project)
+                    task = await self.repo.get(owner, task_id)
+                    inherited = await thread_policy_projects(self._host.app, task.get("parent_thread_id"))
+                    await runs.create_thread(thread_id=thread, assistant_id=worker["assistant_id"], project_id=project, **({"policy_projects": inherited} if inherited else {}))
                 except AgentRunError as exc:
                     # Permanent, unlike the other 409 answers: the thread belongs to another Agent.
                     if exc.status_code == 409 and str(exc).startswith(THREAD_BINDING_CONFLICT):
@@ -659,6 +662,13 @@ class CoordinationWorkers:
                     else:
                         status = "delivery_failed"
                         result_text = str(exc)[:2000]
+            if status == "success" and not run.stop_reason:
+                # Checked evidence outranks the run status: a worker whose
+                # output does not parse must not unblock its dependents.
+                blocked = await runs.coordination_verification_block(thread_id=thread, run_id=run.run_id)
+                if blocked:
+                    status = "verification_failed"
+                    result_text = blocked
             if status == "success" and run.stop_reason:
                 status = "stopped"
             if status == WAITING_FOR_CLARIFICATION:

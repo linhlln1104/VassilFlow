@@ -1,13 +1,15 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 
 import {
   expect,
   test as base,
+  type Browser,
   type Page,
   type TestInfo,
 } from "@playwright/test";
@@ -25,6 +27,46 @@ const JSZip = createRequire(
   path.resolve("../examples/vassilflow-extension-office-preview/package.json"),
 )("jszip") as { loadAsync(bytes: Buffer): Promise<Zip> };
 let browserPid = 0;
+// Keep a single reader per browser. Starting PowerShell for each sample
+// would cost more than the 100 ms sampling interval.
+async function windowsWorkingSet(browser: Browser) {
+  const session = await browser.newBrowserCDPSession();
+  const reader = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `while ($null -ne ($line = [Console]::ReadLine())) {
+        $ids = [int[]]($line -split ',')
+        $procs = Get-Process -Id $ids -ErrorAction SilentlyContinue
+        [Console]::WriteLine([long](($procs | Measure-Object WorkingSet64 -Sum).Sum))
+      }`,
+    ],
+    { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] },
+  );
+  const lines = createInterface({ input: reader.stdout })[
+    Symbol.asyncIterator
+  ]();
+  return {
+    async sample() {
+      // Chromium lists this browser's renderer, utility and GPU processes.
+      const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+      const ids = new Set(processInfo.map(({ id }) => id));
+      if (!ids.has(browserPid)) throw new Error("Missing browser process");
+      reader.stdin.write([...ids].join(",") + "\n");
+      const line = await lines.next();
+      const bytes = Number(line.value);
+      if (line.done || !Number.isSafeInteger(bytes) || bytes <= 0)
+        throw new Error("Cannot read Chromium working set");
+      return bytes;
+    },
+    close() {
+      reader.stdin.end();
+    },
+  };
+}
+let workingSet: Awaited<ReturnType<typeof windowsWorkingSet>> | undefined;
 const test = base.extend({
   browser: [
     async ({ playwright }, use) => {
@@ -35,8 +77,12 @@ const test = base.extend({
       browserPid = server.process().pid ?? 0;
       const browser = await playwright.chromium.connect(server.wsEndpoint());
       try {
+        if (process.platform === "win32")
+          workingSet = await windowsWorkingSet(browser);
         await use(browser);
       } finally {
+        workingSet?.close();
+        workingSet = undefined;
         await browser.close();
         await server.close();
       }
@@ -46,8 +92,8 @@ const test = base.extend({
 });
 test.describe.configure({ mode: "default" });
 test.skip(
-  process.platform !== "linux",
-  "Process-tree RSS measurements use Linux ps.",
+  process.platform !== "linux" && process.platform !== "win32",
+  "Browser memory measurements require Linux ps or Windows PowerShell.",
 );
 const samplingTimers = new Set<ReturnType<typeof setInterval>>();
 test.afterEach(() => {
@@ -187,6 +233,28 @@ type Probe = {
   phases: string[];
 };
 // Browser process-tree RSS includes worker isolates, native parsing/image memory and UI.
+async function browserRss() {
+  if (workingSet) return workingSet.sample();
+  const { stdout } = await promisify(execFile)("ps", [
+    "-eo",
+    "pid=,ppid=,rss=",
+  ]);
+  const processes = stdout
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number));
+  const descendants = new Set([browserPid]);
+  let previous = -1;
+  while (previous !== descendants.size) {
+    previous = descendants.size;
+    for (const [pid, parent] of processes)
+      if (descendants.has(parent!)) descendants.add(pid!);
+  }
+  return processes.reduce(
+    (sum, [pid, , size]) => sum + (descendants.has(pid!) ? size! * 1024 : 0),
+    0,
+  );
+}
 async function measure(page: Page, info: TestInfo) {
   const cdp = await page.context().newCDPSession(page);
   let baseline = 0,
@@ -197,26 +265,7 @@ async function measure(page: Page, info: TestInfo) {
     if (sampling) return;
     sampling = true;
     try {
-      const { stdout } = await promisify(execFile)("ps", [
-        "-eo",
-        "pid=,ppid=,rss=",
-      ]);
-      const processes = stdout
-        .trim()
-        .split("\n")
-        .map((line) => line.trim().split(/\s+/).map(Number));
-      const descendants = new Set([browserPid]);
-      let previous = -1;
-      while (previous !== descendants.size) {
-        previous = descendants.size;
-        for (const [pid, parent] of processes)
-          if (descendants.has(parent!)) descendants.add(pid!);
-      }
-      const rss = processes.reduce(
-        (sum, [pid, , size]) =>
-          sum + (descendants.has(pid!) ? size! * 1024 : 0),
-        0,
-      );
+      const rss = await browserRss();
       baseline ||= rss;
       peakRss = Math.max(peakRss, rss);
       peakUiHeap = Math.max(

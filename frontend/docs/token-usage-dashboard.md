@@ -41,6 +41,11 @@ accounting or the first dashboard implementation.
   have partial persisted counters; providers that omit usage can leave gaps.
 - Cache-hit input tokens are a subset of input tokens, not an additional amount
   to add to total tokens. Model run counts are non-exclusive for multi-model runs.
+- `GET /api/console/outcomes` supplies verdict and review counts per model for the
+  same window and time zone, with the same retry after a 422. The table shows
+  each rate with its counts and a dash when nothing could be checked. Its model
+  is the one the run was started with, while the token table uses the name the
+  provider reported, so the two tables can name one model differently.
 - `GET /api/console/runs` supplies 20 rows per page and a `has_more` sentinel.
   All/error/timeout filters reset pagination. This history is independent of the
   chart's period. Offset pagination is live, not a snapshot.
@@ -64,7 +69,7 @@ empty reports remain distinct; failed requests never become fabricated zeroes.
 Query keys include owner and report filters. The authenticated workspace owns
 cache lifetime; consumed AbortSignals cancel obsolete reads. Switching period
 does not display the previous period as placeholder data. Only the first run
-page refreshes on focus/reconnect. Refresh explicitly reloads both panels.
+page refreshes on focus/reconnect. Refresh explicitly reloads every panel.
 
 ## Verification
 

@@ -286,6 +286,120 @@ async def test_real_run_lifecycle_and_automatic_followup(runtime):
 
 
 @pytest.mark.asyncio
+async def test_run_admission_rejects_a_model_the_data_policy_forbids(runtime):
+    from vassilflow_extension_api.agent_runs import AgentRunError
+
+    from vassilflow.config.app_config import AppConfig, set_app_config
+
+    runs, _, _, _, _ = runtime
+    models = [
+        {"name": "local-model", "use": "langchain_openai:ChatOpenAI", "model": "local-model", "locality": "local"},
+        {"name": "cloud-model", "use": "langchain_openai:ChatOpenAI", "model": "cloud-model"},
+    ]
+    set_app_config(AppConfig.model_validate({"sandbox": {"use": "vassilflow.sandbox.local:LocalSandboxProvider"}, "models": models, "model_policy": {"data_policy": "local_only"}}))
+    thread = await runs.create_thread(thread_id="data-policy")
+    message = {"messages": [{"role": "user", "content": "hi"}]}
+    # Refused at admission with the reason, before a run exists, instead of failing inside the run.
+    with pytest.raises(AgentRunError) as rejected:
+        await runs.start(thread_id=thread, input=message, context={"model_name": "cloud-model"})
+    assert rejected.value.status_code == 400 and "local_only" in str(rejected.value)
+    allowed = await runs.start(thread_id=thread, input=message, context={"model_name": "local-model"})
+    assert (await runs.wait(thread_id=thread, run_id=allowed.run_id, timeout=5)).status == "success"
+
+
+class PolicyProjects:
+    """Projects by ID and data policy, read the way the policy lookup reads them."""
+
+    def __init__(self, **policies):
+        self.policies, self.fail = policies, False
+
+    async def get(self, project_id, **_):
+        if self.fail:
+            raise RuntimeError("database is locked")
+        return {"id": project_id, "status": "active", "data_policy": self.policies[project_id]} if project_id in self.policies else None
+
+
+@pytest.mark.asyncio
+async def test_a_local_only_project_governs_every_model_its_run_can_reach(runtime):
+    import asyncio
+    from contextvars import copy_context
+
+    from app.gateway.routers.threads import ThreadCreateRequest
+    from vassilflow.config.app_config import AppConfig, set_app_config
+    from vassilflow.models.data_policy import THREAD_POLICY_PROJECTS_KEY, ModelDataPolicyError, local_only_project
+    from vassilflow.models.factory import create_chat_model
+
+    runs, state, _, _, _ = runtime
+    models = [
+        {"name": "cloud-model", "use": "langchain_openai:ChatOpenAI", "model": "cloud-model", "api_key": "synthetic-test-key"},
+        {"name": "local-model", "use": "langchain_openai:ChatOpenAI", "model": "local-model", "api_key": "synthetic-test-key", "base_url": "http://127.0.0.1:1/v1", "locality": "local"},
+    ]
+    config = AppConfig.model_validate({"sandbox": {"use": "vassilflow.sandbox.local:LocalSandboxProvider"}, "models": models})
+    set_app_config(config)
+    state.project_repo = PolicyProjects(secret="local_only", open=None)
+    build = lambda name: create_chat_model(name, app_config=config, attach_tracing=False)  # noqa: E731
+    seen, children = [], []
+
+    def outcome(call):
+        try:
+            return "built" if call() is not None else None
+        except ModelDataPolicyError as exc:
+            assert "the data policy of this chat's project" in str(exc)
+            return "refused"
+
+    async def observe(messages, rt):
+        if messages[-1].content == "probe":
+            # The run itself, a copied context (subagents) and a worker thread (titles, summaries).
+            contexts = (lambda f: f(), copy_context().run)
+            seen.append([outcome(lambda run=run: run(lambda: build(None))) for run in contexts] + [await asyncio.to_thread(outcome, lambda: build("cloud-model")), outcome(lambda: build("local-model"))])
+            child = await runs.create_thread(thread_id=f"child-{messages[-1].id}")
+            children.append(child)
+            seen[-1].append((await state.thread_store.get(child, user_id=None))["metadata"].get(THREAD_POLICY_PROJECTS_KEY))
+
+    state.observe_model_request = observe
+    message = {"messages": [{"role": "user", "content": "probe"}]}
+
+    async def run(thread_id, **context):
+        started = await runs.start(thread_id=thread_id, input=message, context=context or None)
+        assert (await runs.wait(thread_id=thread_id, run_id=started.run_id, timeout=10)).status == "success"
+
+    secret = await runs.create_thread(thread_id="secret-copy", policy_projects=["open", "secret"])
+    # Named models are refused at admission, for the lead and for its subagents.
+    for context in ({"model_name": "cloud-model"}, {"model_name": "local-model", "subagent_enabled": True, "subagent_model_name": "cloud-model"}):
+        with pytest.raises(AgentRunError) as rejected:
+            await runs.start(thread_id=secret, input=message, context=context)
+        assert rejected.value.status_code == 400 and "local_only" in str(rejected.value)
+    await run(secret, model_name="local-model")
+    refused = ["refused", "refused", "refused", "built"]
+    assert seen.pop() == [*refused, ["secret"]]
+    # The thread that run created is held to the policy too, without a named model.
+    await run(children[0])
+    assert seen.pop()[:4] == refused
+    # The policy ends with the run, and other threads never had it.
+    assert local_only_project() is None
+    other = await runs.create_thread(thread_id="open-copy", policy_projects=["open"])
+    await run(other, model_name="cloud-model")
+    assert seen.pop() == ["built"] * 4 + [None]
+    # A side chat quotes its parent, so the parent's project restricts it, and it stays restricted.
+    side = await runs.create_thread(thread_id="side-chat")
+    link = {"vassilflow_sidecar": True, "parent_thread_id": secret}
+    await state.thread_store.update_metadata(side, link, user_id=None)
+    await run(side)
+    assert seen.pop()[:4] == refused
+    await state.thread_store.update_metadata(side, {**link, "parent_thread_id": "deleted"}, user_id=None)
+    await run(side)
+    assert seen.pop()[:4] == refused
+    # The owner lifts it; a policy that cannot be read refuses instead of guessing.
+    state.project_repo.policies["secret"] = None
+    await run(secret, model_name="cloud-model")
+    state.project_repo.fail = True
+    with pytest.raises(AgentRunError) as unreadable:
+        await runs.start(thread_id=secret, input=message)
+    assert unreadable.value.status_code == 503
+    assert ThreadCreateRequest(metadata={THREAD_POLICY_PROJECTS_KEY: [], "kept": 1}).metadata == {"kept": 1}
+
+
+@pytest.mark.asyncio
 async def test_team_artifact_import_is_authorized_idempotent_and_confined(runtime):
     import asyncio
     import hashlib
@@ -478,6 +592,61 @@ async def test_real_interrupt_resume_conflict_and_cancel(runtime):
     assert (await runs.get(thread_id=thread, run_id=active.run_id)).status == "running"
     await runs.cancel(thread_id=thread, run_id=active.run_id)
     assert (await runs.wait(thread_id=thread, run_id=active.run_id, timeout=5)).status == "interrupted"
+
+
+@pytest.mark.asyncio
+async def test_a_host_run_waits_for_a_cancelled_run_that_is_still_ending(runtime, monkeypatch):
+    import asyncio
+
+    from app.gateway import extension_agent_runs as module
+
+    runs, state, _, _, _ = runtime
+    entered, ended = asyncio.Event(), []
+
+    async def slow_to_end(messages, _):
+        if messages[-1].content != "slow":
+            return
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.5)
+            ended.append("late write")
+            raise
+
+    state.observe_model_request = slow_to_end
+    ask = lambda text: {"messages": [{"role": "user", "content": text}]}  # noqa: E731
+    thread = await runs.create_thread(thread_id="slow-end")
+    first = await runs.start(thread_id=thread, input=ask("slow"))
+    await asyncio.wait_for(entered.wait(), 5)
+    await runs.cancel(thread_id=thread, run_id=first.run_id)
+    # The status is final already, but the run has not let go of the thread.
+    assert (await runs.get(thread_id=thread, run_id=first.run_id)).status == "interrupted" and not ended
+    monkeypatch.setattr(module, "_BUSY_THREAD_SECONDS", 0)
+    with pytest.raises(AgentRunError, match="active run"):
+        await module.start_when_free(lambda: runs.start_host_run(thread_id=thread, input=ask("next")))
+    monkeypatch.setattr(module, "_BUSY_THREAD_SECONDS", 20)
+    second = await module.start_when_free(lambda: runs.start_host_run(thread_id=thread, input=ask("next")))
+    assert ended == ["late write"]
+    assert (await runs.wait(thread_id=thread, run_id=second.run_id, timeout=5)).status == "success"
+
+    # After a timeout the files are read next, so the cancelled run must have stopped writing.
+    entered.clear()
+    third = await module.start_when_free(lambda: runs.start_host_run(thread_id=thread, input=ask("slow")))
+    await asyncio.wait_for(entered.wait(), 5)
+    await runs.cancel_and_drain(thread_id=thread, run_id=third.run_id)
+    assert ended == ["late write"] * 2
+
+    # Any other rejection is final.
+    calls = []
+
+    async def refused():
+        calls.append(1)
+        raise AgentRunError(409, "This item is archived")
+
+    with pytest.raises(AgentRunError, match="archived"):
+        await module.start_when_free(refused)
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
@@ -1907,6 +2076,70 @@ async def test_coordinator_replans_after_restart_before_submission(worker_gatewa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("requested", "expected"), [("chosen-model", "chosen-model"), (None, "default-model"), ("removed-model", "default-model")])
+async def test_coordinator_plans_with_the_tasks_model_and_authorizes_that_model(worker_gateway, monkeypatch, requested, expected):
+    from langchain_core.messages import AIMessage
+
+    from vassilflow.config.app_config import AppConfig, get_app_config, set_app_config
+    from vassilflow.config.model_config import ModelConfig
+
+    client, runs, _, _, _ = worker_gateway
+    configured = [ModelConfig(name=name, display_name=name, use="langchain_openai:ChatOpenAI", model=name) for name in ("default-model", "chosen-model")]
+    # model_copy(update=...) would keep the old name index, so validate a new config.
+    set_app_config(AppConfig.model_validate({**get_app_config().model_dump(), "models": [item.model_dump() for item in configured]}))
+    model = Mock()
+    model.bind_tools.return_value.ainvoke = AsyncMock(return_value=AIMessage(content="", tool_calls=[{"name": "submit_task_decision", "id": "decision", "args": {"tasks": [{"key": "draft", "objective": "Write a draft"}]}}]))
+    built, authorized, asked = [], [], []
+
+    def build(**kwargs):
+        built.append(kwargs.get("name"))
+        return model
+
+    def authorize(user, model_name, **kwargs):
+        authorized.append(model_name)
+
+    def model_request(assistant_id, settings, **kwargs):
+        asked.append(assistant_id)
+        return requested
+
+    monkeypatch.setattr("app.gateway.coordinator_agent.create_chat_model", build)
+    monkeypatch.setattr("app.gateway.coordinator_agent.planner_model_request", model_request)
+    monkeypatch.setattr("app.gateway.authz.authorize_model_use", authorize)
+    started = (await client.post("/api/coordination/tasks", json={"request_id": f"model-{requested}", "coordinator": True, "objective": "Write a draft"})).raise_for_status().json()
+    planner = await runs.wait(thread_id=started["assignment"]["thread_id"], run_id=started["execution"]["run_id"], timeout=8)
+    assert planner.status == "success"
+    assert asked == ["lead_agent"]
+    # The planner used to build models[0] and check model:use on it, whatever model the task's Agent runs on.
+    # An unknown name falls back to the default, as it does for the Worker lead agent.
+    assert built == [expected]
+    assert authorized == [expected]
+
+
+def test_planner_model_request_follows_the_worker_precedence(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.gateway.coordinator_agent import planner_model_request
+
+    agents = {"reviewer": SimpleNamespace(model="review-model"), "plain": SimpleNamespace(model=None)}
+
+    def load(name, *, user_id):
+        assert user_id == "owner"
+        if name not in agents:
+            raise FileNotFoundError(name)
+        return agents[name]
+
+    monkeypatch.setattr("vassilflow.config.agents_config.load_agent_config", load)
+    monkeypatch.setattr("vassilflow.config.builtin_agents.get_builtin_agent", lambda name: None)
+    request = lambda assistant_id, settings=None: planner_model_request(assistant_id, settings, user_id="owner", app_config=None)  # noqa: E731
+    assert request("reviewer", {"model_name": "task-model"}) == "task-model"
+    assert request("reviewer") == "review-model"
+    assert request("plain") is None
+    assert request("missing") is None
+    assert request("lead_agent") is None
+    assert request("not a valid name!") is None
+
+
+@pytest.mark.asyncio
 async def test_coordinator_redacts_user_text_in_both_planning_calls(worker_gateway, monkeypatch):
     from langchain_core.messages import AIMessage, HumanMessage
 
@@ -2028,6 +2261,46 @@ async def test_coordinator_does_not_admit_dependents_of_unsuccessful_prerequisit
             assert task["status"] == "failed"
             child = (await client.get(f"{url}/{task['id']}")).raise_for_status().json()
             assert child["execution"] is None
+
+
+@pytest.mark.asyncio
+async def test_coordinator_does_not_admit_dependents_of_a_prerequisite_whose_verdict_failed(worker_gateway, monkeypatch):
+    from langchain_core.messages import AIMessage
+
+    client, runs, state, _, _ = worker_gateway
+
+    async def research(prompt, runtime):
+        assert prompt == "Find sources"
+
+    state.present_worker_report = research
+    model = Mock()
+    tasks = [
+        {"key": "research", "objective": "Find sources"},
+        {"key": "report", "objective": "Write the report", "depends_on": ["research"]},
+    ]
+    model.bind_tools.return_value.ainvoke = AsyncMock(return_value=AIMessage(content="", tool_calls=[{"name": "submit_task_decision", "id": "decision", "args": {"tasks": tasks}}]))
+    monkeypatch.setattr("app.gateway.coordinator_agent.create_chat_model", lambda **_: model)
+    monkeypatch.setattr("app.gateway.coordination_workers.RECOVERY_INTERVAL", 0.1)
+    checked = []
+
+    async def failed_verdict(self, *, thread_id, run_id):
+        # The run ended success, but its stored verdict says the output does not parse.
+        checked.append(run_id)
+        return "Run verification: failed (syntax_errors); files that do not parse: /w/app.js"
+
+    monkeypatch.setattr(type(runs), "coordination_verification_block", failed_verdict)
+    state.coordination_workers.start_recovery()
+    url = "/api/coordination/tasks"
+    root = (await client.post(url, json={"request_id": "verdict-gate", "coordinator": True, "objective": "Research and write a report"})).raise_for_status().json()
+    final = await _wait_for_worker(client, root["task"]["id"], "task", "status", "failed")
+    research_task = next(task for task in final["children"] if task["objective"] == "Find sources")
+    report_task = next(task for task in final["children"] if task["objective"] == "Write the report")
+    assert research_task["status"] == "failed" and report_task["status"] == "failed"
+    research_view = (await client.get(f"{url}/{research_task['id']}")).raise_for_status().json()
+    assert research_view["execution"]["status"] == "verification_failed"
+    assert "syntax_errors" in research_view["execution"]["result_text"]
+    assert (await client.get(f"{url}/{report_task['id']}")).raise_for_status().json()["execution"] is None
+    assert checked
 
 
 @pytest.mark.asyncio
@@ -3436,6 +3709,7 @@ async def completed_background_worker(worker_gateway):
     from langchain_core.outputs import ChatGeneration, LLMResult
 
     from vassilflow.coordination_runtime import BackgroundTaskRequest
+    from vassilflow.models.data_policy import THREAD_POLICY_PROJECTS_KEY
     from vassilflow.persistence.thread_meta.sql import ThreadMetaRepository
 
     _, runs, state, entered, owner = worker_gateway
@@ -3453,6 +3727,8 @@ async def completed_background_worker(worker_gateway):
     source = await runs.start(thread_id=parent, input={"messages": [{"role": "user", "content": "wait"}]})
     await asyncio.wait_for(entered.wait(), 30)
     thread = await state.thread_store.get(parent, user_id=owner)
+    # The worker's instructions come from this chat, so its thread keeps the chat's data policy.
+    await state.thread_store.update_metadata(parent, {THREAD_POLICY_PROJECTS_KEY: ["source-project"]}, user_id=owner)
     view = await service.start_background(BackgroundTaskRequest(owner, parent, source.run_id, "child", "assistant-child", "Report", "Build report", "lead_agent", runs, thread["incarnation"], {}, {}, None))
     task_id = view["task"]["id"]
     await service.recover_once()
@@ -3461,6 +3737,8 @@ async def completed_background_worker(worker_gateway):
     finished = await service.repo.view(owner, task_id)
     assert finished["task"]["status"] == "succeeded"
     assert finished["result_summary"] == "Report is ready"
+    workers = [row for row in await state.thread_store.search(user_id=owner, limit=20) if row["thread_id"].startswith("coord-worker-")]
+    assert [row["metadata"][THREAD_POLICY_PROJECTS_KEY] for row in workers] == [["source-project"]]
     source_run = await state.run_manager.get(source.run_id, user_id=owner)
     state.release_worker.set()
     await asyncio.wait_for(asyncio.shield(source_run.task), 30)
@@ -4107,7 +4385,7 @@ async def test_worker_wakeup_waits_for_parent_reply_or_discards_replaced_parent(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("stop_reason", "run_status", "execution_status"),
-    [("recursion_capped", "error", "error"), ("model_length_capped", "success", "stopped")],
+    [("recursion_capped", "error", "error"), ("model_length_capped", "error", "error")],
 )
 async def test_background_worker_failure_reaches_parent_wakeup_tool_and_reference(worker_gateway, monkeypatch, stop_reason, run_status, execution_status):
     import asyncio

@@ -75,6 +75,7 @@ for (const agentName of [undefined, "researcher"]) {
     await expect(
       page.getByRole("button", { name: "Send", exact: true }),
     ).toBeEnabled();
+    await expect(page).toHaveURL((url) => url.pathname === pathname);
     await page.keyboard.press("ControlOrMeta+k");
     const dialog = page.getByRole("dialog", { name: "Search conversations" });
     await dialog.getByPlaceholder("Search titles and messages…").fill("older");
@@ -93,6 +94,7 @@ for (const agentName of [undefined, "researcher"]) {
     await expect(page).not.toHaveURL(/message=old/);
     await expect(page.getByTestId("search-message-window")).toHaveCount(0);
     await expect(page.getByText("second turn", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === pathname);
   });
 }
 

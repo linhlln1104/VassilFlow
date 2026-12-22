@@ -5,6 +5,11 @@ BACKEND_SANDBOX_HOME := $(abspath $(CURDIR)/sandbox)
 install:
 	uv sync --locked
 
+ifeq ($(OS),Windows_NT)
+# The default Windows reload loop cannot start subprocesses.
+dev: export UVICORN_LOOP ?= asyncio:ProactorEventLoop
+endif
+
 dev:
 	mkdir -p "$(VASSILFLOW_HOME)" "$(BACKEND_SANDBOX_HOME)"
 	PYTHONPATH=. PYTHONIOENCODING=utf-8 PYTHONUTF8=1 VASSILFLOW_HOME="$(VASSILFLOW_HOME)" uv run --locked uvicorn app.gateway.app:app --host 127.0.0.1 --port 8001 \

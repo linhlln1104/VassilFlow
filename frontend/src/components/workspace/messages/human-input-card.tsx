@@ -760,7 +760,10 @@ export function ToolApprovalCard({
               <p className="text-muted-foreground text-sm leading-6">
                 {copy.description}
               </p>
-              {request.transport === "live" ? (
+              {request.transport === "live" &&
+              !request.actions.some(
+                (action) => action.source?.kind === "windows_project",
+              ) ? (
                 <p className="text-muted-foreground text-xs">
                   {copy.childApproval}
                 </p>
@@ -889,43 +892,49 @@ export function ToolApprovalCard({
                       ) : null}
                     </div>
                   </div>
-                  <ToolCallDetails
-                    args={args}
-                    callId={action.tool_call_id}
-                    name={action.tool_name}
-                    pendingResultLabel={copy.waiting}
-                  >
-                    {replacements.length > 0 ? (
-                      <div className="grid gap-2">
-                        {replacements.map(({ old_str, new_str }, index) => (
-                          <div
-                            className="grid gap-2"
-                            data-testid="approval-diff"
-                            key={index}
-                          >
-                            <pre className="bg-destructive/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
-                              {old_str
-                                .split("\n")
-                                .map((line) => `- ${line}`)
-                                .join("\n")}
-                            </pre>
-                            <pre className="bg-primary/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
-                              {new_str
-                                .split("\n")
-                                .map((line) => `+ ${line}`)
-                                .join("\n")}
-                            </pre>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-                  </ToolCallDetails>
+                  {action.source?.kind === "windows_project" ? (
+                    <pre className="bg-muted mt-2 max-h-64 overflow-auto rounded p-2 font-mono text-xs break-all whitespace-pre-wrap">
+                      {JSON.stringify(args, null, 2)}
+                    </pre>
+                  ) : (
+                    <ToolCallDetails
+                      args={args}
+                      callId={action.tool_call_id}
+                      name={action.tool_name}
+                      pendingResultLabel={copy.waiting}
+                    >
+                      {replacements.length > 0 ? (
+                        <div className="grid gap-2">
+                          {replacements.map(({ old_str, new_str }, index) => (
+                            <div
+                              className="grid gap-2"
+                              data-testid="approval-diff"
+                              key={index}
+                            >
+                              <pre className="bg-destructive/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
+                                {old_str
+                                  .split("\n")
+                                  .map((line) => `- ${line}`)
+                                  .join("\n")}
+                              </pre>
+                              <pre className="bg-primary/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
+                                {new_str
+                                  .split("\n")
+                                  .map((line) => `+ ${line}`)
+                                  .join("\n")}
+                              </pre>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </ToolCallDetails>
+                  )}
                   {action.reason ? (
                     <p className="text-muted-foreground mt-2 text-sm">
                       {action.reason}
                     </p>
                   ) : null}
-                  {action.args ? (
+                  {action.args && action.source?.kind !== "windows_project" ? (
                     <details className="mt-2 text-xs">
                       <summary>{copy.fullArguments}</summary>
                       <pre className="max-h-80 overflow-auto whitespace-pre-wrap">

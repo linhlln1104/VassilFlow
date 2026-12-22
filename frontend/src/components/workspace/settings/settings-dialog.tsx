@@ -6,6 +6,7 @@ import {
   CableIcon,
   InfoIcon,
   BrainIcon,
+  GaugeIcon,
   PaletteIcon,
   UserCogIcon,
   UsersRoundIcon,
@@ -85,6 +86,13 @@ const UserSettingsPage = dynamic(
     import("./user-settings-page").then((module) => module.UserSettingsPage),
   { loading: SettingsPageLoading },
 );
+const HarnessSettingsPage = dynamic(
+  () =>
+    import("./harness-settings-page").then(
+      (module) => module.HarnessSettingsPage,
+    ),
+  { loading: SettingsPageLoading },
+);
 const AboutSettingsPage = dynamic(
   () =>
     import("./about-settings-page").then((module) => module.AboutSettingsPage),
@@ -100,6 +108,7 @@ export type SettingsSection =
   | "memory"
   | "subagents"
   | "notification"
+  | "harness"
   | "about";
 
 type SettingsDialogProps = React.ComponentProps<typeof Dialog> & {
@@ -159,6 +168,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
         label: t.settings.sections.subagents,
         icon: UsersRoundIcon,
       },
+      {
+        id: "harness",
+        label: t.settings.sections.harness,
+        icon: GaugeIcon,
+      },
       { id: "about", label: t.settings.sections.about, icon: InfoIcon },
     ];
     // User management is meaningless (and confusing) for non-admins, so the
@@ -182,6 +196,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     t.settings.sections.memory,
     t.settings.sections.subagents,
     t.settings.sections.notification,
+    t.settings.sections.harness,
     t.settings.sections.about,
   ]);
   // A `?settings=<section>` deep link (or a stale dialog store) can activate
@@ -242,6 +257,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               {activeId === "subagents" && <SubagentSettingsPage />}
               {activeId === "notification" && <NotificationSettingsPage />}
               {activeId === "channels" && <ChannelsSettingsPage />}
+              {activeId === "harness" && <HarnessSettingsPage />}
               {activeId === "about" && <AboutSettingsPage />}
             </div>
           </ScrollArea>

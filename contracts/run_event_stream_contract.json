@@ -130,6 +130,67 @@
       "notes": "Authoritative terminal business outcome, confirmed as a run-scoped singleton. Owner Workers emit recovered=false; confirmed recovery takeover emits recovered=true only when creating a missing terminal, guarded by the current Run lifecycle inside the event-store mutation fence. An existing matching event retains its original recovered marker. This does not redefine root-invocation run.end, prove complete producer coverage, or guarantee publication after every terminal commit. Historical sealed records need not contain this additive event."
     },
     {
+      "event_type": "run.verification",
+      "category": "outputs",
+      "producer": "run_agent() finalization, after the Evidence Receipt, from evidence WriteCheckMiddleware recorded in the runtime context",
+      "identity": ["thread_id", "run_id", "event_type"],
+      "content_schema": {
+        "type": "object",
+        "required": ["schema_version", "verdict", "reasons", "status"],
+        "properties": {
+          "schema_version": {"type": "integer", "const": 1},
+          "verdict": {"enum": ["success", "failed", "partial", "unverified", "interrupted"]},
+          "reasons": {"type": "array", "items": {"type": "string"}},
+          "status": {"enum": ["success", "error", "interrupted", "timeout"]},
+          "stop_reason": {"type": ["string", "null"]},
+          "files_written": {"type": "integer"},
+          "files_checked": {"type": "integer"},
+          "files_failing": {"type": "array"},
+          "files_failing_count": {"type": "integer"},
+          "tests": {"type": "object"}
+        },
+        "additionalProperties": true
+      },
+      "metadata_schema": {"type": "object", "additionalProperties": true},
+      "notes": "Run-scoped singleton through put_if_absent, written only by the owning worker. The verdict comes from harness-recorded evidence (post-write syntax checks and test runs), never from the model's report. A paused waiting_for_input run, a fenced worker, write_check.verdict_enabled=false and runs before this event existed leave none; GET /api/threads/{thread_id}/runs/{run_id}/verification then reports recorded=false."
+    },
+    {
+      "event_type": "run.model_choice",
+      "category": "trace",
+      "producer": "run_agent(), after the agent is assembled and before the graph starts",
+      "identity": ["thread_id", "run_id", "event_type"],
+      "content_schema": {
+        "type": "object",
+        "required": ["schema_version", "strategy", "applied", "model", "reason", "notes", "considered"],
+        "properties": {
+          "schema_version": {"type": "integer", "const": 1},
+          "strategy": {"enum": ["auto", "economy", "balanced", "performance", "local_only", "custom"]},
+          "applied": {"enum": ["economy", "balanced", "performance", "local_only", "custom"]},
+          "model": {"type": "string"},
+          "reason": {"type": "string"},
+          "notes": {"type": "array", "items": {"type": "string"}},
+          "considered": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["model", "quality", "price", "currency", "local", "excluded"],
+              "properties": {
+                "model": {"type": "string"},
+                "quality": {"type": ["integer", "null"]},
+                "price": {"type": ["number", "null"]},
+                "currency": {"type": ["string", "null"]},
+                "local": {"type": "boolean"},
+                "excluded": {"type": ["string", "null"]}
+              }
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "metadata_schema": {"type": "object", "additionalProperties": true},
+      "notes": "Run-scoped singleton through put_if_absent, written only when a strategy of model_policy.routing picked the model. It names only models that the run's owner may use. A run that names its model, and every run while routing is off, leaves none; GET /api/threads/{thread_id}/model-choice then reports choice=null."
+    },
+    {
       "event_type": "run.error",
       "category": "error",
       "producer": "RunJournal.on_chain_error()",
@@ -458,7 +519,7 @@
       "pattern": "middleware:{tag}",
       "category": "middleware",
       "producer": "RunJournal.record_middleware(tag, ...)",
-      "known_tags": ["guardrail", "loop_detection", "safety_termination", "skill_activation", "skill_secrets", "tool_promotion", "tool_progress", "summarize"],
+      "known_tags": ["guardrail", "loop_detection", "safety_termination", "skill_activation", "skill_secrets", "tool_promotion", "tool_progress", "progress_guard", "summarize"],
       "event_type_schema": {
         "type": "string",
         "pattern": "^middleware:",

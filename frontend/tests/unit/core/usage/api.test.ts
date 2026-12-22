@@ -7,7 +7,11 @@ rs.mock("@/core/config", () => ({
 }));
 
 import { GatewayApiError } from "@/core/api/errors";
-import { fetchUsage, fetchUsageRuns } from "@/core/usage/api";
+import {
+  fetchModelOutcomes,
+  fetchUsage,
+  fetchUsageRuns,
+} from "@/core/usage/api";
 
 const timezone = { name: "Asia/Shanghai", offsetMinutes: 480 };
 
@@ -105,3 +109,19 @@ test.each([403, 404, 503])(
     await expect(fetchUsageRuns(0, "all")).rejects.toMatchObject({ status });
   },
 );
+
+test("reads outcomes for the same window and time zone fallback as usage", async () => {
+  const outcome = { model: "model-a", runs: 2 };
+  mocks.fetch
+    .mockResolvedValueOnce(new Response(null, { status: 422 }))
+    .mockResolvedValueOnce(Response.json({ models: [outcome] }))
+    .mockResolvedValueOnce(Response.json({}));
+  await expect(fetchModelOutcomes(30, timezone)).resolves.toEqual([outcome]);
+  const url = new URL(mocks.fetch.mock.calls[1]![0] as string);
+  expect(url.pathname).toBe("/api/console/outcomes");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    days: "30",
+    tz_offset_minutes: "480",
+  });
+  await expect(fetchModelOutcomes(30, timezone)).resolves.toEqual([]);
+});

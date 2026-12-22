@@ -204,6 +204,41 @@ def test_peer_user_scoped_reset_invalidates_only_that_user(shared_config, monkey
         assert (id(config), "bob") in prompt_module._enabled_skills_by_config_cache
 
 
+@pytest.mark.parametrize("warm", [False, True])
+def test_user_skill_cache_tracks_unreadable_settings_and_recovery(user_skill_catalog, tmp_path: Path, warm: bool) -> None:
+    config = user_skill_catalog.config
+    user_skill_catalog.write_skill("alice", "Private description")
+    _write_public_skill(tmp_path / "skills", "public-skill", "Public description")
+    states = _user_custom_dir(tmp_path, "alice").parent / "_skill_states.json"
+
+    def enabled():
+        return {skill.name for skill in prompt_module.get_enabled_skills_for_config(config, user_id="alice")}
+
+    if warm:
+        assert enabled() == {"public-skill", "changed-skill"}
+    states.write_text("{", encoding="utf-8")
+    assert enabled() == {"public-skill"}
+    prompt = prompt_module.get_skills_prompt_section(app_config=config, user_id="alice")
+    assert "changed-skill" not in prompt.split("</available_skills>")[0]
+    assert "changed-skill" in prompt.split("<disabled_skills>")[1]
+
+    # Recovery needs no marker or process restart. A healthy hit must still
+    # avoid scanning the catalog for unpublished edits.
+    states.write_text("{}", encoding="utf-8")
+    assert enabled() == {"public-skill", "changed-skill"}
+    user_skill_catalog.write_skill("alice", "Unpublished description")
+    skills = prompt_module.get_enabled_skills_for_config(config, user_id="alice")
+    assert next(s.description for s in skills if s.name == "changed-skill") == "Private description"
+
+
+def test_default_user_cache_is_distinct_from_global_storage(user_skill_catalog) -> None:
+    config = user_skill_catalog.config
+    user_skill_catalog.write_skill("default", "Default user's private skill")
+    assert prompt_module.get_enabled_skills_for_config(config) == []
+    assert [s.name for s in prompt_module.get_enabled_skills_for_config(config, user_id="default")] == ["changed-skill"]
+    assert prompt_module.get_enabled_skills_for_config(config) == []
+
+
 def test_local_user_refresh_prevents_in_flight_cache_refill(user_skill_catalog, monkeypatch, tmp_path: Path) -> None:
     config = user_skill_catalog.config
     other_config = _skills_config(tmp_path / "skills")

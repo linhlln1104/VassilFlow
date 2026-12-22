@@ -76,6 +76,7 @@ class ProjectRepository:
         name: str,
         instructions: str = "",
         presentation: dict | None = None,
+        data_policy: str | None = None,
         user_id: str | None | _AutoSentinel = AUTO,
     ) -> dict:
         resolved_user_id = resolve_user_id(user_id, method_name="ProjectRepository.create")
@@ -87,6 +88,7 @@ class ProjectRepository:
             instructions=instructions,
             presentation=presentation or {},
             status="active",
+            data_policy=data_policy,
             created_at=now,
             updated_at=now,
         )
@@ -130,6 +132,7 @@ class ProjectRepository:
         instructions: str | None = None,
         expected_instructions: str | None = None,
         presentation: dict | None = None,
+        data_policy: Literal["any", "local_only"] | None = None,
         user_id: str | None | _AutoSentinel = AUTO,
     ) -> dict | None:
         resolved_user_id = resolve_user_id(user_id, method_name="ProjectRepository.patch")
@@ -148,6 +151,8 @@ class ProjectRepository:
                 row.instructions = instructions
             if presentation is not None:
                 row.presentation = presentation
+            if data_policy is not None:
+                row.data_policy = None if data_policy == "any" else data_policy
             await session.commit()
             await session.refresh(row)
             return self._row_to_dict(row)

@@ -1285,6 +1285,20 @@ export function mockLangGraphAPI(
     return route.fallback();
   });
 
+  // Opening a chat also fetches background tasks for that thread.
+  void page.route("**/api/threads/*/coordination-tasks?**", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const { searchParams } = new URL(route.request().url());
+    return route.fulfill({
+      json: {
+        tasks: [],
+        total: 0,
+        limit: Number(searchParams.get("limit") ?? 100),
+        offset: Number(searchParams.get("offset") ?? 0),
+      },
+    });
+  });
+
   // Thread search — sidebar thread list & chats list page
   void page.route(/\/api\/(?:langgraph\/)?threads\/search$/, async (route) => {
     let body = sortThreadSearchResults(threads).map(threadSearchResult);
@@ -2329,12 +2343,14 @@ export function mockLangGraphAPI(
       const goal = existingThread?.goal ?? fallbackGoal;
       const goalOutcome = existingThread?.goal_outcome ?? null;
       upsertThread({
+        ...existingThread,
         thread_id: threadId,
-        title: threadId === MOCK_SIDECAR_THREAD_ID ? "Side chat" : "New Chat",
+        title:
+          existingThread?.title ??
+          (threadId === MOCK_SIDECAR_THREAD_ID ? "Side chat" : "New Chat"),
         updated_at: new Date().toISOString(),
         goal,
         goal_outcome: goalOutcome,
-        metadata: existingThread?.metadata,
         messages: mockStreamMessages(route),
       });
       // Values frames carry every set channel and no key for an unset one.
@@ -2464,6 +2480,12 @@ export function mockLangGraphAPI(
 
   void page.route("**/api/mcp/personal/config", (route) =>
     route.fulfill({ json: { mcp_servers: {} } }),
+  );
+
+  void page.route("**/api/mcp/user-oauth", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { connections: [] } })
+      : route.fallback(),
   );
 
   // Skills list — capability center and slash autocomplete

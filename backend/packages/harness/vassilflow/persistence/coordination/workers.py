@@ -27,7 +27,7 @@ WORKER_CHECKPOINT_RUN = "_coordination_checkpoint_run"
 WAKEUP_KEY_PREFIX = "coord-wakeup:"
 WAKEUP_PARENT_RUN_METADATA = "_coordination_parent_run_id"
 WAITING_EXECUTIONS = ("waiting_for_input", WAITING_FOR_CLARIFICATION)
-TERMINAL_EXECUTIONS = frozenset({"success", "error", "stopped", "delivery_failed", "admission_failed", "superseded", "timeout", "interrupted"})
+TERMINAL_EXECUTIONS = frozenset({"success", "error", "stopped", "delivery_failed", "verification_failed", "admission_failed", "superseded", "timeout", "interrupted"})
 WORKER_SHUTDOWN = "coordination_gateway_shutdown"
 INPUT_SOURCES = {"input": "task_api", "resume": "task_api", "chat": "worker_chat", "run-input": "run_input"}
 

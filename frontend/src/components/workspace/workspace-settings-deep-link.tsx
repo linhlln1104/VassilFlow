@@ -20,6 +20,7 @@ const SETTINGS_SECTIONS: Record<SettingsSection, true> = {
   memory: true,
   subagents: true,
   notification: true,
+  harness: true,
   about: true,
 };
 

@@ -173,6 +173,28 @@ class TestGenerator:
         assert generator.metrics()["success"] == 1
         assert generator.metrics()["eligible"] == 1
 
+    async def test_the_summary_call_runs_under_the_projects_data_policy(self, repos, text_file, monkeypatch):
+        from vassilflow.models.data_policy import local_only_project
+
+        sf, projects, docs = repos
+        project, _ = await _shelf_row(projects, docs)
+        _patch_source(monkeypatch, (text_file, None))
+        seen = []
+
+        async def model(**kwargs):
+            seen.append(local_only_project())
+            return _result("" if len(seen) == 1 else "A summary")
+
+        monkeypatch.setattr(summaries, "run_oneshot_llm_detailed", model)
+        generator = SummaryGenerator(session_factory=sf, paths=None, app_config=_app_config())
+        await generator.start()
+        for policy in ("local_only", "any"):
+            await projects.patch(project["id"], data_policy=policy, user_id="u1")
+            generator.enqueue(document_id="doc-1", project_id=project["id"], user_id="u1")
+            await _drain(generator)
+        await generator.stop()
+        assert seen == [project["id"], None]
+
     async def test_ineligible_source_skips_without_model_call(self, repos, monkeypatch):
         sf, projects, docs = repos
         await _shelf_row(projects, docs)

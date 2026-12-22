@@ -23,9 +23,16 @@ test("archive keeps the open conversation, supports undo and restores from the a
       },
     ],
   });
+  // The page can finish parsing before the sidebar fetches its first list.
+  const initialList = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/api\/(?:langgraph\/)?threads\/search$/.test(response.url()),
+  );
   await page.goto(`/workspace/chats/${CHAT}`, {
     waitUntil: "domcontentloaded",
   });
+  expect((await initialList).ok()).toBe(true);
   const sidebarLink = page.locator(
     `a[data-sidebar="menu-button"][href="/workspace/chats/${CHAT}"]`,
   );

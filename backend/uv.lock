@@ -4135,6 +4135,7 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/95/4f/df90bde103703cd052fd76ad7bddfcb9a4f908ab6c940ad05fdb3997e173/quickjs-1.19.4-cp312-cp312-macosx_10_9_universal2.whl", hash = "sha256:1bc38a840144a54e90668fb1f99441148429ab1d1b1355ecafbbe656eaeff788", size = 1004472, upload-time = "2023-11-19T10:06:17.453Z" },
     { url = "https://files.pythonhosted.org/packages/26/59/1689a6f59f26d8f68c082dc6dfbbb38d9b7eaa3e243a775f8be2c876b561/quickjs-1.19.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:45d0e68570425d8322c48fb8989865df9b8c3e3ad3a01726151e0451d3c637eb", size = 2179639, upload-time = "2023-11-19T10:06:21.064Z" },
     { url = "https://files.pythonhosted.org/packages/f5/cd/8fd683236b976487bbd4c99e24334b25fc0542367164f2348bca08572490/quickjs-1.19.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:ac4b6d40b90553e9b135b35b3eaca264d10cdf92bfafce36ed9fb9acfdc5b420", size = 2173664, upload-time = "2023-11-19T10:06:22.931Z" },
+    { url = "https://files.pythonhosted.org/packages/be/10/58064fe6beeb72c122f2ecb4729cf437055d89891d29cc2cd20ed88c1d66/quickjs-1.19.4-cp312-cp312-win_amd64.whl", hash = "sha256:3ebe018eaef1957a21264b98877c6217d7bfc4e28cbc5d87e75f879e1f45fc85", size = 382359, upload-time = "2023-11-19T10:06:25.343Z" },
 ]
 
 [[package]]
@@ -4980,7 +4981,9 @@ opensandbox = [
     { name = "vassilflow-harness", extra = ["opensandbox"] },
 ]
 postgres = [
+    { name = "uvicorn", marker = "sys_platform == 'win32'" },
     { name = "vassilflow-harness", extra = ["postgres"] },
+    { name = "winloop", marker = "sys_platform == 'win32'" },
 ]
 redis = [
     { name = "vassilflow-harness", extra = ["redis"] },
@@ -5001,7 +5004,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-split" },
-    { name = "quickjs", marker = "sys_platform != 'win32'" },
+    { name = "quickjs" },
     { name = "redis" },
     { name = "ruff" },
     { name = "textual" },
@@ -5026,6 +5029,7 @@ requires-dist = [
     { name = "slack-sdk", specifier = ">=3.33.0" },
     { name = "sse-starlette", specifier = ">=2.1.0" },
     { name = "starlette", specifier = ">=1.3.1,<2" },
+    { name = "uvicorn", marker = "sys_platform == 'win32' and extra == 'postgres'", specifier = ">=0.36.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
     { name = "vassilflow-extension-api", editable = "packages/extension-api" },
     { name = "vassilflow-harness", editable = "packages/harness" },
@@ -5040,6 +5044,7 @@ requires-dist = [
     { name = "vassilflow-harness", extras = ["tenki"], marker = "extra == 'tenki'", editable = "packages/harness" },
     { name = "websockets", specifier = ">=16.0,<17" },
     { name = "wecom-aibot-python-sdk", specifier = ">=0.1.6" },
+    { name = "winloop", marker = "sys_platform == 'win32' and extra == 'postgres'", specifier = ">=0.8.4,<0.9" },
 ]
 provides-extras = ["postgres", "redis", "discord", "buzz", "monocle", "ollama", "browser", "memory-zh", "opensandbox", "boxd", "tenki"]
 
@@ -5055,7 +5060,7 @@ dev = [
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-asyncio", specifier = ">=1.3.0" },
     { name = "pytest-split", specifier = ">=0.11.0" },
-    { name = "quickjs", marker = "sys_platform != 'win32'", specifier = "==1.19.4" },
+    { name = "quickjs", specifier = "==1.19.4" },
     { name = "redis", specifier = ">=5.0.0" },
     { name = "ruff", specifier = ">=0.14.11" },
     { name = "textual", specifier = ">=0.80" },
@@ -5450,6 +5455,26 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/23/b4/df93b46006e5c1900703aefa59004e6d524a4e73ba56ae73bcce24ff4184/wecom_aibot_python_sdk-1.0.2.tar.gz", hash = "sha256:f8cd9920c0b6cb88bf8a50742fca1e834e5c49e06c3ae861d0f128672c17697b", size = 31706, upload-time = "2026-03-23T07:44:53.949Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ee/39/f2fab475f15d5bf596c4fa998ddd321b1400bcc6ae2e73d3e935db939379/wecom_aibot_python_sdk-1.0.2-py3-none-any.whl", hash = "sha256:03df207c72021157506647cd9f4ee51b865a7f37d3b5df7f7af1b1c7e677db84", size = 23228, upload-time = "2026-03-23T07:44:52.555Z" },
+]
+
+[[package]]
+name = "winloop"
+version = "0.8.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/ce/4479876d0fd97920ac682c9d5596130a3033741e3efcdf400dbc2ec375e6/winloop-0.8.4.tar.gz", hash = "sha256:16687656426839b025ac4d36d1167ea81340dfccb56ca27d504fb7916d6fedbb", size = 2856544, upload-time = "2026-11-20T02:04:52.798Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3f/a9/0cbab21a9b397894da7d7717cbeed9e0778c6a68ea451497cec3d9407c1f/winloop-0.8.4-cp312-cp312-win_amd64.whl", hash = "sha256:ea8c3251d3ae9650bfaa158ef0df03400aa823f1c87100a478e2b1c7da629009", size = 730593, upload-time = "2026-11-20T02:04:37.968Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/a1/abc06960b59edc590a68cc58c3bcc7756495bc4eff9a08606e3f42904494/winloop-0.8.4-cp312-cp312-win_arm64.whl", hash = "sha256:60bc7e8515d381a07ea198f320dd1c7c0068777428094d7c24dc1fe729c49f5b", size = 622650, upload-time = "2026-11-20T02:04:38.989Z" },
+    { url = "https://files.pythonhosted.org/packages/25/f2/b66ff68b533b633a93cfe707cd98dfaa761dfb560898dcc770f616e5d668/winloop-0.8.4-cp313-cp313-win_amd64.whl", hash = "sha256:1d83f606225bc7fb5931633a99e24bdea0fc4246dfae9e1ffa0dac58fefd767b", size = 729599, upload-time = "2026-11-20T02:04:40.083Z" },
+    { url = "https://files.pythonhosted.org/packages/56/78/751bdacaf89c2361986099f0d140978f5b7a3b7bc87f3985b5e44d310017/winloop-0.8.4-cp313-cp313-win_arm64.whl", hash = "sha256:524e280779fe57c3612b4e0dfdcfd6376938c0cdb0ac429b4cb9928ae502c5de", size = 621399, upload-time = "2026-11-20T02:04:41.381Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/38/ea8b9973f2fd96b31311688d4a8d4704cebcaa47b8a1960d2315ca3e87dd/winloop-0.8.4-cp314-cp314-win_amd64.whl", hash = "sha256:83e5bd6d4d7133d0ceee6e7356b4115adc756923dfaba7e66a305d51de724cbb", size = 736160, upload-time = "2026-11-20T02:04:42.328Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/51/4c375115371d4ea791dae7a3d288c5e052f6315d4f889f0e8d3f85278d80/winloop-0.8.4-cp314-cp314-win_arm64.whl", hash = "sha256:b84852007ec826e12e25af7a6f079aab414e4f1060f0097b0f20ceb18789bcbc", size = 639400, upload-time = "2026-11-20T02:04:43.288Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/74/0275dd33ca92a82108abf9a563d1a0f14d9865c1d401970d0cbcef871aae/winloop-0.8.4-cp314-cp314t-win_amd64.whl", hash = "sha256:5f069bc5f94a4d8a6b0f75882bde3eb4f5dc6805384bc87bc512c7ab50e6a012", size = 798996, upload-time = "2026-11-20T02:04:44.311Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/70/282d0693d39648acf57ebc2a998173e179d88331ba9026edda61ef07bb6e/winloop-0.8.4-cp314-cp314t-win_arm64.whl", hash = "sha256:b841e268c10924206eba5c6426f938af33d19c9a49ca81078cbb536faa69d835", size = 688241, upload-time = "2026-11-20T02:04:45.489Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/83/9b6362b808fc6151020ac873effa27019431f8220646eb8fbe59d3daeff2/winloop-0.8.4-cp315-cp315-win_amd64.whl", hash = "sha256:3e80e3ef964b3e4b603a8aa36ac6cd535a4a5b52be03585e2cb11b8fced851fa", size = 735572, upload-time = "2026-11-20T02:04:46.334Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/0f/e0220006b646ebd4be7a4a686222ab431ebd886e88e018209b981d7399bf/winloop-0.8.4-cp315-cp315-win_arm64.whl", hash = "sha256:5ed64bd7a817159861259119023903b21bce1a818ab8df1d6d8d6721e83512b7", size = 639672, upload-time = "2026-11-20T02:04:47.4Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/68/618bdc7998ed4d78a6ef763122aa8389b3c27e42b1357af650301a3cb31d/winloop-0.8.4-cp315-cp315t-win_amd64.whl", hash = "sha256:6b384746c93e2971120fd3f0d2cfbb38cc6b26d1273f5aaa13edf613b0042294", size = 793747, upload-time = "2026-11-20T02:04:48.388Z" },
+    { url = "https://files.pythonhosted.org/packages/82/51/a26151c75041aba30fded4237a40ba94ff85edaff50483ca5c41e5ec6700/winloop-0.8.4-cp315-cp315t-win_arm64.whl", hash = "sha256:cfd35ba459d540d68d38f001cf3f3cccbf9cad503793ecd7b35990d8780f1c14", size = 687175, upload-time = "2026-11-20T02:04:50.122Z" },
 ]
 
 [[package]]

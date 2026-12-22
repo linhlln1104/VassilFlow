@@ -10,6 +10,7 @@ from langchain_openai.chat_models.base import BaseChatOpenAI
 from vassilflow.config import get_app_config
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.managed_model_providers import OPENAI_GPT6_MODELS, get_managed_model_provider
+from vassilflow.models.data_policy import enforce_model_data_policy
 from vassilflow.models.openai_response import GuardedChatOpenAI
 from vassilflow.models.reasoning import ReasoningContract, ReasoningPolicyError, resolve_reasoning_contract, resolve_reasoning_request
 from vassilflow.reflection import resolve_class
@@ -46,6 +47,9 @@ _MODEL_METADATA_FIELDS: frozenset[str] = frozenset(
         # Assembly-time provider-availability policy; the middleware resolves
         # it, and a provider client would forward it into the request payload.
         "fallbacks",
+        # Operator-declared deployment metadata for model_policy.
+        "locality",
+        "routing",
     }
 )
 
@@ -648,10 +652,15 @@ def create_chat_model(name: str | None = None, thinking_enabled: bool = False, *
     """
     config = app_config or get_app_config()
     if name is None:
+        if not config.models:
+            raise ValueError("No chat models are configured. Add at least one model under 'models' in config.yaml.")
         name = config.models[0].name
     model_config = config.get_model_config(name)
     if model_config is None:
         raise ValueError(f"Model {name} not found in config") from None
+    # Every caller builds its model here, so this one check keeps the data
+    # policy for the lead agent, subagents, fallbacks and background calls alike.
+    enforce_model_data_policy(model_config, config)
     model_class = resolve_class(model_config.use, BaseChatModel)
     if model_class is ChatOpenAI:
         model_class = GuardedChatOpenAI

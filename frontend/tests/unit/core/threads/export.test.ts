@@ -54,6 +54,15 @@ function toolMsg(content: string): Message {
 }
 
 describe("formatThreadAsMarkdown", () => {
+  it("uses the thread creation date and falls back when unavailable", () => {
+    const thread = makeThread();
+    const created = new Date(thread.created_at).toLocaleString();
+    expect(formatThreadAsMarkdown(thread, [])).toContain("Created " + created);
+    expect(formatThreadAsMarkdown({ ...thread, created_at: "" }, [])).toContain(
+      "Created Unknown",
+    );
+  });
+
   it("includes plain user and assistant text", () => {
     const md = formatThreadAsMarkdown(makeThread(), [
       human("hello"),

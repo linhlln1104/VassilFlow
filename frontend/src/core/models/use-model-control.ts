@@ -15,6 +15,7 @@ import {
   type ModelControlDecision,
   type ModelControlScope,
 } from "./control";
+import { modelControlCopy } from "./control-copy";
 
 type Answer = (response: HumanInputResponse | null) => void;
 
@@ -25,7 +26,7 @@ export function useModelControl(owner: string, locale: string) {
   const answer = useRef<Answer | null>(null);
   const generation = useRef(0);
   const abort = useRef<AbortController | null>(null);
-  const zh = locale.startsWith("zh");
+  const copy = modelControlCopy(locale);
 
   useEffect(
     () => () => {
@@ -70,17 +71,11 @@ export function useModelControl(owner: string, locale: string) {
           const needsScope = result.scope === null;
           const choices = needsScope
             ? [
-                {
-                  name: "task",
-                  label: zh ? "只交给子任务" : "Delegate this task",
-                },
-                {
-                  name: "turn",
-                  label: zh ? "主任务仅这次" : "Main task, this turn",
-                },
+                { name: "task", label: copy.scopeChoices.task },
+                { name: "turn", label: copy.scopeChoices.turn },
                 {
                   name: "conversation",
-                  label: zh ? "以后这个对话都用" : "Conversation default",
+                  label: copy.scopeChoices.conversation,
                 },
               ]
             : result.candidates;
@@ -92,23 +87,13 @@ export function useModelControl(owner: string, locale: string) {
                 kind: "human_input_request",
                 source: "model_selection",
                 request_id: uuid(),
-                title: zh ? "选择这次使用的模型" : "Choose a model",
+                title: copy.title,
                 question: needsScope
-                  ? zh
-                    ? "这次选择要用于哪里？"
-                    : "Where should this choice apply?"
+                  ? copy.scopeQuestion
                   : result.status === "unavailable"
-                    ? zh
-                      ? `没有可用模型与“${result.query}”对应。请输入已配置的模型名称，或取消。`
-                      : `No available model matches “${result.query}”. Enter a configured name, or cancel.`
-                    : zh
-                      ? `“${result.query}”对应多个配置，你指的是哪一个？`
-                      : `Which configured model do you mean by “${result.query}”?`,
-                context: needsScope
-                  ? undefined
-                  : zh
-                    ? "只在你选定后执行；不会自动更改其他会话。"
-                    : "Execution waits for your choice. Other conversations are unchanged.",
+                    ? copy.unavailable(result.query)
+                    : copy.ambiguous(result.query),
+                context: needsScope ? undefined : copy.waitsForChoice,
                 input_mode: needsScope ? "single_choice" : "choice_with_other",
                 options: [
                   ...choices.map((item) => ({
@@ -119,7 +104,7 @@ export function useModelControl(owner: string, locale: string) {
                   {
                     id: "cancel",
                     value: "__cancel__",
-                    label: zh ? "取消这次操作" : "Cancel this operation",
+                    label: copy.cancel,
                   },
                 ],
               });
@@ -134,11 +119,7 @@ export function useModelControl(owner: string, locale: string) {
           if (needsScope) selection.scope = response.value as ModelControlScope;
           else selection.model_name = response.value;
         }
-        throw new Error(
-          zh
-            ? "还无法确定模型，请换一个说法。"
-            : "The model is still unclear. Please rephrase.",
-        );
+        throw new Error(copy.stillUnclear);
       } catch (error) {
         if (
           epoch === generation.current &&
@@ -149,11 +130,7 @@ export function useModelControl(owner: string, locale: string) {
           )
         ) {
           toast.error(
-            error instanceof Error
-              ? error.message
-              : zh
-                ? "无法确认模型选择，请稍后再试。"
-                : "Unable to check the model selection. Please retry.",
+            error instanceof Error ? error.message : copy.checkFailed,
           );
         }
         throw error;
@@ -165,7 +142,7 @@ export function useModelControl(owner: string, locale: string) {
         }
       }
     },
-    [zh],
+    [copy],
   );
 
   return { request, busy, prepare, choose };

@@ -1,5 +1,8 @@
 export type ProjectStatus = "active" | "archived";
 
+/** `local_only`: chats of the project call only models declared local. */
+export type ProjectDataPolicy = "any" | "local_only";
+
 export type ProjectPresentation = {
   icon?: string;
   color?: string;
@@ -11,6 +14,8 @@ export type Project = {
   instructions: string;
   presentation: ProjectPresentation;
   status: ProjectStatus;
+  /** Absent on an older Gateway, which has no project policy. */
+  data_policy?: ProjectDataPolicy;
   created_at: string;
   updated_at: string;
 };
@@ -26,6 +31,7 @@ export type ProjectPatchInput = {
   instructions?: string;
   expected_instructions?: string;
   presentation?: ProjectPresentation;
+  data_policy?: ProjectDataPolicy;
 };
 
 /**

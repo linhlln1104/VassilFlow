@@ -33,6 +33,7 @@ describe("speech recognition helpers", () => {
 
   it("maps the UI and browser languages to browser recognition locales", () => {
     expect(getSpeechRecognitionLanguage("zh-CN", "en-US")).toBe("zh-CN");
+    expect(getSpeechRecognitionLanguage("vi-VN", "en-US")).toBe("vi-VN");
     expect(getSpeechRecognitionLanguage("en-US", "vi-VN")).toBe("vi-VN");
     expect(getSpeechRecognitionLanguage("en-US", "vi")).toBe("vi");
     expect(getSpeechRecognitionLanguage("en-US")).toBe("en-US");

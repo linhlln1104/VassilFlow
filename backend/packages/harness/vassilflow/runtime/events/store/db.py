@@ -250,7 +250,8 @@ class DbRunEventStore(RunEventStore):
         for event in events:
             if (event["thread_id"], event["run_id"], event.get("user_id", authority.user_id)) != (authority.thread_id, authority.run_id, authority.user_id):
                 raise RunEventProducerRejected("Event batch must match one admitted Run and owner")
-            reserved = event["event_type"] in {"run.terminal", "run.delivery"}
+            # Terminal evidence (and the verdict built from it) is written by the owning worker only.
+            reserved = event["event_type"] in {"run.terminal", "run.delivery", "run.verification"}
             if authority.source == "producer":
                 if reserved:
                     raise RunEventProducerRejected("Terminal evidence requires publisher authority")

@@ -54,6 +54,8 @@ _MAX_SUMMARY_CHUNKS = 64
 _SUMMARY_LENGTH_DETECTORS = (*default_detectors(), OllamaLengthDetector())
 _SUMMARY_CHUNK_RETRY_SECONDS = 300
 _SUMMARY_CHUNK_RETRY_MAX_ENTRIES = 128
+# Threads whose last compaction boundary is remembered for the re-arm hysteresis.
+_MAX_POST_COMPACTION_THREADS = 256
 _SUMMARY_CHUNK_RETRY_CACHE: OrderedDict[str, tuple[float, int]] = OrderedDict()
 _SUMMARY_CHUNK_RETRY_LOCK = threading.Lock()
 _SHORTENED_SUMMARY_MARKER = "\n[summary shortened]\n"
@@ -69,6 +71,33 @@ _VASSILFLOW_SUMMARY_PROMPT = DEFAULT_SUMMARY_PROMPT.replace(
     "</instructions>",
     1,
 )
+# Opt-in handoff sections (summarization.handoff_sections). After a compaction
+# the agent mostly re-reads unchanged files to recover exact facts (schema field
+# names, routes, signatures) that a narrative summary drops, so these sections
+# ask the summarizer to carry those facts verbatim and to say which files would
+# still have to be read again.
+_HANDOFF_SECTIONS = (
+    "## WORKING REFERENCE\n\n"
+    "Copy verbatim the exact facts that the NEXT STEPS depend on and that came from files or tool output: identifiers, "
+    "field names and types, routes and HTTP methods, function signatures, configuration keys, and error messages. "
+    "Group them by source file path. Take each fact from the file or output it describes, never from files the agent "
+    "wrote or from its plans, and when the two disagree keep the source's version. "
+    "Keep only what the remaining work needs and drop facts that only finished work used. "
+    'Use "None" when the remaining work needs no such facts.\n\n'
+    "## FILES READ\n\n"
+    "List each file read in this history as its path with the line range read. For each, say whether the facts the "
+    "remaining work needs from it are in WORKING REFERENCE, or whether it must be read again, and mark files that were "
+    'modified after they were read. Use "None" when no file was read.\n\n\n'
+    "</instructions>"
+)
+_VASSILFLOW_HANDOFF_SUMMARY_PROMPT = _VASSILFLOW_SUMMARY_PROMPT.replace("</instructions>", _HANDOFF_SECTIONS, 1)
+
+
+def summary_prompt_for(config: Any) -> str:
+    """Return the configured template, else the built-in one (with handoff sections when enabled)."""
+    if config.summary_prompt is not None:
+        return config.summary_prompt
+    return _VASSILFLOW_HANDOFF_SUMMARY_PROMPT if getattr(config, "handoff_sections", False) else _VASSILFLOW_SUMMARY_PROMPT
 
 
 def _document_summary_text(block: object) -> str | None:
@@ -199,9 +228,21 @@ class VassilFlowSummarizationMiddleware(SummarizationMiddleware):
         anchor_model_name: str | None = _UNSET,  # type: ignore[assignment]
         prebuilt_models: Mapping[str | None, Any | None] | None = None,
         extensions=None,
+        rearm_growth_fraction: float | None = None,
+        window_guard_fraction: float = 0.85,
         **kwargs,
     ) -> None:
         super().__init__(*args, **kwargs)
+        # Re-arm hysteresis: after an automatic compaction the token trigger fires
+        # again only once the history has grown by this share of the smallest token
+        # threshold. ``None`` or 0 keeps the immediate re-trigger (legacy behaviour).
+        self._rearm_growth_fraction = rearm_growth_fraction if rearm_growth_fraction else None
+        self._window_guard_fraction = window_guard_fraction
+        # Thread id -> ids of the messages kept by the last compaction. Messages not
+        # in this set arrived afterwards and count as growth. The instance can serve
+        # several threads, so the map is bounded and guarded.
+        self._post_compaction_ids: OrderedDict[str, frozenset[str]] = OrderedDict()
+        self._post_compaction_lock = threading.Lock()
         run_model = self.model
         seen_bindings: set[int] = set()
         while isinstance(run_model, RunnableBinding) and id(run_model) not in seen_bindings:
@@ -292,6 +333,8 @@ class VassilFlowSummarizationMiddleware(SummarizationMiddleware):
             "summary_model": self._configured_summary_model_name or self._run_model_name or self._anchor_model_name,
             "profile_model": self._anchor_model_name,
             "task_continuity": self._task_continuity_config.model_dump(mode="json") if self._task_continuity_config is not None else None,
+            "rearm_growth_fraction": self._rearm_growth_fraction,
+            "window_guard_fraction": self._window_guard_fraction if self._rearm_growth_fraction else None,
         }
 
     def _tag_nostream(self, model: Any) -> Any:
@@ -895,6 +938,64 @@ class VassilFlowSummarizationMiddleware(SummarizationMiddleware):
             safe = after_batch
         return max(safe, start)
 
+    def _thread_key(self, runtime: Runtime | None) -> str:
+        return (_resolve_thread_id(runtime) if runtime is not None else None) or "default"
+
+    def _remember_post_compaction(self, runtime: Runtime | None, preserved_messages: tuple[AnyMessage, ...] | list[AnyMessage]) -> None:
+        if not self._rearm_growth_fraction:
+            return
+        ids = frozenset(message.id for message in preserved_messages if isinstance(getattr(message, "id", None), str))
+        key = self._thread_key(runtime)
+        with self._post_compaction_lock:
+            self._post_compaction_ids[key] = ids
+            self._post_compaction_ids.move_to_end(key)
+            while len(self._post_compaction_ids) > _MAX_POST_COMPACTION_THREADS:
+                self._post_compaction_ids.popitem(last=False)
+
+    def _defer_until_growth(self, messages: list[AnyMessage], total_tokens: int, runtime: Runtime | None) -> bool:
+        """Skip an automatic compaction that would re-fire before the history grew.
+
+        A token trigger compares the whole request with the threshold. When the
+        system prompt, tool schemas and the kept tail alone already sit near it,
+        every new response re-arms the trigger and compaction runs on nearly every
+        model call, each time discarding what the agent just read. Re-arming only
+        after real growth keeps compaction periodic. The window guard still
+        compacts a request that nears the model's context window.
+        """
+        fraction = self._rearm_growth_fraction
+        if not fraction:
+            return False
+        budget = self._token_trigger_budget()
+        if budget is None:
+            return False
+        window = self._get_profile_limits()
+        if isinstance(window, int) and window > 0 and total_tokens >= window * self._window_guard_fraction:
+            return False
+        with self._post_compaction_lock:
+            baseline = self._post_compaction_ids.get(self._thread_key(runtime))
+        if baseline is None:
+            return False
+        grown = [message for message in messages if getattr(message, "id", None) not in baseline]
+        growth = self._partial_token_counter(grown) if grown else 0
+        required = int(budget * fraction)
+        if growth >= required:
+            return False
+        logger.info("Deferred automatic compaction: history grew by %d tokens since the last compaction; re-arm needs %d", growth, required)
+        context = getattr(runtime, "context", None) if runtime is not None else None
+        journal = context.get("__run_journal") if isinstance(context, dict) else None
+        if journal is not None:
+            try:
+                journal.record_middleware(
+                    MIDDLEWARE_SUMMARIZE_TAG,
+                    name=type(self).__name__,
+                    hook="before_model",
+                    action="compaction_deferred",
+                    changes={"total_tokens": total_tokens, "growth_tokens": growth, "rearm_tokens": required},
+                )
+            except Exception:
+                logger.warning("Summarization deferral telemetry failed", exc_info=True)
+        return True
+
     def _prepare_compaction(
         self,
         state: AgentState,
@@ -915,6 +1016,8 @@ class VassilFlowSummarizationMiddleware(SummarizationMiddleware):
         trigger_messages = [*trigger_messages, *replayed]
         total_tokens = self.token_counter(trigger_messages)
         if not force and not self._should_summarize(trigger_messages, total_tokens):
+            return None
+        if not force and self._defer_until_growth(messages, total_tokens, runtime):
             return None
 
         # Todo reminders are snapshots of state["todos"], not conversation history.
@@ -1152,6 +1255,7 @@ class VassilFlowSummarizationMiddleware(SummarizationMiddleware):
         result = self.compact_state(state, runtime, force=False)
         if result is None:
             return None
+        self._remember_post_compaction(runtime, result.preserved_messages)
         return {
             "messages": [
                 RemoveMessage(id=REMOVE_ALL_MESSAGES),
@@ -1165,6 +1269,7 @@ class VassilFlowSummarizationMiddleware(SummarizationMiddleware):
         result = await self.acompact_state(state, runtime, force=False)
         if result is None:
             return None
+        self._remember_post_compaction(runtime, result.preserved_messages)
         return {
             "messages": [
                 RemoveMessage(id=REMOVE_ALL_MESSAGES),
@@ -1489,7 +1594,7 @@ def create_summarization_middleware(
         "trigger": trigger,
         "keep": keep_tuple,
         "trim_tokens_to_summarize": config.trim_tokens_to_summarize,
-        "summary_prompt": _VASSILFLOW_SUMMARY_PROMPT if config.summary_prompt is None else config.summary_prompt,
+        "summary_prompt": summary_prompt_for(config),
     }
 
     hooks: list[BeforeSummarizationHook] = []
@@ -1508,4 +1613,6 @@ def create_summarization_middleware(
         anchor_model_name=anchor_name,
         prebuilt_models=prebuilt_models,
         extensions=extensions,
+        rearm_growth_fraction=config.rearm_growth_fraction,
+        window_guard_fraction=config.window_guard_fraction,
     )

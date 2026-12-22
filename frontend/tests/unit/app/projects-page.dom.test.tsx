@@ -23,6 +23,7 @@ const mocks = rs.hoisted(() => ({
         instructions: string;
         presentation: Record<string, unknown>;
         status: "active" | "archived";
+        data_policy?: "any" | "local_only";
         created_at: string;
         updated_at: string;
       }
@@ -153,6 +154,30 @@ afterEach(() => {
   cleanup();
   rs.clearAllMocks();
   mocks.fetch.mockReset();
+});
+
+describe("ProjectPage model policy", () => {
+  const openSettings = () => {
+    render(<ProjectPage />, { wrapper: Wrapper });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Settings" }));
+  };
+
+  it("switches the project between any model and local models only", () => {
+    mocks.project = { ...makeProject(""), data_policy: "any" as const };
+    openSettings();
+    const toggle = screen.getByRole("switch", { name: "Local models only" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(mocks.patchMutate.mock.calls[0]?.[0]).toEqual({
+      projectId: "proj-1",
+      input: { data_policy: "local_only" },
+    });
+  });
+
+  it("offers no switch when the server does not report a policy", () => {
+    openSettings();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
 });
 
 describe("ProjectPage instructions limit", () => {

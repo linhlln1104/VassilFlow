@@ -50,8 +50,11 @@ function page(messages: (typeof latest)[], start: number, next: number | null) {
     next_before_seq: next,
   });
 }
-async function selectExport(format = enUS.common.exportAsJSON) {
-  render(<ExportTrigger threadId="chat" />);
+async function selectExport(
+  format = enUS.common.exportAsJSON,
+  createdAt?: string,
+) {
+  render(<ExportTrigger threadId="chat" createdAt={createdAt} />);
   fireEvent.keyDown(screen.getByRole("button", { name: enUS.common.export }), {
     key: "Enter",
   });
@@ -77,8 +80,11 @@ test.each([enUS.common.exportAsJSON, enUS.common.exportAsMarkdown])(
       .mockResolvedValueOnce(
         page([earliest, { ...latest, id: "answer-1" }], 1, null),
       );
-    await selectExport(format);
+    const createdAt = "2026-05-21T01:23:45Z";
+    await selectExport(format, createdAt);
     await waitFor(() => expect(mocks.exportThread).toHaveBeenCalledTimes(1));
+    expect(mocks.exportThread.mock.calls[0]?.[0].created_at).toBe(createdAt);
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
     expect(mocks.exportThread.mock.calls[0]?.[1].map((m) => m.id)).toEqual([
       "first",
       "answer-1",
@@ -124,6 +130,7 @@ test("keeps public demo export local", async () => {
   mocks.isMock = true;
   await selectExport();
   await waitFor(() => expect(mocks.exportThread).toHaveBeenCalledTimes(1));
+  expect(mocks.exportThread.mock.calls[0]?.[0].created_at).toBeUndefined();
   expect(mocks.exportThread.mock.calls[0]?.[1]).toEqual([latest]);
   expect(mocks.fetch).not.toHaveBeenCalled();
 });

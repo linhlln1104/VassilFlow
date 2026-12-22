@@ -23,7 +23,9 @@ def isolated_provider_env(monkeypatch):
         "PODCAST_GENERATION_PROVIDER",
         "VOLCENGINE_TTS_APPID",
         "VOLCENGINE_TTS_ACCESS_TOKEN",
+        "VOLCENGINE_TTS_ENDPOINT",
         "MINIMAX_API_KEY",
+        "MINIMAX_API_HOST",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MINIMAX_TTS_MAX_RETRIES", "0")
@@ -37,6 +39,7 @@ def isolated_provider_env(monkeypatch):
         ("empty-script", "Script contains no lines"),
         ("no-credentials", "No credentials found"),
         ("volcengine", "VOLCENGINE_TTS_APPID"),
+        ("missing-endpoint", "VOLCENGINE_TTS_ENDPOINT"),
         ("minimax", "MINIMAX_API_KEY is not set"),
     ],
 )
@@ -49,6 +52,10 @@ def test_cli_failure_status(monkeypatch, tmp_path, case, error):
         )
     if case in ("volcengine", "minimax"):
         monkeypatch.setenv("PODCAST_GENERATION_PROVIDER", case)
+    if case == "missing-endpoint":
+        monkeypatch.setenv("PODCAST_GENERATION_PROVIDER", "volcengine")
+        monkeypatch.setenv("VOLCENGINE_TTS_APPID", "test-app")
+        monkeypatch.setenv("VOLCENGINE_TTS_ACCESS_TOKEN", "test-token")
     output = tmp_path / "episode.mp3"
 
     result = subprocess.run(
@@ -81,12 +88,15 @@ def test_cli_provider_outcome(monkeypatch, tmp_path, capsys, provider, outcome):
     monkeypatch.setenv("PODCAST_GENERATION_PROVIDER", provider)
     monkeypatch.setenv("VOLCENGINE_TTS_APPID", "test-app")
     monkeypatch.setenv("VOLCENGINE_TTS_ACCESS_TOKEN", "test-token")
+    endpoint = "https://tts.example.test/api/v1/tts"
+    monkeypatch.setenv("VOLCENGINE_TTS_ENDPOINT", endpoint)
     monkeypatch.setenv("MINIMAX_API_KEY", "test-key")
     script = tmp_path / "script.json"
     script.write_text(json.dumps(SCRIPT_DATA), encoding="utf-8")
     output = tmp_path / "episode.mp3"
     output.write_bytes(b"previous episode")
     transcript = tmp_path / "episode.md"
+    transcript.write_bytes(b"previous transcript")
     monkeypatch.setattr(
         sys,
         "argv",
@@ -101,7 +111,10 @@ def test_cli_provider_outcome(monkeypatch, tmp_path, capsys, provider, outcome):
         ],
     )
 
-    def post(*args, **kwargs):
+    requests_sent = []
+
+    def post(url, **kwargs):
+        requests_sent.append(url)
         if outcome == "connection-error":
             raise requests.ConnectionError("provider unavailable")
         response = requests.Response()
@@ -128,9 +141,16 @@ def test_cli_provider_outcome(monkeypatch, tmp_path, capsys, provider, outcome):
             runpy.run_path(str(SCRIPT), run_name="__main__")
         assert exc.value.code == 1
         assert output.read_bytes() == b"previous episode"
+        assert transcript.read_bytes() == b"previous transcript"
         captured = capsys.readouterr()
         assert captured.out == ""
         assert "Error generating podcast:" in captured.err
+
+    assert len(requests_sent) == 1
+    if provider == "volcengine":
+        assert requests_sent == [endpoint]
+    else:
+        assert requests_sent[0].endswith("/v1/t2a_v2")
 
 
 def test_cli_argument_error_remains_nonzero():

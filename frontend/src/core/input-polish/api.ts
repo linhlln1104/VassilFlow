@@ -6,6 +6,7 @@ export type InputPolishRequest = {
   text: string;
   locale?: string;
   thread_id?: string;
+  project_id?: string;
 };
 
 export type InputPolishResponse = {

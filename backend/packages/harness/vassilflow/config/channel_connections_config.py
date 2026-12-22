@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 # Languages of VassilFlow's own IM texts (scheduled-task notices, /connect and
 # /goal replies): the web UI's languages.
-NotificationLocale = Literal["en-US", "zh-CN"]
+NotificationLocale = Literal["en-US", "zh-CN", "vi-VN"]
 
 
 class BindingCodeChannelConnectionConfig(BaseModel):

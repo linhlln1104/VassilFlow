@@ -17,7 +17,8 @@ from app.gateway.knowledge_scope_admission import admit_message_knowledge_scope
 from app.gateway.routers.agents import AgentCreateRequest, AgentUpdateRequest, create_agent_endpoint, get_agent, router, update_agent
 from vassilflow.config.agents_api_config import load_agents_api_config_from_dict
 from vassilflow.config.agents_config import AgentConfig, preserve_non_managed_fields
-from vassilflow.config.app_config import AppConfig, pop_current_app_config, push_current_app_config
+from vassilflow.config.app_config import AppConfig, pop_current_app_config, push_current_app_config, reset_app_config, set_app_config
+from vassilflow.config.sandbox_config import SandboxConfig
 from vassilflow.knowledge_scope import canonicalize_knowledge_scope
 
 SCOPE = {
@@ -41,9 +42,15 @@ def test_agent_config_validates_and_preserves_knowledge_default():
 def agent_home(tmp_path, monkeypatch):
     monkeypatch.setenv("VASSILFLOW_HOME", str(tmp_path))
     monkeypatch.setattr("vassilflow.config.paths._paths", None)
+    # get_agent_store() reads get_app_config(); without a pinned config it loads the
+    # live config.yaml, which re-applies its own agents_api section over this one.
+    set_app_config(AppConfig(sandbox=SandboxConfig(use="test")))
     load_agents_api_config_from_dict({"enabled": True})
-    yield
-    load_agents_api_config_from_dict({})
+    try:
+        yield
+    finally:
+        load_agents_api_config_from_dict({})
+        reset_app_config()
 
 
 @pytest.mark.asyncio

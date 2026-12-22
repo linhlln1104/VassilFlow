@@ -52,6 +52,7 @@ from app.gateway.domain_lifecycle import thread_branch_lifecycle, thread_deletio
 from app.gateway.history_seed import reserve_history_seed, write_history_seed
 from app.gateway.hitl_approval import find_pending_interrupts
 from app.gateway.internal_auth import get_trusted_internal_owner_user_id
+from app.gateway.project_model_policy import policy_projects, thread_model_policy
 from app.gateway.services import (
     _THREAD_METADATA_SETUP_TIMEOUT_SECONDS,
     abuild_checkpoint_state_accessor,
@@ -70,6 +71,7 @@ from vassilflow.config.agent_contract import DEFAULT_ASSISTANT_ID, resolve_agent
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.paths import Paths, get_paths
 from vassilflow.config.summarization_config import ContextSize
+from vassilflow.models.data_policy import THIS_RUN, THREAD_POLICY_PROJECTS_KEY, local_only_project
 from vassilflow.persistence.coordination.model import TaskStatus
 from vassilflow.persistence.thread_meta import PROJECT_FILTER_UNSET, THREAD_ARCHIVED_METADATA_KEY, THREAD_PINNED_METADATA_KEY, THREAD_PROJECT_METADATA_KEY, ThreadMetaStore, ThreadOwnershipConflictError
 from vassilflow.runtime import ThreadOperationKind, serialize_channel_values_for_api
@@ -140,7 +142,7 @@ def _optional_run_event_store(request: Request) -> Any:
 # ``vassilflow_origin`` marks a thread the server created for a schedule or an
 # extension; only the server sets it (``create_thread`` below, run admission).
 # The share-import keys decide whether run admission rewrites a copy's history.
-_SERVER_RESERVED_METADATA_KEYS: frozenset[str] = frozenset({"owner_id", "user_id", THREAD_PROJECT_METADATA_KEY, VASSILFLOW_ORIGIN_KEY, SHARE_IMPORT_COMPLETE_KEY, SHARE_IMPORT_HISTORY_MARKED_KEY})
+_SERVER_RESERVED_METADATA_KEYS: frozenset[str] = frozenset({"owner_id", "user_id", THREAD_PROJECT_METADATA_KEY, VASSILFLOW_ORIGIN_KEY, SHARE_IMPORT_COMPLETE_KEY, SHARE_IMPORT_HISTORY_MARKED_KEY, THREAD_POLICY_PROJECTS_KEY})
 # Checkpoint metadata the server writes and later reads back as trusted:
 # LangGraph's lineage keys and delta counters (``step`` drives the next turn,
 # ``parents`` the history walk, and ``counters_since_delta_snapshot`` is read
@@ -1191,6 +1193,10 @@ async def _get_or_create_thread_record(
     metadata = dict(body.metadata)
     if (origin := admit_origin(getattr(request.state, "run_origin", None))) is not None:
         metadata[VASSILFLOW_ORIGIN_KEY] = origin
+    # A thread that starts from a project's files, or that a run in a local-only
+    # project creates, keeps that project's data policy.
+    if inherited := list(dict.fromkeys([*(getattr(request.state, "policy_projects", None) or []), *({local_only_project()} - {None, THIS_RUN})])):
+        metadata[THREAD_POLICY_PROJECTS_KEY] = inherited
 
     identity = resolve_agent_identity(body.assistant_id) if body.assistant_id else None
     if identity is not None:
@@ -1336,6 +1342,9 @@ async def _branch_thread_with_reservation(
     from vassilflow.persistence.projects import ProjectNotAssignableError
 
     source_project_id = (source_metadata or {}).get(THREAD_PROJECT_METADATA_KEY)
+    # The branch may leave the project, but it keeps the messages.
+    if policy_ids := policy_projects(source_record):
+        branch_metadata[THREAD_POLICY_PROJECTS_KEY] = policy_ids
 
     if body.title:
         display_name = body.title
@@ -1932,12 +1941,13 @@ async def synthesize_thread_goal_from_chat(thread_id: ThreadId, body: ThreadGoal
     # The synthesis call runs outside every lock/reservation: a model call can
     # take tens of seconds and must not hold the thread's write admission.
     try:
-        objective = await synthesize_goal_objective(
-            context=context,
-            guidance=body.guidance or "",
-            app_config=app_config,
-            thread_id=thread_id,
-        )
+        async with thread_model_policy(request, thread_id):
+            objective = await synthesize_goal_objective(
+                context=context,
+                guidance=body.guidance or "",
+                app_config=app_config,
+                thread_id=thread_id,
+            )
     except GoalSynthesisUnclear:
         # The model's reason is derived from conversation content: it is never
         # echoed to the user, and it is not logged verbatim either.
@@ -2039,16 +2049,17 @@ async def compact_thread(thread_id: ThreadId, body: ThreadCompactRequest, reques
             # Migrate an older share copy under this reservation before its
             # copied turns can reach the memory flush.
             memory_flush = await prepare_share_copy_compaction(request, thread_id, accessor, read_config, as_node="manual_compaction", metadata_timeout=_THREAD_METADATA_SETUP_TIMEOUT_SECONDS)
-            result = await compact_thread_context(
-                accessor,
-                thread_id,
-                keep=keep,
-                force=body.force,
-                user_id=get_effective_user_id(),
-                agent_name=body.agent_name,
-                model_name=body.model_name,
-                memory_flush=memory_flush,
-            )
+            async with thread_model_policy(request, thread_id):
+                result = await compact_thread_context(
+                    accessor,
+                    thread_id,
+                    keep=keep,
+                    force=body.force,
+                    user_id=get_effective_user_id(),
+                    agent_name=body.agent_name,
+                    model_name=body.model_name,
+                    memory_flush=memory_flush,
+                )
     except ConflictError:
         raise HTTPException(status_code=409, detail="Thread has a run in flight. Compact after the run finishes.") from None
     except ContextCompactionPendingWork as exc:

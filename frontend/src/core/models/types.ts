@@ -30,6 +30,8 @@ export interface Model {
   description?: string | null;
   /** Configured context capacity; optional so an older Gateway still loads. */
   context_window?: number | null;
+  /** Where the operator declares the model runs; a local-only project uses only "local". */
+  locality?: "local" | "remote" | "unknown";
   /** @deprecated derived from `reasoning`; kept for older Gateways. */
   supports_thinking?: boolean;
   /** @deprecated derived from `reasoning`; kept for older Gateways. */
@@ -44,4 +46,8 @@ export interface TokenUsageSettings {
 export interface ModelsResponse {
   models: Model[];
   token_usage: TokenUsageSettings;
+  /** Values of `context.model_strategy`; empty while routing is off. */
+  strategies?: string[];
+  /** Strategy of a run that names neither a model nor a strategy. */
+  default_strategy?: string;
 }

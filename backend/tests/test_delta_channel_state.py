@@ -38,10 +38,9 @@ def _outcome(call):
 
 
 @st.composite
-def _message_merge_cases(draw):
-    message_ids = ["a", "b", "c", "missing"]
-    state_ids = draw(st.lists(st.sampled_from(message_ids[:-1]), max_size=6))
-    state = [
+def _initial_messages(draw, existing_ids):
+    state_ids = draw(st.lists(st.sampled_from(existing_ids), max_size=6))
+    return [
         {
             "role": draw(st.sampled_from(["user", "assistant"])),
             "content": f"state-{index}",
@@ -50,6 +49,11 @@ def _message_merge_cases(draw):
         for index, message_id in enumerate(state_ids)
     ]
 
+
+def _message_merge_cases():
+    # Make the text strategy visible during Hypothesis validation. Building
+    # Unicode tables on a cold cache must not consume the first draw's budget.
+    message_ids = ["a", "b", "c", "missing"]
     operation = st.one_of(
         st.tuples(
             st.just("message"),
@@ -64,7 +68,11 @@ def _message_merge_cases(draw):
             st.none(),
         ),
     )
-    raw_writes = draw(st.lists(st.lists(operation, max_size=6), max_size=8))
+    raw_writes = st.lists(st.lists(operation, max_size=6), max_size=8)
+    return st.tuples(_initial_messages(message_ids[:-1]), raw_writes.map(_materialize_writes))
+
+
+def _materialize_writes(raw_writes):
     writes = []
     for raw_write in raw_writes:
         write = []
@@ -78,7 +86,7 @@ def _message_merge_cases(draw):
             else:
                 write.append({"role": role, "content": content, "id": message_id})
         writes.append(write)
-    return state, writes
+    return writes
 
 
 @pytest.mark.parametrize(

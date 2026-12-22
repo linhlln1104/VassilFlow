@@ -1,5 +1,6 @@
 """Management-only YAML diagnostics: scope, redaction and recovery."""
 
+import os
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from app.gateway.routers import skills as routes
 from vassilflow.config.paths import Paths
 from vassilflow.skills.storage import reset_skill_storage
 from vassilflow.skills.storage.user_scoped_skill_storage import UserScopedSkillStorage
+from vassilflow.utils.atomic_write import _WINDOWS_SHARING_RETRY_DELAYS
 from vassilflow.utils.host_paths import extended_length_path
 
 BAD = "---\nname: broken\ndescription: private-value: detail\n---\n"
@@ -132,8 +134,6 @@ def test_permission_denied_file_is_not_a_yaml_diagnostic(scope, monkeypatch):
     # Portable even when tests run as root or on hosts without POSIX chmod.
     with monkeypatch.context() as patch:
         patch.setattr(Path, "read_text", deny_owned_file)
-        # Count one read per load: Windows retries a denied read.
-        patch.setattr("vassilflow.utils.atomic_write._WINDOWS_SHARING_RETRY_DELAYS", ())
         assert [s.name for s in storage.load_skills()] == ["valid"]
         assert storage.load_custom_skill_diagnostics() == []
         with client_for(config) as client:
@@ -142,7 +142,8 @@ def test_permission_denied_file_is_not_a_yaml_diagnostic(scope, monkeypatch):
         assert response.json() == {"diagnostics": []}
         for private in ["private-value", "unreadable", str(paths.base_dir)]:
             assert private not in response.text
-        assert len(denied_reads) == 3
+        attempts = 1 + len(_WINDOWS_SHARING_RETRY_DELAYS) if os.name == "nt" else 1
+        assert len(denied_reads) == 3 * attempts
     assert {s.name for s in storage.load_skills()} == {"valid", "unreadable"}
 
 

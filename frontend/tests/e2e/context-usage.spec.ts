@@ -28,6 +28,77 @@ const VIEWPORTS = [
 ];
 
 for (const viewport of VIEWPORTS) {
+  for (const sidebarOpen of [false, true]) {
+    test(`chat header fits a ${viewport.name} with sidebar open=${sidebarOpen}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await context.addCookies([
+        { name: "sidebar_state", value: String(sidebarOpen), url: baseURL! },
+      ]);
+      await page.setViewportSize(viewport);
+      mockLangGraphAPI(page, {
+        threads: [
+          {
+            thread_id: THREAD_ID,
+            title: "Chat with attachments and token usage",
+            messages: [
+              { id: "h1", type: "human", content: "Write a file" },
+              { id: "a1", type: "ai", content: "Done" },
+            ],
+            artifacts: ["vfs://user-data/outputs/example.txt"],
+          },
+        ],
+      });
+      await page.route("**/api/models", (route) =>
+        route.fulfill({
+          json: {
+            models: [
+              {
+                name: "model-1",
+                display_name: "Model 1",
+                context_window: 4000,
+              },
+            ],
+            token_usage: { enabled: true },
+          },
+        }),
+      );
+      await page.goto(`/workspace/chats/${THREAD_ID}`);
+      const header = page
+        .locator("header")
+        .filter({ has: page.getByTestId("artifact-trigger") });
+      await expect(
+        header.getByRole("button", { name: /Tokens/i }),
+      ).toBeVisible();
+      const exportButton = header.getByRole("button", {
+        name: "Export",
+        exact: true,
+      });
+      await expect(exportButton).toBeVisible();
+      await expect(
+        page.locator("[data-sidebar='trigger']:visible"),
+      ).toHaveCount(1);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          ),
+        )
+        .toBe(0);
+      for (const button of [
+        exportButton,
+        header.getByTestId("artifact-trigger"),
+      ]) {
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await button.click({ trial: true });
+      }
+    });
+  }
+
   test(`context composition stays reachable on a ${viewport.name}`, async ({
     page,
   }) => {

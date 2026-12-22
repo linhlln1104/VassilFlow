@@ -29,6 +29,10 @@ consumers read the structured facts carried inside
   PR4): the deterministic acceptance-checklist verdict — per-criterion
   ``checked``/``holds`` leaves; unchecked criteria render UNVERIFIED, never
   silently passed.
+- ``subagent_judge_verdict`` (optional, ``completed`` only): the advisory
+  judge's labels for criteria the checklist left UNVERIFIED (see
+  ``subagents/judge.py``). It never changes a checklist leaf and states
+  whether the judge ran on the worker's own model.
 
 The shared fixture at ``contracts/subagent_status_contract.json`` pins
 the enum values (``valid_status_values`` / ``valid_stop_reason_values``)
@@ -48,6 +52,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 from vassilflow.agents.middlewares.receipt_verification import ReceiptVerdict, validate_receipt_verdict
 from vassilflow.agents.middlewares.tool_receipt import is_valid_receipt
 from vassilflow.subagents.acceptance_checks import AcceptanceVerdict, validate_acceptance_verdict
+from vassilflow.subagents.judge import JudgeVerdict, validate_judge_verdict
 
 SUBAGENT_STATUS_KEY = "subagent_status"
 SUBAGENT_STOP_REASON_KEY = "subagent_stop_reason"
@@ -59,6 +64,7 @@ SUBAGENT_TOKEN_USAGE_KEY = "subagent_token_usage"
 SUBAGENT_TOOL_RECEIPTS_KEY = "subagent_tool_receipts"
 SUBAGENT_RECEIPT_VERDICT_KEY = "subagent_receipt_verdict"
 SUBAGENT_ACCEPTANCE_VERDICT_KEY = "subagent_acceptance_verdict"
+SUBAGENT_JUDGE_VERDICT_KEY = "subagent_judge_verdict"
 SUBAGENT_METADATA_TEXT_MAX_CHARS = 2000
 
 #: The producer always emits ``hashlib.sha256(...).hexdigest()`` — 64
@@ -139,6 +145,7 @@ class StructuredSubagentResult(TypedDict):
     tool_receipts: NotRequired[list[dict[str, Any]]]
     receipt_verdict: NotRequired[ReceiptVerdict]
     acceptance_verdict: NotRequired[AcceptanceVerdict]
+    judge_verdict: NotRequired[JudgeVerdict]
 
 
 def _bound_metadata_text(text: str, cap: int = SUBAGENT_METADATA_TEXT_MAX_CHARS) -> str:
@@ -166,6 +173,7 @@ def make_subagent_additional_kwargs(
     tool_receipts: list[dict[str, Any]] | None = None,
     receipt_verdict: Mapping[str, object] | None = None,
     acceptance_verdict: Mapping[str, object] | None = None,
+    judge_verdict: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Build the ``additional_kwargs`` payload the middleware stamps.
 
@@ -209,6 +217,9 @@ def make_subagent_additional_kwargs(
     validated_acceptance = validate_acceptance_verdict(acceptance_verdict)
     if validated_acceptance is not None:
         payload[SUBAGENT_ACCEPTANCE_VERDICT_KEY] = validated_acceptance
+    validated_judge = validate_judge_verdict(judge_verdict) if status == "completed" else None
+    if validated_judge is not None:
+        payload[SUBAGENT_JUDGE_VERDICT_KEY] = validated_judge
     return payload
 
 
@@ -335,4 +346,7 @@ def read_subagent_result_metadata(
     validated_acceptance = validate_acceptance_verdict(additional_kwargs.get(SUBAGENT_ACCEPTANCE_VERDICT_KEY))
     if validated_acceptance is not None:
         payload["acceptance_verdict"] = validated_acceptance
+    validated_judge = validate_judge_verdict(additional_kwargs.get(SUBAGENT_JUDGE_VERDICT_KEY))
+    if validated_judge is not None:
+        payload["judge_verdict"] = validated_judge
     return payload

@@ -4,8 +4,9 @@ Covers:
 1. /api/console/stats — headline counters
 2. /api/console/runs — cross-thread listing, thread-title join, pagination, status filter
 3. /api/console/usage — daily zero-filled buckets + per-model breakdown (incl. legacy fallback)
-4. user scoping — rows filtered when the request resolves to a user
-5. 503 when no SQL session factory is available (memory backend)
+4. /api/console/outcomes — verification verdicts and work board reviews per model
+5. user scoping — rows filtered when the request resolves to a user
+6. 503 when no SQL session factory is available (memory backend)
 
 Uses a real temp-file SQLite database (NullPool, so seeding in one event loop
 and serving TestClient requests in another never share a connection).
@@ -20,14 +21,17 @@ from unittest.mock import AsyncMock
 import pytest
 from _router_auth_helpers import make_authed_test_app
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.gateway.routers import console
 from vassilflow.persistence.base import Base
+from vassilflow.persistence.models.run_event import RunEventRow
 from vassilflow.persistence.run.model import RunRow
 from vassilflow.persistence.subagent_batches.model import SubagentBatchItemRow, SubagentBatchRow
 from vassilflow.persistence.thread_meta.model import ThreadMetaRow
+from vassilflow.persistence.work_board.model import WorkItemRow
 
 # Pinned to noon UTC so hour-level seed offsets (NOW - 1h, NOW - 2h) never cross
 # the midnight boundary into the previous calendar day, which would otherwise
@@ -215,6 +219,54 @@ class TestConsoleRuns:
         data = resp.json()
         assert [r["run_id"] for r in data["runs"]] == ["r3"]
         assert data["runs"][0]["error"].startswith("Boom")
+
+
+class TestConsoleOutcomes:
+    @staticmethod
+    def _seed(session_factory):
+        def run(run_id, model, *, user="user-a", status="success", age=1):
+            at = NOW - timedelta(days=age)
+            return RunRow(run_id=run_id, thread_id=f"thread-{run_id}", user_id=user, status=status, model_name=model, created_at=at, updated_at=at)
+
+        def verdict(run_id, value, *, event_type="run.verification"):
+            return RunEventRow(thread_id=f"thread-{run_id}", run_id=run_id, event_type=event_type, category="outputs", content=value, seq=1 if event_type == "run.verification" else 2)
+
+        def reviews(run_ids_and_decisions):
+            history = [{"kind": "started"}]
+            for run_id, decision in run_ids_and_decisions:
+                history += [{"kind": "work", "run_id": run_id}, {"kind": "review", "run_id": "reviewer", "decision": decision}]
+            return history
+
+        async def insert():
+            async with session_factory() as session:
+                for row in (await session.execute(select(RunRow))).scalars():
+                    await session.delete(row)
+                session.add_all([run(f"m{n}", "model-a") for n in range(5)])
+                session.add_all([run("b1", "model-b"), run("b2", "model-b"), run("n1", None), run("live", "model-a", status="running"), run("old", "model-a", age=60), run("other", "model-a", user="user-b")])
+                session.add_all([verdict(f"m{n}", f'{{"verdict": "{value}"}}') for n, value in enumerate(["success", "failed", "partial", "unverified"])])
+                session.add_all([verdict("m0", '{"verdict": "failed"}', event_type="run.delivery"), verdict("b1", "not json"), verdict("old", '{"verdict": "success"}'), verdict("other", '{"verdict": "success"}')])
+                session.add(WorkItemRow(id="i1", user_id="user-a", number=1, title="Page", history=reviews([("m0", "CHANGES"), ("m1", "APPROVE"), ("b1", None), ("old", "APPROVE")]), updated_at=NOW))
+                session.add(WorkItemRow(id="i2", user_id="user-b", number=1, title="Theirs", history=reviews([("other", "APPROVE")]), updated_at=NOW))
+                await session.commit()
+
+        asyncio.run(insert())
+
+    def test_verdicts_and_reviews_are_counted_per_model(self, client, session_factory, monkeypatch):
+        self._seed(session_factory)
+        monkeypatch.setattr(console, "get_current_user", AsyncMock(return_value="user-a"))
+        rows = client.get("/api/console/outcomes", params={"days": 30}).json()["models"]
+        assert [(row["model"], row["runs"]) for row in rows] == [("model-a", 5), ("model-b", 2), (None, 1)]
+        first, second, unnamed = rows
+        assert first["verdicts"] == {"success": 1, "failed": 1, "partial": 1, "unverified": 1}
+        # Runs nothing could check lower no rate, and an undecided review is not counted.
+        assert first["pass_rate"] == pytest.approx(1 / 3, abs=1e-3)
+        assert (first["reviews"], first["approved"], first["approval_rate"]) == (2, 1, 0.5)
+        assert second["verdicts"] == {} and second["pass_rate"] is None and second["approval_rate"] is None
+        assert unnamed["pass_rate"] is None
+
+    def test_the_window_and_the_time_zone_are_validated(self, client):
+        assert client.get("/api/console/outcomes", params={"days": 91}).status_code == 422
+        assert client.get("/api/console/outcomes", params={"timezone": "Invalid/Zone"}).status_code == 422
 
 
 class TestConsoleUsage:
@@ -606,7 +658,7 @@ class TestNoSqlBackend:
         app = make_authed_test_app()
         app.include_router(console.router)
         c = TestClient(app)
-        for path in ("/api/console/stats", "/api/console/runs", "/api/console/usage"):
+        for path in ("/api/console/stats", "/api/console/runs", "/api/console/usage", "/api/console/outcomes"):
             resp = c.get(path)
             assert resp.status_code == 503
             assert "SQL database backend" in resp.json()["detail"]

@@ -133,7 +133,11 @@ export const VirtualMessageList = forwardRef<
     },
     [activeIndex],
   );
+  // A virtualizer attaching after the initial scroll resets the viewport to
+  // its starting offset. Static lists already use native scroll anchoring.
+  const shouldVirtualize = groups.length >= VIRTUALIZATION_THRESHOLD;
   const virtualizer = useVirtualizer({
+    enabled: shouldVirtualize,
     count: groups.length,
     estimateSize: () => ESTIMATED_ROW_HEIGHT,
     getItemKey,
@@ -142,7 +146,6 @@ export const VirtualMessageList = forwardRef<
     rangeExtractor,
   });
   const virtualItems = virtualizer.getVirtualItems();
-  const shouldVirtualize = groups.length >= VIRTUALIZATION_THRESHOLD;
   const firstVirtualIndex = virtualItems[0]?.index ?? -1;
   const lastVirtualIndex = virtualItems.at(-1)?.index ?? -1;
   const positionedInitialVirtualWindowRef = useRef(false);

@@ -80,6 +80,7 @@ import {
 } from "@/core/messages/human-input";
 import { isHiddenFromUIMessage } from "@/core/messages/utils";
 import { modelTaskInput } from "@/core/models/control";
+import { modelControlCopy } from "@/core/models/control-copy";
 import { useModels } from "@/core/models/hooks";
 import { useModelControl } from "@/core/models/use-model-control";
 import { notificationBody } from "@/core/notification/body";
@@ -570,11 +571,7 @@ export default function ChatPage() {
       if (choice?.model_name) {
         if (choice.scope === "task") {
           if (settings.context.mode !== "ultra") {
-            toast.error(
-              locale.startsWith("zh")
-                ? "当前未启用子任务，请先启用 Ultra 模式。"
-                : "Subtasks are disabled. Enable Ultra mode first.",
-            );
+            toast.error(modelControlCopy(locale).subtasksDisabled);
             throw new Error("subtasks-disabled");
           }
           runModelContext.subagent_model_name = choice.model_name;
@@ -607,27 +604,13 @@ export default function ChatPage() {
           try {
             selectThreadModel(threadId, choice.model_name);
           } catch (error) {
-            toast.error(
-              locale.startsWith("zh")
-                ? "无法在浏览器保存本对话的默认模型，请检查存储权限。"
-                : "Unable to save this conversation's default model. Check browser storage permissions.",
-            );
+            toast.error(modelControlCopy(locale).saveDefaultFailed);
             throw error;
           }
         const label =
           choice.candidates.find((item) => item.name === choice.model_name)
             ?.label ?? choice.model_name;
-        const scopeLabel = locale.startsWith("zh")
-          ? ({
-              task: "本次子任务",
-              turn: "仅本次主任务",
-              conversation: "本对话默认模型",
-            } as const)
-          : ({
-              task: "This subtask",
-              turn: "This turn only",
-              conversation: "Conversation default",
-            } as const);
+        const scopeLabel = modelControlCopy(locale).scopeSummaries;
         setModelChoiceSummary(`${scopeLabel[choice.scope!]} · ${label}`);
       } else setModelChoiceSummary("");
       const scopedOptions =
@@ -645,11 +628,7 @@ export default function ChatPage() {
         !modelInput.text &&
         message.files.length === 0
       ) {
-        toast.info(
-          locale.startsWith("zh")
-            ? "请补充这次需要处理的任务。"
-            : "Please include the task to run with this model.",
-        );
+        toast.info(modelControlCopy(locale).taskMissing);
         throw new Error("model-task-missing");
       }
       if (
@@ -663,11 +642,7 @@ export default function ChatPage() {
           setIsNewThread(false);
         }
         options?.onSent?.();
-        toast.success(
-          locale.startsWith("zh")
-            ? "已设置本对话的默认模型。"
-            : "Conversation default model saved.",
-        );
+        toast.success(modelControlCopy(locale).defaultSaved);
         return;
       }
       const executionOptions = {
@@ -862,6 +837,7 @@ export default function ChatPage() {
     <ThreadContext.Provider value={{ thread, isMock }}>
       <SidecarProvider
         parentThreadId={threadId}
+        projectId={affiliatedProjectId}
         context={settings.context}
         isMock={isMock}
       >
@@ -871,17 +847,22 @@ export default function ChatPage() {
           workerTasks={workerTasks}
           allowWorkerReferences={!isManagedWorkerThread}
         >
-          <div className="relative flex size-full min-h-0 justify-between">
+          <div className="@container/chat relative flex size-full min-h-0 flex-col">
             <header
               className={cn(
-                "absolute top-0 right-0 left-0 flex h-12 shrink-0 items-center gap-2 px-2 sm:px-4",
+                "relative flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-2 sm:px-4 @2xl/chat:absolute @2xl/chat:inset-x-0 @2xl/chat:top-0 @2xl/chat:h-12 @2xl/chat:flex-nowrap",
                 isWelcomeMode
                   ? "bg-background/0 z-40 backdrop-blur-none"
                   : "bg-background/80 z-30 shadow-xs backdrop-blur",
               )}
             >
-              {!isMock && <WorkspaceSidebarTrigger className="md:hidden" />}
-              <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium">
+              {!isMock && (
+                <WorkspaceSidebarTrigger
+                  hideWhenRailVisible
+                  className="size-11 md:hidden"
+                />
+              )}
+              <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium @max-xs/chat:min-w-20">
                 {parentThreadId && (
                   <Link
                     href={pathOfThread(parentThreadId)}
@@ -912,7 +893,7 @@ export default function ChatPage() {
                   <ProjectAffiliationBadge projectId={affiliatedProjectId} />
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-1 sm:gap-x-2 max-md:[&>button]:min-h-11">
                 {!isNewThread &&
                   !isMock &&
                   env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY !== "true" && (
@@ -945,12 +926,15 @@ export default function ChatPage() {
                 <ThreadWorkersTrigger />
                 <SidecarTrigger />
                 {browserEnabled && <BrowserTrigger />}
-                <ExportTrigger threadId={threadId} />
+                <ExportTrigger
+                  threadId={threadId}
+                  createdAt={threadMetadata.data?.created_at}
+                />
                 <ThreadExtensionActions threadId={threadId} />
                 <ArtifactTrigger />
               </div>
             </header>
-            <main className="flex min-h-0 max-w-full grow flex-col">
+            <main className="flex min-h-0 max-w-full flex-1 flex-col">
               <div className="flex min-h-0 flex-1 justify-center">
                 <MessageList
                   activeRunId={activeRunId}
@@ -958,7 +942,10 @@ export default function ChatPage() {
                   archiveDownloadsEnabled={
                     isNewThread || isMock || threadMetadata.data != null
                   }
-                  className={cn("size-full", !isWelcomeMode && "pt-10")}
+                  className={cn(
+                    "size-full",
+                    !isWelcomeMode && "@2xl/chat:pt-10",
+                  )}
                   testId="main-message-list"
                   threadId={threadId}
                   thread={thread}
@@ -1268,7 +1255,8 @@ export default function ChatPage() {
 /**
  * Small chip in the chat header linking to the thread's project. Hidden
  * while the project lookup is pending or when it fails (e.g. the project
- * was deleted) — an unresolvable affiliation degrades silently.
+ * was deleted) — an unresolvable affiliation degrades silently. Also hidden in
+ * a phone-width chat, where it would slide under the token badge.
  */
 function ProjectAffiliationBadge({ projectId }: { projectId: string }) {
   const { data: project } = useProject(projectId);
@@ -1278,7 +1266,7 @@ function ProjectAffiliationBadge({ projectId }: { projectId: string }) {
   return (
     <Link
       href={`/workspace/projects/${encodeURIComponent(project.id)}`}
-      className="text-muted-foreground hover:text-foreground inline-flex max-w-40 shrink-0 items-center gap-1 truncate rounded-full border px-2 py-0.5 text-xs font-normal transition-colors"
+      className="text-muted-foreground hover:text-foreground inline-flex max-w-40 shrink-0 items-center gap-1 truncate rounded-full border px-2 py-0.5 text-xs font-normal transition-colors @max-md/chat:hidden"
     >
       <Folder className="size-3 shrink-0" />
       <span className="truncate">{project.name}</span>

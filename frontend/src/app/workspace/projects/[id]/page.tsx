@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ProjectDocumentsSection } from "@/components/workspace/projects/project-documents-section";
@@ -256,6 +257,24 @@ function ProjectSettingsSection({ project }: { project: Project }) {
     );
   };
 
+  const handleLocalModelsOnly = (checked: boolean) => {
+    patchProject.mutate(
+      {
+        projectId: project.id,
+        input: { data_policy: checked ? "local_only" : "any" },
+      },
+      {
+        onError: (error) => {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : t.projects.localModelsOnlyFailed,
+          );
+        },
+      },
+    );
+  };
+
   const handleArchiveToggle = () => {
     const mutation = isArchived ? restoreProject : archiveProject;
     const fallback = isArchived
@@ -315,6 +334,29 @@ function ProjectSettingsSection({ project }: { project: Project }) {
           </Button>
         </div>
       </div>
+      {/* An older Gateway sends no policy and would ignore the change. */}
+      {project.data_policy !== undefined && (
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="project-local-models-only" className="text-sm">
+              {t.projects.localModelsOnly}
+            </label>
+            <p
+              id="project-local-models-only-hint"
+              className="text-muted-foreground text-xs"
+            >
+              {t.projects.localModelsOnlyHint}
+            </p>
+          </div>
+          <Switch
+            id="project-local-models-only"
+            aria-describedby="project-local-models-only-hint"
+            checked={project.data_policy === "local_only"}
+            disabled={patchProject.isPending}
+            onCheckedChange={handleLocalModelsOnly}
+          />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"

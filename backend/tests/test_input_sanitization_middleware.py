@@ -221,6 +221,9 @@ _FRAMEWORK_STRUCTURED_TAGS = [
     # prompts carrying acceptance criteria.
     "report_contract",
     "acceptance_criteria",
+    # Acceptance judge prompt (subagents/judge.py): the subagent's report is
+    # wrapped as data for an advisory review.
+    "worker_report",
     # Request-scoped project context blocks (projects/context.py, Projects
     # Phase 2): rendered into every model request of a project run, carrying
     # user-managed project identity/instructions and the bounded shelf index.
@@ -292,6 +295,16 @@ _EXEMPT_BLOCK_TAGS = {
     # body-extraction regex matches this pair; it is not a trusted framework
     # block injected into model input.
     "body",
+    # Script elements of a project's own pages, matched by utils/api_contract.py
+    # to find API calls. The content is parsed, never injected into model input.
+    "script",
+    # Answer formats that harness search and the work board ask a model to
+    # *write* (harness_search/prompts.py, selection.py): the host parses them
+    # out of model output. They never wrap trusted context in model input.
+    "why",
+    "notes",
+    "edits",
+    "experience",
     # Documentation artifact: appears only in this middleware's own explanatory
     # comment describing the tag pattern, not emitted into any prompt.
     "tag",

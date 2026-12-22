@@ -5,6 +5,27 @@ import { mockLangGraphAPI } from "./utils/mock-api";
 // Only creating an agent needs the management API; the catalog stays readable
 // (see agent-chat.spec.ts).
 test.describe("Agents feature disabled", () => {
+  for (const enabled of [false, true]) {
+    test(`empty catalog reflects management enabled=${enabled}`, async ({
+      page,
+    }) => {
+      mockLangGraphAPI(page, {
+        agents: [],
+        features: { agentsApiEnabled: enabled },
+      });
+      await page.goto("/workspace/agents");
+      const create = page.getByText(/Create your first custom agent/i);
+      const disabled = page.getByText(
+        /Custom agent management is not enabled/i,
+      );
+      await expect(enabled ? create : disabled).toBeVisible();
+      await expect(enabled ? disabled : create).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Import Agent" }),
+      ).toHaveCount(enabled ? 1 : 0);
+    });
+  }
+
   test("shows disabled message and issues no /api/agents requests when feature is off", async ({
     page,
   }) => {

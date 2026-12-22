@@ -51,6 +51,8 @@ _manager_lock = threading.Lock()
 # rebuild only the judge when memory.prescreen / memory.signal_classification
 # changes. None = no manager built yet (or reset).
 _memory_judge_signature: str | None = None
+# Whether the cached manager extracts with a model declared local.
+_memory_model_local = False
 
 
 def context_query_kwargs(get_context: Callable[..., str], query: str | None) -> dict[str, str | None]:
@@ -208,6 +210,9 @@ class MemoryManager(BaseModel):
     # can retain MemoryMiddleware writes while tool mode supplies query-aware
     # search. Most backends keep tool mode fully model-directed.
     requires_passive_writes_in_tool_mode: ClassVar[bool] = False
+    # The backend can take a conversation of a local-only project and store
+    # project facts only, nothing in the user's memory.
+    supports_project_only_writes: ClassVar[bool] = False
 
     @classmethod
     def read_failures_are_fatal_for_config(
@@ -1149,6 +1154,67 @@ def resolve_deermem_storage_path(backend_config: Mapping[str, Any]) -> str:
 
 
 # ── Singleton factory ─────────────────────────────────────────────────────
+def _memory_model_is_local(backend_config: dict[str, Any]) -> bool:
+    """Whether the model a manager is built with is declared local."""
+    from vassilflow.config.app_config import get_app_config
+
+    model = backend_config.get("model")
+    if isinstance(model, dict) and model.get("model"):
+        return model.get("locality") == "local"
+    try:
+        models = get_app_config().models
+    except Exception:  # noqa: BLE001 - the host default model fails the same way and is reported there
+        return False
+    return bool(models) and models[0].locality == "local"
+
+
+def conversation_may_enter_memory(manager: MemoryManager, context: Any) -> bool:
+    """Whether the current chat may be queued for memory extraction.
+
+    A chat of a local-only project may not when other chats can use other
+    models: they would read its facts from the user's memory. It is queued only
+    to learn project facts, and only when the extraction model is local.
+    """
+    from vassilflow.models.data_policy import project_restricts_models
+    from vassilflow.projects.rule_proposals import project_memory_enabled
+
+    if not project_restricts_models():
+        return True
+    return manager.supports_project_only_writes and _memory_model_local and project_memory_enabled(context)
+
+
+def _apply_model_data_policy(backend_config: dict[str, Any]) -> dict[str, Any]:
+    """Keep a memory backend's own model inside ``model_policy.data_policy``.
+
+    A backend ``model`` block (DeerMem builds it with ``init_chat_model``, not
+    through ``create_chat_model``) declares ``locality`` like a configured
+    model; the key is removed before the backend sees the block. Under
+    ``local_only`` a block that is not declared local is dropped and the
+    backend gets no model, so memory extraction stops with an error instead of
+    sending conversation text to an undeclared endpoint or silently switching
+    to another model. The host default model still passes the factory check.
+    """
+    model = backend_config.get("model")
+    if not isinstance(model, dict):
+        return backend_config
+    model = dict(model)
+    locality = model.pop("locality", "unknown")
+    backend_config["model"] = model
+    if not model.get("model"):
+        return backend_config
+    from vassilflow.config.app_config import get_app_config
+    from vassilflow.models.data_policy import LOCAL_ONLY, deployment_data_policy
+
+    if deployment_data_policy(get_app_config()) == LOCAL_ONLY and locality != "local":
+        logger.error(
+            "Memory backend model %r is not declared locality: local, which model_policy.data_policy 'local_only' requires; memory extraction is disabled.",
+            model.get("model"),
+        )
+        backend_config.pop("model")
+        backend_config["host_llm"] = None
+    return backend_config
+
+
 def get_memory_manager() -> MemoryManager:
     """Return the singleton :class:`MemoryManager` for the active config.
 
@@ -1157,7 +1223,16 @@ def get_memory_manager() -> MemoryManager:
     :func:`reset_memory_manager` to force re-resolution (tests / runtime
     backend switching).
     """
-    global _memory_manager, _memory_judge_signature
+    from vassilflow.models.data_policy import project_model_policy
+
+    # Every chat shares the manager and its judge, so the policy of the project
+    # whose chat happens to come first must not decide which models they get.
+    with project_model_policy(None):
+        return _get_memory_manager()
+
+
+def _get_memory_manager() -> MemoryManager:
+    global _memory_manager, _memory_judge_signature, _memory_model_local
     if _memory_manager is not None:
         # The manager is built once; refresh only the judge so a hot-reloaded
         # memory.prescreen / memory.signal_classification takes effect (a mode
@@ -1182,7 +1257,8 @@ def get_memory_manager() -> MemoryManager:
         cfg = get_memory_config()
         manager_class = cfg.manager_class
         cls = _resolve_manager_class(manager_class)
-        backend_config = dict(cfg.backend_config or {})
+        _memory_model_local = _memory_model_is_local(cfg.backend_config or {})
+        backend_config = _apply_model_data_policy(dict(cfg.backend_config or {}))
         backend_config["storage_path"] = resolve_deermem_storage_path(backend_config)
         # storage_path-is-a-file guard lives on DeerMemConfig.model_validator
         # now (DeerMem-private semantics; fires even when the factory bypassed).

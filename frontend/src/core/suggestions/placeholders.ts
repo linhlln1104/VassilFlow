@@ -2,12 +2,12 @@
  * Regex matching known suggestion template placeholders.
  *
  * These are the exact placeholder tokens used in suggestion prompt templates
- * defined in the i18n locale files (e.g., zh-CN.ts, en-US.ts).
+ * defined in the i18n locale files (e.g., zh-CN.ts, en-US.ts, vi-VN.ts).
  *
  * Update this pattern whenever new placeholder tokens are added to templates.
  */
 export const SUGGESTION_TEMPLATE_PLACEHOLDER_PATTERN =
-  /\[(?:主题|来源|topic|source)\]/i;
+  /\[(?:主题|来源|chủ đề|nguồn|topic|source)\]/i;
 
 type TextRange = { start: number; end: number };
 type DraftEdit = TextRange & { delta: number };

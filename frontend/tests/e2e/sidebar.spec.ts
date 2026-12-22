@@ -135,7 +135,11 @@ test.describe("Sidebar navigation", () => {
     });
 
     for (const preference of ["false", "true"]) {
-      test(`chat header reflects the drawer state and restores focus with sidebar_state=${preference}`, async ({
+      const opener =
+        preference === "false"
+          ? "[data-sidebar='sidebar'][data-collapsible='icon'] [data-sidebar='trigger']"
+          : "header [data-sidebar='trigger']";
+      test(`chat drawer trigger reflects the drawer state and restores focus with sidebar_state=${preference}`, async ({
         page,
         context,
         baseURL,
@@ -148,7 +152,10 @@ test.describe("Sidebar navigation", () => {
         await page.goto("/workspace/chats/new");
         await expect(page.getByRole("textbox").first()).toBeVisible();
 
-        const pageTrigger = page.locator("header [data-sidebar='trigger']");
+        await expect(
+          page.locator("[data-sidebar='trigger']:visible"),
+        ).toHaveCount(1);
+        const pageTrigger = page.locator(opener);
         await expect(pageTrigger).toHaveAttribute("aria-expanded", "false");
         await expect(pageTrigger).toHaveAttribute("aria-haspopup", "dialog");
         await expect(
@@ -186,7 +193,10 @@ test.describe("Sidebar navigation", () => {
         mockLangGraphAPI(page);
         await page.goto("/workspace/chats/new");
         await expect(page.getByRole("textbox").first()).toBeVisible();
-        const pageTrigger = page.locator("header [data-sidebar='trigger']");
+        await expect(
+          page.locator("[data-sidebar='trigger']:visible"),
+        ).toHaveCount(1);
+        const pageTrigger = page.locator(opener);
         await pageTrigger.tap();
         const drawer = page.getByRole("dialog", { name: "Sidebar" });
         await drawer.locator("a[href='/workspace/chats']").tap();

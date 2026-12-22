@@ -240,3 +240,20 @@ def test_subagent_builder_names_the_primary_and_carries_the_chain() -> None:
     errors = next(middleware for middleware in middlewares if isinstance(middleware, LLMErrorHandlingMiddleware))
     assert errors.fallback_models == (fallback,)
     assert errors.primary_model_name == "primary"
+
+
+def test_local_only_skips_fallbacks_that_are_not_declared_local(built_models: list[tuple[str, dict[str, Any]]]) -> None:
+    from vassilflow.config.model_policy_config import ModelPolicyConfig
+
+    local = _model("primary", fallbacks=["cloud", "local-backup", "undeclared"]).model_copy(update={"locality": "local"})
+    config = AppConfig(
+        models=[local, _model("cloud").model_copy(update={"locality": "remote"}), _model("local-backup").model_copy(update={"locality": "local"}), _model("undeclared")],
+        sandbox=SandboxConfig(use="test"),
+        model_policy=ModelPolicyConfig(data_policy="local_only"),
+    )
+
+    resolved = resolve_model_fallbacks("primary", app_config=config)
+
+    # A provider incident must not move a local-only run to a model that is not local.
+    assert [fallback.name for fallback in resolved] == ["local-backup"]
+    assert [name for name, _ in built_models] == ["local-backup"]

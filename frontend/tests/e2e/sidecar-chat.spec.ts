@@ -1136,9 +1136,7 @@ test.describe("Side chat", () => {
     );
   });
 
-  test("opens restored side chat history without animated scroll", async ({
-    page,
-  }) => {
+  function mockRestoredSideChat(page: Page) {
     const tallSidecarMessages = Array.from({ length: 12 }).flatMap(
       (_, index) => [
         {
@@ -1195,7 +1193,12 @@ test.describe("Side chat", () => {
         },
       ],
     });
+  }
 
+  test("opens restored side chat history without animated scroll", async ({
+    page,
+  }) => {
+    mockRestoredSideChat(page);
     await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
     await expect(
       page.getByText("Build it as a side conversation."),
@@ -1210,6 +1213,42 @@ test.describe("Side chat", () => {
     await expect(page.getByTestId("sidecar-panel")).toBeHidden();
     await page.waitForTimeout(350);
     await openSidecarAndExpectNoAnimatedScroll(page);
+  });
+
+  test("keeps the latest side chat message in view when history arrives after the checkpoint", async ({
+    page,
+  }) => {
+    mockRestoredSideChat(page);
+    const history = `**/api/threads/${MOCK_SIDECAR_THREAD_ID}/messages/page*`;
+    await page.route(
+      history,
+      async (route) => {
+        // Deliver history only after the checkpoint has positioned the panel.
+        await page.waitForFunction(() => {
+          const list = document.querySelector(
+            '[data-testid="sidecar-message-list"]',
+          );
+          return (list?.firstElementChild?.scrollTop ?? 0) > 0;
+        });
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+    await expect(page.getByTestId("sidecar-header-trigger")).toBeVisible({
+      timeout: 10_000,
+    });
+    const [response] = await Promise.all([
+      page.waitForResponse(history),
+      openSidecarAndExpectNoAnimatedScroll(page),
+    ]);
+    expect(response.ok()).toBe(true);
+    await expectSidecarScrollDoesNotAnimateAfterOpen(page);
+    await expect(
+      page
+        .getByTestId("sidecar-message-list")
+        .getByText("Restored side answer 12."),
+    ).toBeInViewport();
   });
 
   test("self-heals the trigger when the sidecar thread is deleted elsewhere", async ({

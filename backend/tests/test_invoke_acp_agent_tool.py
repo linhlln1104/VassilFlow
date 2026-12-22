@@ -1010,6 +1010,7 @@ class _TestAgent:
         return PromptResponse(stop_reason="end_turn")
 
 
+print("acp-fixture-ready", file=sys.stderr, flush=True)
 asyncio.run(acp.run_agent(_TestAgent(), use_unstable_protocol=model_api == "legacy"))
 """
 
@@ -1044,6 +1045,11 @@ def acp_subprocess_tool(monkeypatch, tmp_path):
         client.session_update = _session_update
         async with real_spawn_agent_process(client, cmd, *args, env=env, cwd=cwd) as (conn, proc):
             captured["proc"] = proc
+            # The outer watchdog still bounds interpreter startup. Start the
+            # protocol deadline only when the fixture has imported the SDK so
+            # a slow import cannot stand in for a stalled protocol phase.
+            assert proc.stderr is not None
+            assert (await proc.stderr.readline()).strip() == b"acp-fixture-ready"
             yield conn, proc
 
     monkeypatch.setattr(acp_module, "spawn_agent_process", _spying_spawn_agent_process)

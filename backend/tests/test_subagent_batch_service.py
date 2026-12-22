@@ -426,6 +426,9 @@ async def test_execute_item_marks_real_running_then_persists_terminal_result(
 
     execution_capacity = SubagentExecutionCapacity(SubagentRuntimeConfig(max_running=1))
     executor_kwargs = {}
+    # The batch was submitted from a chat of a local-only project.
+    execution_spec["local_only_project"] = "p1"
+    from vassilflow.models.data_policy import local_only_project
 
     class Executor:
         def __init__(self, **kwargs) -> None:
@@ -433,6 +436,7 @@ async def test_execute_item_marks_real_running_then_persists_terminal_result(
 
         def execute_async(self, _prompt, task_id=None):
             assert task_id == "item-1"
+            assert local_only_project() == "p1"
             return "execution-1"
 
     repository = Repository()
@@ -459,6 +463,7 @@ async def test_execute_item_marks_real_running_then_persists_terminal_result(
     await service.run_once(now=service_module.datetime.now(service_module.UTC))
     await asyncio.gather(*list(service._executions.values()))
 
+    assert local_only_project() is None
     assert repository.marked_running is True
     assert repository.finalized is not None
     assert repository.finalized["succeeded"] is (terminal_status is FakeStatus.COMPLETED)

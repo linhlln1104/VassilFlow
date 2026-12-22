@@ -39,6 +39,38 @@ describe("buildRunContext", () => {
     });
   });
 
+  it("leaves delegation to the server only in Thinking and Pro", () => {
+    const fields = (mode: LocalSettings["context"]["mode"]) => {
+      const context = buildRunContext({
+        settings: { ...settings, mode },
+        threadId: "t-1",
+      });
+      return [
+        context.subagent_enabled,
+        (context.mode_default_fields as string[]).includes("subagent_enabled"),
+      ];
+    };
+    expect(fields("thinking")).toEqual([false, true]);
+    expect(fields("pro")).toEqual([false, true]);
+    expect(fields("flash")).toEqual([false, false]);
+    expect(fields("ultra")).toEqual([true, false]);
+    expect(fields(undefined)).toEqual([false, false]);
+  });
+
+  it("sends a saved strategy as model_strategy and lets a named model win", () => {
+    const saved = { ...settings, model_name: "auto:balanced" };
+    const context = buildRunContext({ settings: saved, threadId: "t-1" });
+    expect(context.model_strategy).toBe("balanced");
+    expect("model_name" in context).toBe(false);
+    const named = buildRunContext({
+      settings: saved,
+      threadId: "t-1",
+      extraContext: { model_name: "gemma4" },
+    });
+    expect(named.model_name).toBe("gemma4");
+    expect("model_strategy" in named).toBe(false);
+  });
+
   it("uses the current UI locale instead of stale saved or caller context", () => {
     const stale = { ...settings, locale: "en-US" };
     const context = buildRunContext({

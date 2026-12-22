@@ -61,7 +61,7 @@ authorization credential. PAT, internal, and auth-disabled callers receive
 
 All five fields accept `null` to restore the default. `mode` accepts `flash`,
 `thinking`, `pro`, or `ultra`; `reasoning_effort` accepts `minimal`, `low`,
-`medium`, or `high`; `locale` accepts `en-US` or `zh-CN`; model names are at
+`medium`, or `high`; `locale` accepts `en-US`, `zh-CN` or `vi-VN`; model names are at
 most 200 characters. Unknown fields and
 invalid values return `422`. Missing preferences read as `null`. Separate-field
 patches preserve each other's changes, and same-field writes are last-commit-wins.
@@ -501,6 +501,16 @@ normally. A run with work remaining at the limit ends with status `error` and
 error envelope use the name
 `GraphRecursionError`, and the message lists up to five outputs the run created
 but did not present.
+When the lead agent's progress guard reserves the last model call for a report
+(`progress_guard.step_budget`), the run instead ends with status `success`,
+`stop_reason: "step_budget_capped"` and the derived thread status `stopped`.
+
+`GET /api/threads/{thread_id}/runs/{run_id}/verification` returns the run's
+verification verdict (`success`, `failed`, `partial`, `unverified`, `waiting`,
+`interrupted`), its reasons, the written, checked and failing files and the test
+outcomes. The verdict comes from post-write syntax checks and recorded test
+runs, not from the model's report; `recorded: false` marks a run without a
+stored verdict. See [write check and run verification](RUN_VERIFICATION.md).
 
 **Configurable Options:**
 - `model_name` (string): Override the default model
@@ -509,7 +519,7 @@ but did not present.
 
 **Client Context:**
 
-Top-level `context.locale` accepts `en-US` or `zh-CN` as the current run's
+Top-level `context.locale` accepts `en-US`, `zh-CN` or `vi-VN` as the current run's
 preferred response and automatic DeerMem-writing language. Explicit user
 language requests take precedence. Unsupported values are ignored. The value
 is runtime-only and is not a checkpoint `configurable` default; legacy
@@ -927,6 +937,15 @@ GET /api/models
 }
 ```
 
+The response also carries `strategies`, the values a run may send as
+`context.model_strategy` instead of `model_name` (empty while
+[automatic model choice](CONFIGURATION.md#automatic-model-choice) is off), and
+`default_strategy`. A strategy that is not listed is refused with `400`. Each
+model has `locality` (`local`, `remote` or `unknown`).
+
+`GET /api/threads/{thread_id}/model-choice` returns `{run_id, model, choice}`
+for the latest run. `choice` is `null` when no strategy picked the model.
+
 `supports_thinking` and `supports_reasoning_effort` are deprecated projections of
 `reasoning`. `reasoning.source` is `legacy` when the profile declares no
 `reasoning:` block (the booleans were normalized) and `contract` when it does.
@@ -1247,6 +1266,18 @@ Content-Type: application/json
 ```
 
 Requires an authenticated admin session.
+
+Public skill switches apply globally. Custom, legacy and integration switches
+are saved per user in `_skill_states.json`. A missing file means the global
+defaults apply. If that file becomes unreadable or invalid, listing and detail
+requests show the affected user's non-public skills as disabled. Public skills
+and other users keep their settings. The agent prompt and embedded client
+recheck this file on the next turn. Once it is readable, the saved switches
+apply again without restarting the process.
+
+A toggle returns `503` when the saved settings cannot be read or replaced.
+The previous file stays intact. Retry when the file is accessible. If its JSON
+is invalid, restore the saved settings from a known good copy before retrying.
 
 **Request Body:**
 ```json
@@ -1760,6 +1791,11 @@ project, merge the changes and retry with the newly reviewed text as
 `expected_instructions`. Omitting this optional field keeps the existing
 unconditional update behavior.
 
+The same request accepts `data_policy`: `"local_only"` limits every model call
+of the project's chats to models declared `local`, and `"any"` (the default)
+follows the deployment's policy. Project responses and `POST /api/projects` carry
+the field too. See [one project only](CONFIGURATION.md#one-project-only).
+
 ### Project Documents
 
 Per-project document shelf (Projects Phase 2). All routes fail closed: a missing or foreign project/document is `404` (never `403`); uploads and individual trash require an active project — archived projects answer `404` for those while keeping reads; a memory-backend deployment answers `503` `"Projects not available"`. Trashed rows are invisible to every route.
@@ -1903,6 +1939,38 @@ GET /api/threads/{thread_id}/artifacts/{path}
 **Response:** File content with appropriate Content-Type. HTML and XML documents (`.html`, `.xml`, `.xhtml`, `.svg`, and other `+xml` types) are always returned as attachments, regardless of `download`, so generated markup never renders in the application origin.
 
 ---
+
+### Harness search
+
+Off unless `harness_search.enabled`; every route then returns `404`. Details
+and the loop are in [HARNESS_SEARCH.md](HARNESS_SEARCH.md).
+
+| Method and path | Permission | Purpose |
+| --- | --- | --- |
+| `POST /api/harness-search/experiments` | `runs:create` | Start an experiment from `{source_thread_id, task, k, context}` (`context`: the chat's run settings `model_name`, `thinking_enabled`, `reasoning_effort`, `is_plan_mode`, `subagent_enabled`); `202`, `409` while another runs or without the local sandbox, `413` for a source thread over the copy cap |
+| `GET /api/harness-search/experiments` | `runs:read` | The caller's experiments, newest first |
+| `GET /api/harness-search/experiments/{id}` | `runs:read` | The full record: rollouts, stages, selection, ledger |
+| `POST /api/harness-search/experiments/{id}/cancel` | `runs:create` | Cancel the running experiment |
+| `GET /api/harness-search/lessons?project_id=` | `runs:read` | Library entries with harness, diff, lesson and evidence |
+| `POST /api/harness-search/lessons/{id}/decision` | `runs:create` | `{"action": "approve", "content_hash": ...}` or `{"action": "revoke"}`; `409` for a stale hash or a wrong state |
+
+### Work board
+
+Off unless `work_board.enabled`; every route then returns `404`, and `503`
+without a database. Details are in [WORK_BOARD.md](WORK_BOARD.md).
+
+| Method and path | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/work/items?project_id=` | `runs:read` | Every item of the caller, subtasks included, each with its `usage` per model, and `agents_working` |
+| `POST /api/work/items` | `runs:create` | Create an item: `title`, `description`, `project_id`, `status` (`backlog` or `todo`), `priority`, `assignee_kind` (`agent`, `team`, `user`), `assignee`, `reviewer_agent`, `source_thread_id` |
+| `GET /api/work/items/{id}` | `runs:read` | One item with its `usage`, `subtasks` and `history`; history entries of a run carry its `model` and `total_tokens` |
+| `PATCH /api/work/items/{id}` | `runs:create` | Edit it, or move it to `backlog`, `todo`, `done` or `cancelled`; `409` while it runs |
+| `DELETE /api/work/items/{id}` | `runs:create` | Delete it and its subtasks |
+| `POST /api/work/items/{id}/start` | `runs:create` | Run the assigned agent or team; `202`, `409` when running or not startable |
+| `POST /api/work/items/{id}/stop` | `runs:create` | Cancel the current run; the item returns to `todo` |
+| `GET`, `POST /api/work/teams`; `PATCH`, `DELETE /api/work/teams/{id}` | `runs:read`, `runs:create` | Agent teams: `name`, `description`, `lead_agent`, `reviewer_agent`, `members[{agent, role}]` |
+| `GET /api/work/agents` | `runs:read` | Custom agents with run counts, last activity, current items and team roles |
+| `GET /api/work/inbox` | `runs:read` | Blocked items, threads waiting for an answer, harness proposals to approve |
 
 ### Scheduled Tasks
 

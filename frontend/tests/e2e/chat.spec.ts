@@ -655,6 +655,7 @@ test.describe("Chat workspace", () => {
       .poll(() => polishRequest?.text, { timeout: 10_000 })
       .toBe("summarize report");
     expect(polishRequest?.model_name).toBeUndefined();
+    expect(polishRequest).not.toHaveProperty("locale");
     await expect(textarea).toBeDisabled();
     await expect(page.getByText("Polishing input...")).toBeVisible();
 

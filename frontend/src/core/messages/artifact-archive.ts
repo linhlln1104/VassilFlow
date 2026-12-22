@@ -19,7 +19,9 @@ export function getArtifactArchiveCandidatesByGroupIndex(
     for (const message of group.messages) {
       if (!hasPresentFiles(message)) continue;
       const runId = getMessageRunId(message);
-      if (!runId) continue;
+      // History seeds group inherited messages without creating a run or
+      // delivery receipt. Individual file cards still use the thread paths.
+      if (!runId || /^(?:branch|checkpoint)-seed-.+-\d+$/.test(runId)) continue;
       lastGroupIndexByRunId.set(runId, groupIndex);
     }
   });

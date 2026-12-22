@@ -622,6 +622,7 @@ def _harvest_bash_executions(
         from vassilflow.agents.middlewares.tool_call_args import pair_tool_call_results
         from vassilflow.agents.middlewares.tool_result_meta import TOOL_META_KEY
         from vassilflow.subagents.acceptance_checks import summarize_test_output
+        from vassilflow.subagents.http_evidence import summarize_http_status
 
         # Tool-call ids are unique per response, not per conversation: pair each
         # result with the call of its own response, so a reused id never labels
@@ -679,6 +680,10 @@ def _harvest_bash_executions(
                     "status_marker": status_marker,
                 }
             )
+            # The status line is at the head of the output, which the tail drops.
+            http_status = summarize_http_status(content) if "curl" in command else None
+            if http_status is not None:
+                executions[-1]["http_status"] = http_status
         if summary_cache is not None:
             summary_cache.clear()
             summary_cache.update(next_cache)

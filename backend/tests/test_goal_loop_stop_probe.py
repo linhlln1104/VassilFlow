@@ -14,7 +14,7 @@ async def test_goal_stands_down_after_the_native_loop_guard_hard_stop(monkeypatc
 
     monkeypatch.setattr(socket.socket, "connect", deny_network)
     result = await run_case()
-    assert result["run_error"] is None
+    assert "repeated tool calls" in result["run_error"]
     assert result["run_stop_reason"] == "loop_capped"
     assert result["lead_model_calls"] == result["guard_hard_limit"] == 5
     assert result["tool_executions"] == 4

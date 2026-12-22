@@ -199,6 +199,13 @@ class SubagentsAppConfig(BaseModel):
         description="Default total number of subagent delegations allowed in one lead-agent run. This is a deterministic backstop against repeated legal-sized task batches. Valid range: 1-50.",
     )
 
+    auto_delegate: bool = Field(
+        default=False,
+        description="Let the lead agent decide on its own whether to use the `task` tool in chat modes that do not ask for delegation. "
+        "Only a request that marks its subagent_enabled value as a mode preset is affected: an explicit false, Flash mode, unattended runs "
+        "and an agent with an empty allowed_subagents list keep delegation off. Durable batches and background workers stay with Ultra mode.",
+    )
+
     @field_validator("timeout_seconds", "max_turns", "max_total_per_run", mode="before")
     @classmethod
     def _reject_boolean_global_backstops(cls, value: object, info: ValidationInfo) -> object:

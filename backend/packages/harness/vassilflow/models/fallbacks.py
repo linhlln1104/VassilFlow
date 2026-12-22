@@ -36,6 +36,7 @@ from vassilflow.authz.principal import build_principal_from_context
 from vassilflow.authz.provider import AuthzDecision, AuthzRequest
 from vassilflow.authz.runtime import resolve_authorization_provider
 from vassilflow.config.app_config import AppConfig
+from vassilflow.models.data_policy import model_allowed
 from vassilflow.models.factory import _MODEL_METADATA_FIELDS, create_chat_model
 
 logger = logging.getLogger(__name__)
@@ -112,6 +113,11 @@ def _authorized_fallback_names(
     return allowed
 
 
+def authorized_model_names(names: Sequence[str], *, app_config: AppConfig, context: Mapping[str, Any] | None) -> list[str]:
+    """The names the caller may use as a model; a check that fails drops the name."""
+    return _authorized_fallback_names(names, app_config=app_config, context=context, authorization_provider=None)
+
+
 def _is_credential_field_name(name: str) -> bool:
     lowered = name.strip().casefold()
     if lowered in _CREDENTIAL_FIELD_NAMES:
@@ -176,6 +182,10 @@ def resolve_model_fallbacks(
         seen.add(name)
         if app_config.get_model_config(name) is None:
             logger.warning("Model '%s' lists unknown fallback '%s'; skipping it.", model_name, name)
+            continue
+        if not model_allowed(app_config.get_model_config(name), app_config):
+            # A fallback must not route a local-only run to a model that is not local.
+            logger.warning("Model '%s' lists fallback '%s', which model_policy.data_policy forbids; skipping it.", model_name, name)
             continue
         candidates.append(name)
     if not candidates:

@@ -4,6 +4,12 @@ import { mockLangGraphAPI } from "./utils/mock-api";
 
 test.use({ timezoneId: "Asia/Shanghai" });
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/console/outcomes?*", (route) =>
+    route.fulfill({ json: { models: [] } }),
+  );
+});
+
 function summary(days: number) {
   const tokens = days === 7 ? 3000 : 10000;
   return {

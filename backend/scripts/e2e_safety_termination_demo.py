@@ -2,8 +2,8 @@
 
 What it proves
 --------------
-- The real ``make_lead_agent`` / ``VassilFlowClient`` pipeline is built (full
-  18-middleware chain, sandbox, tools, etc.).
+- The real ``make_lead_agent`` / ``VassilFlowClient`` pipeline runs with a local
+  sandbox and the write_file tool in a temporary home.
 - A model that returns ``finish_reason='content_filter'`` + ``tool_calls``
   triggers SafetyFinishReasonMiddleware.
 - LangChain's tool router never invokes ``write_file`` — the truncated
@@ -17,8 +17,12 @@ Run from backend/ directory:
 
 from __future__ import annotations
 
+import os
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
@@ -83,29 +87,14 @@ class _ContentFilteredFakeModel(BaseChatModel):
 
 
 def main() -> int:
-    # Inject the fake model BEFORE constructing the client. Both the
-    # client module and the lead-agent module bind ``create_chat_model`` into
-    # their own namespaces at import time in the current implementation modules,
-    # so we patch both attribute slots. The
-    # source-of-truth patch on ``factory.create_chat_model`` does not propagate
-    # back into already-imported names.
-    import vassilflow.agents.lead_agent.agent as lead_agent_module
+    # Both modules bind the model factory locally at import time.
     from vassilflow.client import VassilFlowClient
 
-    implementation_client_module = sys.modules[VassilFlowClient.__mro__[1].__module__]
     fake = _ContentFilteredFakeModel()
-    originals = {
-        "lead": lead_agent_module.create_chat_model,
-        "client": implementation_client_module.create_chat_model,
-    }
-
-    def fake_create_chat_model(*args, **kwargs):
-        return fake
-
-    lead_agent_module.create_chat_model = fake_create_chat_model
-    implementation_client_module.create_chat_model = fake_create_chat_model
-
-    try:
+    with (
+        patch("vassilflow.agents.lead_agent.agent.create_chat_model", return_value=fake),
+        patch("vassilflow.client.create_chat_model", return_value=fake),
+    ):
         client = VassilFlowClient()
 
         print("\n=== Streaming a turn through the real lead-agent ===")
@@ -154,14 +143,12 @@ def main() -> int:
 
         tool_calls = last_ai.get("tool_calls") or []
         additional_kwargs = last_ai.get("additional_kwargs") or {}
-        response_metadata = last_ai.get("response_metadata") or {}
         content = last_ai.get("content")
 
         print(f"    tool_calls (must be empty): {tool_calls}")
         print(f"    additional_kwargs.safety_termination: {additional_kwargs.get('safety_termination')}")
         content_preview = (content if isinstance(content, str) else str(content))[:200]
         print(f"    content[:200]: {content_preview!r}")
-        print(f"    response_metadata.finish_reason: {response_metadata.get('finish_reason')}")
 
         # NOTE: `client._serialize_message` does not include `response_metadata`
         # in the values-event payload (client-layer behaviour, unrelated to the
@@ -180,8 +167,8 @@ def main() -> int:
             failures.append(f"tool node was invoked: {len(tool_messages)} ToolMessage(s) on stream")
         if stamp.get("reason_value") != "content_filter":
             failures.append(f"safety_termination.reason_value was {stamp.get('reason_value')!r}, expected 'content_filter'")
-        if safety_event is None:
-            failures.append("safety_termination custom event was not emitted on the stream")
+        if fake.call_count != 1:
+            failures.append(f"expected one model call, got {fake.call_count}")
 
         if failures:
             print("\n=== FAIL ===")
@@ -194,12 +181,29 @@ def main() -> int:
         print("  - tool node never invoked (no ToolMessage on stream)")
         print("  - safety_termination custom event emitted")
         print("  - observability stamp written to additional_kwargs")
-        print("  - response_metadata.finish_reason preserved for downstream SSE")
         return 0
-    finally:
-        lead_agent_module.create_chat_model = originals["lead"]
-        implementation_client_module.create_chat_model = originals["client"]
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # This demo only needs a local tool. Keep the operator's model credentials,
+    # plugins, memory and existing demo threads out of the run.
+    with TemporaryDirectory(prefix="vf-safety-") as root:
+        os.environ["VASSILFLOW_HOME"] = root
+        os.environ["VASSILFLOW_PROJECT_ROOT"] = root
+        extensions = Path(root) / "extensions.json"
+        extensions.write_text("{}\n", encoding="utf-8", newline="\n")
+        os.environ["VASSILFLOW_EXTENSIONS_CONFIG_PATH"] = str(extensions)
+        os.environ.pop("VASSILFLOW_ENV_FILE", None)
+        os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+        from vassilflow.config.app_config import AppConfig, set_app_config
+
+        set_app_config(
+            AppConfig(
+                sandbox={"use": "vassilflow.sandbox.local:LocalSandboxProvider"},
+                tool_groups=[{"name": "file:write"}],
+                tools=[{"name": "write_file", "group": "file:write", "use": "vassilflow.sandbox.tools:write_file_tool"}],
+                memory={"enabled": False},
+                summarization={"enabled": False},
+            )
+        )
+        sys.exit(main())

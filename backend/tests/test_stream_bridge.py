@@ -672,7 +672,9 @@ async def test_concurrent_slow_consumers_receive_gap():
 
     async def consumer(run_id: str) -> list:
         events = []
-        async for entry in bridge.subscribe(run_id, heartbeat_interval=0.1):
+        # Keep idle heartbeats outside the test deadline. Even a delayed
+        # producer must still yield exactly one gap and no retained data.
+        async for entry in bridge.subscribe(run_id, heartbeat_interval=15):
             events.append(entry)
             if entry is END_SENTINEL:
                 return events

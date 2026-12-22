@@ -143,7 +143,7 @@ async def test_goal_continuation_after_a_provider_stop_still_gets_todo_reminders
 
     record, goal = await _run_goal_with_capped_user_turn(model, guard())
 
-    assert record.error is None
+    assert record.status == "error" and record.error
     # The run still reports the stop from the user turn.
     assert record.stop_reason == stop_reason
     assert goal is not None and goal["continuation_count"] == 1

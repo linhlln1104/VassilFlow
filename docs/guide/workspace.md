@@ -1,11 +1,23 @@
 # Workspace UI
 
+## Interface language
+
+**Settings > Appearance > Language** offers English, 简体中文 and Tiếng Việt.
+Without a saved choice, the workspace follows the browser language: `zh*`
+selects Chinese, `vi*` selects Vietnamese, and anything else selects English.
+The documentation and blog exist in English and Chinese only, so the Vietnamese
+interface links to the English docs.
+
 ## Token usage dashboard
 
 Open **Token usage** in the workspace sidebar (`/workspace/usage`) to review
 your recorded tokens over the last 7 or 30 days, daily input/output totals,
 cache-hit input tokens by model, and paginated run history with failure filters.
 Run history covers all dates independently of the selected chart period.
+**Pass rate by model** counts how the finished runs of the period ended,
+according to VassilFlow's own checks and the work board's reviewers;
+[Run verification](../../backend/docs/RUN_VERIFICATION.md#pass-rate-by-model)
+explains how to read it.
 Conversation links use each run's recorded assistant to open the default or
 matching custom-agent chat.
 Periods with no recorded runs show an empty message without a date axis or
@@ -31,8 +43,20 @@ toggle opens the full navigation drawer; closing the drawer returns to the icon
 bar without changing your saved desktop sidebar preference. Navigating to another
 page also closes the mobile drawer and preserves the destination page's focus.
 Dismissing the drawer returns keyboard focus to the control that opened it.
+On narrow screens the chat header uses the sidebar's existing toggle when
+the icon bar is visible. Chat actions wrap so you can reach **Export** and
+**Show artifacts** alongside the token count.
 The Agents gallery header wraps to the available width so its import and create
 actions remain visible beside the compact sidebar on narrow screens.
+When custom agent management is disabled, you can still browse available
+agents. An empty catalog explains why you cannot create or import one.
+
+After branching from a completed reply, you can edit the last inherited
+prompt and choose **Update and rerun** immediately. This replaces the turn
+in the branch and leaves the original chat intact.
+Open or download inherited files individually when they are available in
+the branch. A ZIP download requires a verified delivery of multiple files
+by a run in the current chat.
 
 Screen readers announce the main chat button as **Send** when composing a
 message and **Stop current task** while a response is streaming, in the
@@ -44,6 +68,9 @@ to the model with the new input so it can reconsider the planned actions.
 If a chat cannot reconnect to a running task's live output, it keeps checking
 the task's status. When the task ends, the chat stops showing it as running and
 loads its final messages without a page reload.
+
+Reopening a side chat shows the latest messages immediately. If the saved
+history arrives after the panel opens, the view stays on those messages.
 
 When follow-up suggestions are enabled, they can appear after a successful
 reply even if the settings finish loading later. Stopped or failed replies
@@ -63,6 +90,10 @@ redo restore the corresponding send check, including after pasting into a draft
 with references. A draft restored by undo survives an older send of identical
 text. Polishing preserves the field or keeps the original draft if the rewrite
 cannot identify it. Choosing a new template cancels the current polish request.
+**Polish input** asks the model to keep the draft's language regardless of
+the workspace language. Use **Undo polish** to restore the original text.
+If the model adds, removes, duplicates or changes a protected reference,
+the composer keeps your original draft.
 
 ### Run status in the sidebar
 
@@ -171,6 +202,20 @@ rebuild the same index.
 After upgrading the workspace search extension, each user's first message search
 rebuilds any PostgreSQL thread indexes created before concurrent refreshes were
 serialized. This clears duplicate hits even for conversations that have not changed.
+
+## Export a conversation
+
+Choose **Export** in a regular or agent chat, or open the chat's sidebar menu
+and select **Export**. Markdown and JSON use the same saved conversation
+history, including messages outside the current view. Markdown shows the
+creation time in your local time zone. JSON preserves the original
+`created_at` timestamp. If the creation time is unavailable, Markdown shows
+`Unknown` and the JSON file omits the missing field.
+
+To keep export history across Gateway restarts, use persistent event storage.
+The example configuration uses `run_events.backend: db` with a persistent
+database. A chat can still appear from its latest checkpoint after an
+in-memory event store has been cleared.
 
 ## Chat Archive
 

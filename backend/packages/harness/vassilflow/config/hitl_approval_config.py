@@ -1,5 +1,7 @@
 """Configuration for the HITL tool-approval middleware."""
 
+import os
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -58,3 +60,9 @@ class HitlApprovalConfig(BaseModel):
                 raise ValueError(f"hitl_approval.tools contains duplicate entry {name!r}")
             seen.add(name)
         return value
+
+
+def windows_project_owner(user_id: str | None) -> bool:
+    """The local Windows operator may opt in one authenticated account."""
+    owner = os.environ.get("VASSILFLOW_WINDOWS_PROJECT_OWNER", "")
+    return os.name == "nt" and owner == user_id and owner != "default" and bool(re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", owner))

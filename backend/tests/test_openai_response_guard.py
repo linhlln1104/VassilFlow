@@ -370,3 +370,93 @@ def test_length_capped_stream_keeps_the_length_notice():
 
     assert "output limit" in replacement.content
     assert runtime.context["stop_reason"] == "model_length_capped"
+
+
+@_STREAMING_ADAPTERS
+@pytest.mark.parametrize("use_async", [False, True])
+def test_oversized_progress_description_aborts_before_next_stream_event(model_class, use_async):
+    from vassilflow.models.response_errors import RunawayToolDescriptionError
+
+    args = json.dumps({"path": "", "description": "repeating label\n" * 94}, ensure_ascii=False)
+    events = [_chunk({"role": "assistant", "tool_calls": [{"index": 0, "id": "r0", "type": "function", "function": {"name": "read_file", "arguments": ""}}]})]
+    events += [_chunk({"tool_calls": [{"index": 0, "function": {"arguments": args[i : i + 17]}}]}) for i in range(0, len(args), 17)]
+    with pytest.raises(RunawayToolDescriptionError):
+        _invoke(("".join(events) + "data: invalid-if-read\n\n").encode(), use_async=use_async, model_class=model_class)
+
+
+def test_progress_guard_keeps_long_file_content_and_isolates_tool_indexes():
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.outputs import ChatGenerationChunk
+
+    from vassilflow.models.openai_response import _StreamEndTracker
+    from vassilflow.models.response_errors import RunawayToolDescriptionError
+
+    tracker = _StreamEndTracker()
+
+    def send(index, args, name=None):
+        msg = AIMessageChunk(content="", tool_call_chunks=[{"index": index, "id": None, "name": name, "args": args}])
+        tracker.observe(ChatGenerationChunk(message=msg))
+
+    send(0, '{"description":"short","content":', "write_file")
+    send(1, '{"description":"', "read_file")
+    send(0, json.dumps('a"\\\\ \\"description\\":\\n' * 500) + "}")
+    send(2, json.dumps({"description": "t" * 10000}), "custom_tool")
+    send(3, json.dumps({"nested": [{"description": "x" * 3000}], "description": "ok"}), "grep")
+    send(4, json.dumps({"description": "đ" * 1024}, ensure_ascii=True), "read_file")
+    send(1, "a" * 1024)
+    with pytest.raises(RunawayToolDescriptionError):
+        send(1, "b")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recover", [True, False])
+async def test_real_graph_discards_whole_runaway_batch_before_one_corrective_generation(recover):
+    from langchain.agents import create_agent
+    from langchain_core.tools import tool
+
+    from vassilflow.agents.middlewares.llm_error_handling_middleware import LLMErrorHandlingMiddleware
+
+    requests = []
+    executed = []
+
+    @tool
+    def read_file(path: str, description: str = "") -> str:
+        """Read a file."""
+        executed.append(path)
+        return "unexpected execution"
+
+    def provider(req):
+        requests.append(json.loads(req.content))
+        if recover and len(requests) == 2:
+            body = _chunk({"role": "assistant", "content": "recovered"}, "stop")
+        else:
+            body = _chunk(
+                {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {"index": 0, "id": "first", "type": "function", "function": {"name": "read_file", "arguments": json.dumps({"path": "first"})}},
+                        {"index": 1, "id": "loop", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"","description":"'}},
+                    ],
+                }
+            )
+            body += _chunk({"tool_calls": [{"index": 1, "function": {"arguments": "loop" * 300}}]})
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=(body + "data: [DONE]\n\n").encode())
+
+    transport = httpx.MockTransport(provider)
+    cfg = AppConfig(sandbox=SandboxConfig(use="test"), llm_call={"retry_max_attempts": 3, "retry_base_delay_ms": 1, "retry_cap_delay_ms": 1})
+    with httpx.Client(transport=transport, trust_env=False) as client:
+        async with httpx.AsyncClient(transport=transport, trust_env=False) as aclient:
+            model = PatchedChatDeepSeek(model="test-model", api_key="sk-test", api_base="https://provider.invalid/v1", http_client=client, http_async_client=aclient, max_retries=0, streaming=True)
+            graph = create_agent(model=model, tools=[read_file], middleware=[LLMErrorHandlingMiddleware(app_config=cfg), ModelLengthFinishReasonMiddleware()], context_schema=dict)
+            states = [data async for mode, data in graph.astream({"messages": [HumanMessage("read one file")]}, stream_mode=["values", "messages"], context={"thread_id": "t1", "run_id": "r1"}) if mode == "values"]
+    assert not executed
+    assert len(requests) == 2
+    assert "Omit the optional description" in str(requests[-1]["messages"])
+    assert "looploop" not in str(requests[-1]["messages"])
+    final = states[-1]["messages"][-1]
+    assert not final.tool_calls
+    if recover:
+        assert final.content == "recovered"
+    else:
+        assert final.additional_kwargs["vassilflow_error_fallback"]
+        assert final.additional_kwargs["error_reason"] == "runaway_tool_description"

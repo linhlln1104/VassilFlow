@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { fetchUsage, fetchUsageRuns, type UsageTimezone } from "./api";
+import {
+  fetchModelOutcomes,
+  fetchUsage,
+  fetchUsageRuns,
+  type UsageTimezone,
+} from "./api";
 import type { UsagePeriod, UsageRunFilter } from "./types";
 
 // The workspace QueryClient is already account-scoped; explicit owner keys
@@ -14,6 +19,21 @@ export function useUsage(
   return useQuery({
     queryKey: ["usage", owner, "window", days, timezone],
     queryFn: ({ signal }) => fetchUsage(days, timezone, signal),
+    enabled: enabled && !!owner,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useModelOutcomes(
+  owner: string | undefined,
+  days: UsagePeriod,
+  timezone: UsageTimezone,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["usage", owner, "outcomes", days, timezone],
+    queryFn: ({ signal }) => fetchModelOutcomes(days, timezone, signal),
     enabled: enabled && !!owner,
     staleTime: 30_000,
     retry: false,

@@ -1,0 +1,172 @@
+# Work board
+
+The work board lets a user hand work items to their custom agents and agent
+teams, and see where each item stands. A reviewer agent checks every result
+before it counts as done. It is off by default (`work_board.enabled: false`)
+and needs the database and the local sandbox.
+
+## Columns
+
+| Column | Who moves a card there |
+| --- | --- |
+| `backlog`, `todo` | the user |
+| `in_progress` | the board, while an agent works or a lead plans |
+| `in_review` | the board, while the reviewer agent reads the result |
+| `blocked` | the board, when the item needs the user |
+| `done` | the board after an approval, or the user |
+| `cancelled` | the user |
+
+A card shows its key (`VF-<n>`, numbered per user), the assignee, the phase
+(`queued`, `working`, `reviewing`, `planning`, `replanning`, `subtask VF-n`, or
+`subtasks VF-n, VF-m` when several run at once),
+the models and tokens it has used so far, and for a team item the done count of
+its subtasks. Subtasks that a new plan replaced are not counted.
+
+## One item, one agent
+
+Assign the item to a custom agent and optionally a reviewer agent, and
+optionally name a source thread whose files the work starts from. Starting the
+item:
+
+1. creates the item's home thread, bound to the assigned agent, with a copy of
+   the source thread's `workspace`, `uploads` and `outputs` (at most 5,000
+   files or 300 MB). The source thread is never written. A frozen copy of the
+   start stays on the host, so every review sees the whole change since then;
+2. runs the agent there with the item's title and description;
+3. copies the result to a new thread bound to the reviewer, with a brief that
+   holds the task, the worker's final reply, the host's own `run.verification`
+   checks, and every changed file with its diff;
+4. reads the reviewer's decision: `APPROVE` moves the item to `done`; `CHANGES`
+   sends the reviewer's notes to the worker as a new run on the same thread.
+
+After `work_board.max_review_rounds` send-backs, or when a run pauses for the
+user, ends in error, or the reviewer gives no decision, the item goes to
+`blocked` with the reason. Answer in the thread if the agent asked something,
+then start the item again: it continues on the same home thread with the last
+review's notes. Without a reviewer an item is done when the worker run
+succeeds, unless the host's syntax checks failed.
+
+## Teams
+
+A team has a lead, an optional reviewer, and members with a role each. A team
+item's home thread is bound to the lead. Starting it runs the lead once to
+split the item into at most `work_board.max_subtasks` subtasks, each given to
+a member. A plan that is not a valid `subtasks` block gets one retry.
+
+By default the subtasks run one after another. Each starts from a copy of the
+parent's files at that moment, goes through the work and review loop above, and
+when approved its changed files are copied back into the parent. The next
+subtask therefore builds on the merged result, and two subtasks never edit the
+same files at once.
+
+### Subtasks in parallel
+
+With `work_board.max_parallel_subtasks` above 1 the lead also says which
+subtasks each subtask must wait for, and up to that many run at the same time.
+A subtask for which the lead gives no answer waits for all earlier ones.
+
+- Every subtask still works on its own copy, so agents cannot overwrite each
+  other while they work.
+- Results are merged one at a time. If another subtask changed one of the same
+  files in the meantime, nothing is merged: the subtask's copy moves onto the
+  current files, and its worker gets its own version back with the request to
+  combine both. If it clashes again after two such rounds, it is blocked.
+- When a result was merged onto work it had not seen, the reviewer checks the
+  combined result before the item is done. If it asks for changes the lead plans
+  subtasks for them, which counts as a new plan (`max_replans`).
+- When one subtask is blocked no other starts, and the running ones finish, so
+  their approved work is kept.
+
+Each running subtask is one more agent on the model server. Keep the value at or
+below the number of requests your server handles at once.
+
+### When a subtask cannot be finished
+
+The lead plans the rest of the item again when the subtask itself failed:
+
+- the reviewer still asks for changes after `max_review_rounds`;
+- there is no reviewer and the host's checks failed on the written files;
+- the run used up its step or token budget, or `step_timeout_seconds`.
+
+The lead sees why the subtask stopped, the worker's last reply, what is finished
+and what has not started. Its new plan replaces the stopped subtask and every
+subtask not started: those move to `cancelled`, the finished ones stay. The
+stopped subtask's files are not merged, so the new subtasks start from the
+finished work only; its thread stays readable.
+
+The lead does this at most `work_board.max_replans` times per start (default 1).
+After that, or with `0`, the subtask blocks the parent. Starting the parent
+again resumes at that subtask.
+
+If only the user can help, the lead asks instead of planning. The item is then
+blocked with the question. Answer in the item's home thread or edit the item's
+description, then start it again: the lead plans first, with the question and
+the current description in front of it.
+
+Other blocks always wait for the user, because other subtasks would meet the
+same problem: an agent that asked a question, a provider error, a cancelled
+run, or a reviewer that gave no decision.
+
+## Models and tokens
+
+`GET /api/work/items` and `GET /api/work/items/{id}` return `usage` for each
+item: `runs`, `total_tokens`, and `models` with the runs and tokens of each. It
+counts every run in the item's home thread and its review threads, so a run you
+start there yourself is included. A parent includes its subtasks. The item
+detail also adds `model` and `total_tokens` to the history entries that name a
+run.
+
+A run counts for the model it was started with. If its subagents used another
+model, their tokens are in that same row.
+
+## Agents and inbox
+
+`GET /api/work/agents` lists the user's custom agents with their run count,
+running and failed runs, last activity, token total, current items and team
+roles. `GET /api/work/inbox` lists what waits on the user: blocked items,
+threads paused for an answer, and harness proposals waiting for approval when
+harness search is on.
+
+## Web interface
+
+When `features.work_board` is true the sidebar shows **Work** and **Inbox**.
+The work pages share four tabs:
+
+- **Board** (`/workspace/work`): the columns above for top-level items, with
+  filters for agents, teams and your own items, a project filter, the number of
+  agents working, and **New item**. A card can be dragged only into Backlog,
+  To do, Done or Cancelled, and not while it runs. Clicking a card opens its
+  panel: Start or Start again, Stop, Delete, the blocked reason, the runs and
+  tokens per model, the subtasks, and the history with links to every worker and
+  reviewer thread.
+  `?item=<id>` opens a card directly.
+- **Agents** (`/workspace/work/agents`): the roster from `GET /api/work/agents`.
+- **Teams** (`/workspace/work/teams`): create, edit and delete teams.
+- **Inbox** (`/workspace/work/inbox`): the entries from `GET /api/work/inbox`,
+  each linked to its card or thread.
+
+The board refreshes every five seconds while any item is running.
+
+## Limits
+
+- Workers and reviewers get `run_project_tests` only when the item belongs to a
+  project with a
+  [test runner](CONFIGURATION.md#offline-project-tests-and-zip-export). Without
+  a test tool, board work cannot reach the verdict `success`.
+- Steps run in the Gateway process, `work_board.max_concurrent_items` items at
+  a time. After a restart, the first board read marks the items that were
+  running `blocked`; start them again to continue.
+- When the database rejects the last write of a step, the card still says that it
+  runs although nothing drives it. **Stop** puts such an item and its open
+  subtasks back to To do.
+- A stopped run can need a moment to end, for example while a command finishes.
+  An item that is started again waits up to one minute for that run to release its
+  thread, and is blocked only after that. Files the old run still writes stay in
+  the same private copy, so the next review sees them.
+- A started item keeps its assignee, because its workspace is bound to that
+  agent. Create a new item to reassign the work.
+- Every step is an ordinary run of the owner with the owner's permissions and
+  the deployment's `model_policy`. A review round costs one more run of the
+  reviewer, and a new plan costs one more run of the lead plus the new subtasks.
+- Work that a stopped subtask did is not carried over to the subtasks that
+  replace it.

@@ -19,10 +19,10 @@ transport, so they check the payload that VassilFlow sends.
 
 ## Factory and reasoning
 
-- **`create_chat_model` is the one place a model is built.** The lead agent,
-  titles, summarization, subagents and the Gateway probe all call it, so the
-  reasoning contract and request admission apply to every caller. A second
-  construction path would skip both.
+- **`create_chat_model` is the one place a model is built.** All callers, the
+  Gateway probe included, get the reasoning contract, admission and data
+  policy. DeerMem calls `models.data_policy` itself. Code that calls a model
+  outside a run enters `project_model_policy`.
 - **A declared `reasoning.effort.path` is the only way effort is serialized.** A
   leftover `reasoning_effort` key on such a profile is rejected, because two
   serializations of one setting can disagree on the wire.

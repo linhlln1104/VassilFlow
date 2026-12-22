@@ -26,6 +26,7 @@ const LINKABLE_SECTIONS: Record<string, true> = {
   chats: true,
   "scheduled-tasks": true,
   usage: true,
+  work: true,
 };
 
 export function WorkspaceContainer({
@@ -145,5 +146,8 @@ function nameOfSegment(
   if (segment === "scheduled-tasks") return t.sidebar.scheduledTasks;
   if (segment === "agents") return t.sidebar.agents;
   if (segment === "usage") return t.usage.title;
+  if (segment === "work") return t.sidebar.work;
+  if (segment === "projects") return t.projects.title;
+  if (segment === "trash") return t.trash.title;
   return segment[0]?.toUpperCase() + segment.slice(1);
 }

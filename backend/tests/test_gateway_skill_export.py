@@ -278,7 +278,6 @@ async def test_disconnect_exits_router_without_asgi_error(app, monkeypatch, suff
 @pytest.mark.asyncio
 @pytest.mark.parametrize("spec_version", ["2.0", "2.4"])
 async def test_stalled_transfer_has_deadline_and_releases_archive_and_slot(monkeypatch, spec_version):
-    monkeypatch.setattr(service, "TRANSFER_IDLE_TIMEOUT_SECONDS", 0.02)
     file = BytesIO(b"zip")
     lease = service.ExportLease.acquire()
     response = service.SkillExportResponse(SkillExportArchive(file, 3), "demo", lease)
@@ -295,6 +294,11 @@ async def test_stalled_transfer_has_deadline_and_releases_archive_and_slot(monke
     task = asyncio.create_task(response({"type": "http", "asgi": {"spec_version": spec_version}}, receive, send))
     try:
         await asyncio.wait_for(body_started.wait(), 1)
+        # Advance past the real idle deadline only once transport is stalled.
+        # A short timer at setup can expire while the file worker is starting.
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + service.TRANSFER_IDLE_TIMEOUT_SECONDS + 1)
         with pytest.raises(ClientDisconnect):
             await asyncio.wait_for(asyncio.shield(task), 0.5)
         assert file.closed

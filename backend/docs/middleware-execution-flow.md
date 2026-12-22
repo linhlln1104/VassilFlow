@@ -50,6 +50,7 @@ The shared runtime builder owns tool-result sanitization, thread/sandbox setup, 
 - Safety-finish handling runs before earlier after-model consumers can act on provider-truncated tool calls.
 - Clarification is placed last in the lead chain. Keep its interrupt/resume behavior intact when adding middleware.
 - Capability middleware instances are resolved by trusted server adapters; avoid mutable shared instances across unrelated runs.
+- Every `before_model` and `after_model` hook becomes its own graph node, so it costs one step of `recursion_limit` on every model call. The lead chain spends about 20 steps per model call (measured with the default chain), which is why a limit of 1000 allows only about 47 calls. Implement guards and observers with `wrap_model_call` or `wrap_tool_call` where possible; the [progress guard](PROGRESS_GUARD.md) does, and it measures the per-call cost to reserve the last call for a report. The [write check](RUN_VERIFICATION.md) also uses only `wrap_tool_call`.
 
 Subagents receive their own configured guards, including independent budget instances. They do not inherit every lead-only feature merely because the parent uses it.
 

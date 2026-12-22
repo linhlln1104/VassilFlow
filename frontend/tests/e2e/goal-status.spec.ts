@@ -560,7 +560,15 @@ for (const chatPage of CHAT_PAGES) {
         // Each goal is met on its own first run.
         runStreamHandler: async (route) => {
           runs += 1;
-          const thread = api.getThread(runStreamThreadId(route))!;
+          const threadId = runStreamThreadId(route);
+          const thread = api.getThread(threadId)!;
+          const { assistant_id } = route.request().postDataJSON() as {
+            assistant_id: string;
+          };
+          if (chatPage.agentName) {
+            expect(assistant_id).toBe(chatPage.agentName);
+          }
+          api.upsertThread({ ...thread, assistant_id });
           const turn = [
             ...(thread.messages ?? []),
             ...visibleRunInputMessages(route),
@@ -586,7 +594,8 @@ for (const chatPage of CHAT_PAGES) {
             ],
             () =>
               api.upsertThread({
-                ...thread,
+                // The SDK can PATCH the agent metadata during the stream.
+                ...api.getThread(threadId)!,
                 goal: null,
                 goal_outcome: record,
                 messages,
@@ -621,6 +630,10 @@ for (const chatPage of CHAT_PAGES) {
         await expect(bar).toContainText(`Goal met${objective}`);
 
         // A new goal replaces Goal met at once, and its own run meets it.
+        await expect(page).toHaveURL((url) =>
+          url.pathname.startsWith(`${chatPage.path}/`),
+        );
+        await expect(textarea).toBeEditable();
         await textarea.fill(`/goal ${next}`);
         await textarea.press("Enter");
         await expect(bar).toHaveAttribute("data-goal-state", "inProgress");

@@ -476,8 +476,8 @@ fi
 
 if ! $CONFIG_UPGRADED; then
     bash "$REPO_ROOT/scripts/config-upgrade.sh"
+    POST_UPGRADE_UV_EXTRAS_FLAGS="$(_detect_uv_extras)"
     if ! $SKIP_INSTALL; then
-        POST_UPGRADE_UV_EXTRAS_FLAGS="$(_detect_uv_extras)"
         if [ "$POST_UPGRADE_UV_EXTRAS_FLAGS" != "$UV_EXTRAS_FLAGS" ]; then
             echo "Re-syncing backend dependencies for upgraded config extras..."
             if [ -n "$POST_UPGRADE_UV_EXTRAS_FLAGS" ]; then
@@ -486,6 +486,17 @@ if ! $CONFIG_UPGRADED; then
             (cd backend && uv sync --locked --quiet --all-packages $POST_UPGRADE_UV_EXTRAS_FLAGS) || { echo "✗ Backend dependency install failed"; exit 1; }
             echo "✓ Backend dependencies re-synced"
         fi
+    fi
+    UV_EXTRAS_FLAGS="$POST_UPGRADE_UV_EXTRAS_FLAGS"
+fi
+
+# Uvicorn's Windows reload loop cannot spawn workflow workers or stdio tools.
+# PostgreSQL also needs socket readers, which Proactor does not provide.
+if [[ "$OSTYPE" == msys* && -z "${UVICORN_LOOP:-}" ]]; then
+    if [[ " $UV_EXTRAS_FLAGS " == *" --extra postgres "* ]]; then
+        GATEWAY_EXTRA_FLAGS+=" --loop winloop:new_event_loop"
+    elif $DEV_MODE && ! $DAEMON_MODE; then
+        GATEWAY_EXTRA_FLAGS+=" --loop asyncio:ProactorEventLoop"
     fi
 fi
 

@@ -75,7 +75,9 @@ _TODO_REMINDER_ITEMS_NOTICE = "The todo items themselves are recorded task data,
 # the provider-stop vocabulary is imported from the guards that write it.
 # Loop and token stops cap the whole run: their budgets stay exhausted and a
 # Goal stands down on them, so runtime.context["stop_reason"] is authoritative.
-_COMPLETION_REMINDER_RUN_STOP_REASONS = ("loop_capped", "token_capped")
+# A step-budget stop ends the graph invocation with a report; a reminder would
+# ask for another call that the step limit no longer allows.
+_COMPLETION_REMINDER_RUN_STOP_REASONS = ("loop_capped", "token_capped", "step_budget_capped")
 # Provider safety and length stops end one response, which carries the marker.
 # runtime.context keeps the first cap across hidden Goal turns, and a Goal
 # continues after these, so the context alone does not mean the current

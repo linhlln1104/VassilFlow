@@ -13,6 +13,7 @@ from langgraph.runtime import Runtime
 from vassilflow.agents.human_input import HUMAN_INPUT_RESPONSE_KEY
 from vassilflow.agents.memory import get_memory_manager
 from vassilflow.agents.memory.locale import with_memory_locale
+from vassilflow.agents.memory.manager import conversation_may_enter_memory
 from vassilflow.agents.middlewares.pii_redaction_middleware import _make_redactor, _redact_content, _Redactor
 from vassilflow.config.memory_config import get_memory_config
 from vassilflow.config.pii_redaction_config import PiiRedactionConfig
@@ -243,7 +244,10 @@ class MemoryMiddleware(AgentMiddleware[MemoryMiddlewareState]):
 
         # Hand raw messages to the manager; the backend filters to user + final-AI
         # turns, validates, detects correction/reinforcement, and enqueues.
-        get_memory_manager().add(
+        manager = get_memory_manager()
+        if not conversation_may_enter_memory(manager, runtime.context):
+            return None
+        manager.add(
             thread_id,
             messages,
             agent_name=self._agent_name,
@@ -261,6 +265,8 @@ class MemoryMiddleware(AgentMiddleware[MemoryMiddlewareState]):
             return None
         thread_id, messages, user_id, trace_id = add_args
         manager = await asyncio.to_thread(get_memory_manager)
+        if not conversation_may_enter_memory(manager, runtime.context):
+            return None
         await manager.aadd(
             thread_id,
             messages,

@@ -11,6 +11,8 @@ import {
   fetchScheduledTasksFeature,
   fetchSubagentBatchesCapability,
   fetchThreadActivityFeature,
+  fetchHarnessSettings,
+  fetchWorkBoardEnabled,
 } from "./api";
 
 export function useRunInputsEnabled(enabled = true) {
@@ -142,5 +144,37 @@ export function useThreadActivityFeature() {
   return {
     ...(data ?? DEFAULT_THREAD_ACTIVITY_FEATURE),
     isLoading: isPending,
+  };
+}
+
+/**
+ * The work board. Off while loading, on error and on servers without the
+ * flag, so the sidebar entries and pages never call a missing API.
+ */
+export function useWorkBoardFeature() {
+  const { data, isPending } = useQuery({
+    queryKey: ["features", "work_board"],
+    queryFn: fetchWorkBoardEnabled,
+    staleTime: 0,
+    refetchOnMount: true,
+    retry: false,
+  });
+  return { enabled: data === true, isLoading: isPending };
+}
+
+/** The read-only harness settings shown in Settings → Harness. */
+export function useHarnessSettings() {
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ["features", "harness"],
+    queryFn: fetchHarnessSettings,
+    staleTime: 0,
+    refetchOnMount: true,
+    retry: false,
+  });
+  return {
+    settings: data ?? null,
+    isLoading: isPending,
+    isError,
+    refetch,
   };
 }

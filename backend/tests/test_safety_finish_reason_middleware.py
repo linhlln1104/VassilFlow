@@ -1,6 +1,11 @@
 """Unit tests for SafetyFinishReasonMiddleware."""
 
 import asyncio
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,6 +20,18 @@ from vassilflow.config.safety_finish_reason_config import (
     SafetyDetectorConfig,
     SafetyFinishReasonConfig,
 )
+
+
+def test_standalone_demo_runs_with_the_real_client_and_no_operator_config(tmp_path):
+    backend = Path(__file__).resolve().parents[1]
+    script = shutil.copyfile(backend / "scripts" / "e2e_safety_termination_demo.py", tmp_path / "demo.py")
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("VASSILFLOW_", "LANGSMITH_", "LANGCHAIN_"))}
+    env["PYTHONPATH"] = os.pathsep.join(str(backend / "packages" / name) for name in ("harness", "core", "extension-api"))
+    env["PYTHONUTF8"] = "1"
+    result = subprocess.run([sys.executable, str(script)], cwd=tmp_path, env=env, capture_output=True, encoding="utf-8", timeout=60)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "=== PASS ===" in result.stdout
+    assert not list(tmp_path.rglob("political-economic-news-weekly-may-16-2026.md"))
 
 
 def _runtime(thread_id="t-1"):

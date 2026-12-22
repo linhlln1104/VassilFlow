@@ -1,5 +1,8 @@
+import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.runtime import Runtime
 
@@ -38,6 +41,56 @@ def test_after_agent_skips_history_imported_from_another_conversation(monkeypatc
     manager.reset_mock()
     middleware.after_agent({"messages": _imported_then_own()[:2]}, runtime)
     manager.add.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "deployment,project,capable,model_local,memory,queued",
+    [
+        ("any", None, False, False, {}, True),
+        # A chat of a local-only project reaches extraction for project facts only.
+        ("any", "p1", True, True, {}, True),
+        ("any", "p1", True, True, {"enabled": False}, False),
+        ("any", "p1", True, False, {}, False),
+        ("any", "p1", False, True, {}, False),
+        # When every chat is local, the user's memory is as local as the project.
+        ("local_only", "p1", False, False, {"enabled": False}, True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_local_only_project_keeps_its_chats_out_of_user_memory(monkeypatch, deployment, project, capable, model_local, memory, queued):
+    from unittest.mock import AsyncMock
+
+    import vassilflow.agents.memory.manager as manager_module
+    import vassilflow.agents.memory.summarization_hook as hook_module
+    from vassilflow.agents.memory.tools import memory_add_tool, memory_update_tool
+    from vassilflow.agents.middlewares.summarization_middleware import SummarizationEvent
+    from vassilflow.models.data_policy import project_model_policy
+    from vassilflow.projects.rule_proposals import PROJECT_ONLY, queued_scope
+    from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
+
+    config = SimpleNamespace(model_policy=SimpleNamespace(data_policy=deployment))
+    monkeypatch.setattr("vassilflow.config.app_config.get_app_config", lambda: config)
+    monkeypatch.setattr(manager_module, "_memory_model_local", model_local)
+    manager = MagicMock(supports_project_only_writes=capable, aadd=AsyncMock())
+    manager.create_fact.return_value = ({}, "fact-1")
+    monkeypatch.setattr(memory_middleware_module, "get_memory_manager", lambda: manager)
+    monkeypatch.setattr(hook_module, "get_memory_manager", lambda: manager)
+    monkeypatch.setattr(hook_module, "get_memory_config", lambda: MemoryConfig(enabled=True))
+    monkeypatch.setattr("vassilflow.agents.memory.tools.get_memory_manager", lambda: manager)
+    runtime = Runtime(context={"thread_id": "t1", "user_id": "u1", PROJECT_CONTEXT_KEY: {"project_id": "p1", "memory": memory}})
+    messages = [HumanMessage(content="Q", id="h"), AIMessage(content="A", id="a")]
+    middleware = MemoryMiddleware(memory_config=MemoryConfig(enabled=True))
+    with project_model_policy(project):
+        middleware.after_agent({"messages": messages}, runtime)
+        await middleware.aafter_agent({"messages": messages}, runtime)
+        hook_module.memory_flush_hook(SummarizationEvent(messages_to_summarize=tuple(messages), preserved_messages=(), thread_id="t1", agent_name=None, runtime=runtime))
+        tool_results = [json.loads(memory_add_tool.func(runtime, "Secret")), json.loads(memory_update_tool.func(runtime, "fact-1", "Secret"))]
+    writes = [manager.add, manager.aadd, manager.add_nowait]
+    assert [write.call_count for write in writes] == [int(queued)] * 3
+    restricted = project is not None and deployment == "any"
+    if queued:
+        assert all((queued_scope(write.call_args.args[1]) or {}).get(PROJECT_ONLY, False) is restricted for write in writes)
+    assert ["error" in result for result in tool_results] == [restricted, restricted]
 
 
 def test_compaction_flush_skips_history_imported_from_another_conversation(monkeypatch):

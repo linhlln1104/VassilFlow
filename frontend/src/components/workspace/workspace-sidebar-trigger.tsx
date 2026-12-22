@@ -8,10 +8,14 @@ import { cn } from "@/lib/utils";
 
 export function WorkspaceSidebarTrigger({
   className,
+  hideWhenRailVisible = false,
   onClick,
   ...props
-}: React.ComponentProps<typeof Button>) {
+}: React.ComponentProps<typeof Button> & { hideWhenRailVisible?: boolean }) {
   const { isMobile, open, openMobile, toggleSidebar } = useSidebar();
+  // WorkspaceSidebarFrame keeps the collapsed icon rail (and its own trigger)
+  // mounted on phones when the desktop sidebar preference is collapsed.
+  if (hideWhenRailVisible && isMobile && !open) return null;
   const expanded = isMobile ? openMobile : open;
 
   return (

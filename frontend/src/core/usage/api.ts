@@ -2,7 +2,12 @@ import { GatewayApiError, throwGatewayApiError } from "@/core/api/errors";
 import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
 
-import type { UsageRunFilter, UsageRunsResponse, UsageSummary } from "./types";
+import type {
+  ModelOutcome,
+  UsageRunFilter,
+  UsageRunsResponse,
+  UsageSummary,
+} from "./types";
 
 async function readConsole<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${getBackendBaseURL()}/api/console/${path}`, {
@@ -19,11 +24,13 @@ export interface UsageTimezone {
   offsetMinutes: number;
 }
 
-export async function fetchUsage(
+/** One report over the last `days` local days, dated in the browser's zone. */
+async function readWindow<T>(
+  report: "usage" | "outcomes",
   days: number,
   timezone: UsageTimezone,
   signal?: AbortSignal,
-): Promise<UsageSummary> {
+): Promise<T> {
   const query = new URLSearchParams({
     days: String(days),
     tz_offset_minutes: String(timezone.offsetMinutes),
@@ -31,17 +38,36 @@ export async function fetchUsage(
   if (timezone.name && !/^[+-]/.test(timezone.name)) {
     query.set("timezone", timezone.name);
     try {
-      return await readConsole<UsageSummary>(
-        `usage?${query.toString()}`,
-        signal,
-      );
+      return await readConsole<T>(`${report}?${query.toString()}`, signal);
     } catch (error) {
       if (!(error instanceof GatewayApiError) || error.status !== 422)
         throw error;
       query.delete("timezone");
     }
   }
-  return readConsole(`usage?${query.toString()}`, signal);
+  return readConsole<T>(`${report}?${query.toString()}`, signal);
+}
+
+export function fetchUsage(
+  days: number,
+  timezone: UsageTimezone,
+  signal?: AbortSignal,
+): Promise<UsageSummary> {
+  return readWindow("usage", days, timezone, signal);
+}
+
+export async function fetchModelOutcomes(
+  days: number,
+  timezone: UsageTimezone,
+  signal?: AbortSignal,
+): Promise<ModelOutcome[]> {
+  const body = await readWindow<{ models?: ModelOutcome[] }>(
+    "outcomes",
+    days,
+    timezone,
+    signal,
+  );
+  return Array.isArray(body.models) ? body.models : [];
 }
 
 export function fetchUsageRuns(
