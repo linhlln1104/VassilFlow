@@ -162,6 +162,20 @@ export function useWorkBoardFeature() {
   return { enabled: data === true, isLoading: isPending };
 }
 
+/**
+ * Harness search: improve one request on copies of a conversation's files.
+ * Off while loading, on error and on servers without the flag, so nothing
+ * calls `/api/harness-search/*` there.
+ */
+export function useHarnessSearchFeature() {
+  const { settings, isLoading } = useHarnessSettings();
+  return {
+    enabled: settings?.harnessSearch === true,
+    maxK: settings?.harnessSearchMaxK ?? 1,
+    isLoading,
+  };
+}
+
 /** The read-only harness settings shown in Settings → Harness. */
 export function useHarnessSettings() {
   const { data, isPending, isError, refetch } = useQuery({

@@ -5,7 +5,6 @@ import logging
 import os
 import uuid
 from collections.abc import Mapping
-from contextlib import asynccontextmanager
 
 from fastapi import HTTPException, Request
 from langchain_core.messages import AIMessage, HumanMessage
@@ -14,7 +13,8 @@ from vassilflow_extension_api import AgentRunError
 
 from app.gateway.deps import get_checkpointer, get_run_event_store, get_run_manager, get_thread_store
 from app.gateway.extension_artifacts import snapshot_sandbox
-from app.gateway.history_seed import reserve_history_seed, write_history_seed
+from app.gateway.history_seed import reserve_history_write as _reserve_import
+from app.gateway.history_seed import write_history_seed
 from app.gateway.internal_auth import get_trusted_internal_owner_user_id
 from app.gateway.persistent_writes import run_drained_write
 from app.gateway.services import build_checkpoint_state_mutation_accessor
@@ -26,7 +26,6 @@ from vassilflow.persistence.thread_shares.sql import ThreadShareRepository
 from vassilflow.runtime import ConflictError, ThreadOperationKind
 from vassilflow.runtime.checkpointer.seed import delete_thread_checkpoints
 from vassilflow.runtime.context_keys import checkpoint_agent_binding_metadata
-from vassilflow.runtime.events.store.db import DbRunEventStore
 from vassilflow.runtime.goal import goal_thread_lock
 from vassilflow.runtime.journal import build_branch_history_seed_events
 from vassilflow.runtime.user_context import get_effective_user_id
@@ -86,16 +85,6 @@ def _write_fork_files(owner: str, thread_id: str, artifacts: list[dict]) -> None
         os.fchmod(root_fd, 0o777)
     finally:
         os.close(root_fd)
-
-
-@asynccontextmanager
-async def _reserve_import(request: Request, thread_id: str, owner: str):
-    if isinstance(get_run_event_store(request), DbRunEventStore):
-        async with reserve_history_seed(request, thread_id) as reservation:
-            yield reservation
-    else:
-        async with get_run_manager(request).reserve_thread_operation(thread_id, kind=ThreadOperationKind.checkpoint_write, user_id=owner):
-            yield None
 
 
 async def fork_share(request: Request, repo: ThreadShareRepository, token: str, request_id: str) -> dict:

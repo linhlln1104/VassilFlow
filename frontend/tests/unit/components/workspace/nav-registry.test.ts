@@ -26,6 +26,7 @@ test("registry defines the shipped menu in order", () => {
     "capabilities",
     "work",
     "inbox",
+    "improve",
   ]);
 });
 
@@ -63,6 +64,7 @@ test("search and the page entries are configurable", () => {
     "capabilities",
     "work",
     "inbox",
+    "improve",
   ]);
 });
 
@@ -97,6 +99,16 @@ test("work and inbox follow the work board switch outside static mode", () => {
       key,
     ).toBe(false);
   }
+});
+
+test("the improve entry follows the harness search switch outside static mode", () => {
+  const entry = NAV_ITEMS.find((item) => item.key === "improve");
+  expect(entry?.isEnabled?.(ctx())).toBe(false);
+  expect(entry?.isEnabled?.(ctx({ workBoard: true }))).toBe(false);
+  expect(entry?.isEnabled?.(ctx({ harnessSearch: true }))).toBe(true);
+  expect(
+    entry?.isEnabled?.(ctx({ harnessSearch: true, staticMode: true })),
+  ).toBe(false);
 });
 
 test("the work entry is active on board pages but not on the inbox", () => {

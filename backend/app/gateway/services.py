@@ -3200,10 +3200,6 @@ async def start_run_reporting_reuse(
         # Host-set only: a harness search rollout carries its candidate harness
         # on request.state, never in the request body.
         harness_overlay = getattr(request.state, "harness_overlay", None)
-        if harness_overlay is None and app_config.harness_search.apply_approved:
-            from app.gateway.harness_search import approved_overlay_for_run
-
-            harness_overlay = await approved_overlay_for_run(owner_user_id or (str(user.id) if user is not None else None), project_context, thread_id)
         if harness_overlay is not None:
             config["context"][HARNESS_OVERLAY_CONTEXT_KEY] = harness_overlay
         project_tests = getattr(request.state, "project_test_run", None)

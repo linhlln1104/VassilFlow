@@ -371,12 +371,105 @@ Mức thiếu bằng chứng, đếm trên bốn thí nghiệm LoGachERP: 56/71 
 
 Số liệu của bài báo để so sánh: với k = 1, WorkBuddy-Bench tăng từ 72,4 lên 77,5 (Gemini 3.5 Flash) và từ 64,2 lên 75,7 (GLM-5). Bỏ thư viện thì còn 74,4; bản k = 5 bỏ skill còn 75,5 và bỏ script còn 77,1, so với 80,8 khi đủ. Phần chữ của bài không so với cách chạy lại bản gốc nhiều lần ở cùng chi phí, nên khi đo lại ta cần thêm nhánh đó.
 
-**Hướng sửa đề xuất**, theo thứ tự:
+**Hướng sửa đề xuất**, theo thứ tự (mục 1 và 2 đã làm, xem 6.11):
 
 1. Cho phiên đề xuất đủ bằng chứng như bản gốc.
 2. Thêm chế độ "làm tốt yêu cầu này": giao kết quả của lượt cuối để người dùng xem và nhận vào hội thoại; mỗi yêu cầu bắt đầu từ harness gốc.
 3. Đo chất lượng trên việc mà lượt gốc hay làm sai, có kiểm tra ẩn, và so với bốn lượt gốc chọn lượt tốt nhất.
 4. Script và agent con để sau, vì cần một quyết định riêng về an toàn. Hiện agent cũng chưa được chạy lệnh trên máy (`allow_host_bash: false`).
+
+### 6.11 Làm lại Harness² theo thiết kế gốc (23/12/2026)
+
+Người dùng chọn lấy bản gốc làm chuẩn, chỉ khác ở chỗ bắt buộc. Phần này thay cho thiết kế của giai đoạn 5; các mục trước giữ nguyên làm lịch sử.
+
+**Giống bản gốc:**
+
+- Mỗi yêu cầu bắt đầu từ agent chưa sửa, và kết quả của lượt cuối là thứ được giao. Harness không còn áp cho yêu cầu khác: `apply_approved`, `confirm_rollouts`, `confirm_tasks` và `scope.md` đã bỏ. Tệp cấu hình còn hai khóa cũ vẫn nạp được, nhưng chúng không có tác dụng.
+- Có đủ hai chế độ song song và nối tiếp, với 4k lượt chạy và 3k phiên sửa. Với k = 1, bản tổng hợp được giao luôn. Với k > 1, một phiên chọn ẩn danh chỉ so các bản tổng hợp. Token và thời gian không tham gia.
+- Phiên sửa đọc bằng chứng đầy đủ: tệp nguồn, toàn bộ quá trình chạy (lấy từ nhật ký sự kiện, vì việc tóm tắt ngữ cảnh xóa tin nhắn khỏi trạng thái luồng), mỗi kết quả công cụ tới 50.000 ký tự, và mọi tệp đã tạo ở dạng nguyên vẹn.
+- Bài học tự vào thư viện, nhưng chỉ các phiên sửa sau này đọc. Có thể chọn model riêng cho phiên sửa.
+
+**Khác bản gốc:**
+
+| Điểm | Lý do |
+| --- | --- |
+| Người dùng xem rồi bấm nhận thì tệp và câu trả lời mới vào hội thoại. Nếu một tệp đã bị sửa trong lúc chờ, hệ thống từ chối và không ghi gì. Tệp bị thay được giữ một bản cũ | đích đến là hội thoại và tệp thật |
+| Chỉ sửa lời nhắc và skill; không có script, agent con, plugin | script và plugin là mã do model viết, chạy với quyền của agent hoặc Gateway; script chờ người dùng quyết định |
+| Mỗi thí nghiệm chạy một chế độ | chi phí |
+| Thư viện theo người dùng và dự án | dự án đóng vai trò lĩnh vực |
+
+**Soát mã độc lập.** Một agent khác đọc mã mới và viết test tái hiện từng lỗi: 4 lỗi nặng, 8 vừa, 5 nhẹ, cộng 5 chỗ sửa sai mã mà test vẫn xanh. Các lỗi nặng: xóa luồng của lượt chạy rồi bấm nhận thì tệp trong hội thoại bị xóa theo; giao dở dang khi một tệp đang bị khóa; mục thư viện kiểu cũ làm hỏng mọi phiên sửa; tệp và thư mục trùng tên. Cách sửa chính: kết quả được chép riêng ngay khi lượt chạy xong; mọi tệp được kiểm tra trước khi ghi và trả lại nếu có tệp hỏng; bấm nhận lần nữa thì hoàn tất lần giao dở mà không thêm tin nhắn thứ hai. Cả 17 lỗi không còn tái hiện, và 5 chỗ sửa sai kia giờ bị test bắt.
+
+**Đo chất lượng (23/12/2026).** Câu hỏi: kết quả mà Harness² giao (k = 1) có tốt hơn cách chạy agent thường bốn lần rồi để một phiên ẩn danh chọn một không? Năm bài dữ liệu giả mà agent thường làm đúng một phần (25–80 điểm), chấm bằng mã, `gpt-6-luna` mức suy luận thấp, không có quyền chạy mã. Quy tắc kết luận ghi trước khi chạy; điểm chỉ tính một lần ở cuối. Mỗi bài có một thí nghiệm Harness² và hai nhóm bốn lượt; ngân sách token không đủ cho lần Harness² thứ hai.
+
+| Bài | Harness² | Chọn 1 trong 4 | Trung bình một lượt thường | Lượt gốc trong thí nghiệm |
+| --- | --- | --- | --- | --- |
+| Đối chiếu hóa đơn vận chuyển | 43,3 | 81,7 và 72,1 | 65,1 | 75,0 |
+| Soát số liệu báo cáo | 52,6 | 89,5 và 78,9 | 75,0 | 78,9 |
+| Chấm công một tuần | 50,0 | 66,1 và 50,0 | 39,7 | 44,6 |
+| Xếp ca 14 ngày | 34,5 | 19,3 và 22,7 | 9,0 | 0,0 |
+| Tính tiền nước | 60,8 | 85,0 và 88,9 | 76,5 | 86,3 |
+
+- **Kết luận theo quy tắc: kém hơn.** Chênh lệch trung bình −17,2 điểm, p = 0,025. Một thí nghiệm tốn trung bình 908 nghìn token, một nhóm bốn lượt 443 nghìn.
+- So với chính lượt gốc của thí nghiệm: −8,7 điểm, p = 0,31, chưa đủ để nói có khác biệt.
+- Quan sát sau khi đã xem điểm, chưa phải kết luận: hướng dẫn mà các phiên sửa viết ra là lời dặn quy trình chung (đọc kỹ, tính lại, kiểm tra sau khi ghi). Nó giúp ở bài mà lượt thường bỏ cuộc, không giúp ở bài mà lỗi là tính sai. Với k = 1, bản cuối được chọn mà không so với lượt gốc, đúng như bản gốc.
+- Giới hạn: năm bài, một model, mức suy luận thấp, không có lệnh hay script, một lần Harness² cho mỗi bài. Phép đo không nói gì về k > 1, việc lập trình dài, hoặc bản có script.
+
+Chi tiết và API: [HARNESS_SEARCH.md](../../backend/docs/HARNESS_SEARCH.md).
+
+### 6.12 Giảm RAM của Gateway (23/12/2026)
+
+Người dùng báo harness tốn nhiều RAM. Đo trên Windows, 20 nhân:
+
+| | Trước | Sau |
+| --- | --- | --- |
+| Bộ nhớ riêng của Gateway sau khi khởi động | 929 MB | 313 MB |
+| Đỉnh RAM vật lý khi có lượt chạy | 1.650 MB (Gateway đo, nhiều lượt) | 335 MB (ba lượt chat cùng lúc) |
+| 13 lệnh đọc tệp nhỏ song song | +1.235 MB, 525 ms | +0 MB, 20 ms |
+
+- `stream.read(giới hạn)` cấp phát đủ giới hạn trước khi đọc. `read_file` dùng giới hạn 100 MB, nên mỗi tệp nhỏ tốn 100 MB trong chốc lát, nhân với số lệnh đọc song song. `read_at_most` trong `utils/file_io.py` đọc theo khúc 256 KB; `read_file`, `download_file`, bộ quét skill và kênh WeChat dùng hàm này.
+- `sqlite_vec` nạp NumPy, và OpenBLAS giữ chỗ khoảng 32 MB cho mỗi luồng. `utils/numpy_memory.py` nạp NumPy với một luồng; biến môi trường được gỡ ngay, nên lệnh do agent chạy không bị ảnh hưởng.
+- Phần còn lại, khoảng 300 MB, chia cho nhiều thư viện (mỗi cái 7–40 MB).
+
+### 6.13 Hướng làm harness nhẹ hơn mà giữ đủ chức năng (nghiên cứu 23/12/2026, chưa làm)
+
+Một agent khác đọc mã và đo trên cơ sở dữ liệu của các đợt thử. Chưa có model nào chạy với các thay đổi này, nên chưa biết ảnh hưởng tới chất lượng.
+
+| Hướng | Lợi ích | Ghi chú |
+| --- | --- | --- |
+| Lưu checkpoint dạng chênh lệch (`database.checkpoint_channel_mode: delta`, đã có sẵn) | mô phỏng 60 lần gọi model: 183,5 → 15,7 MB | gần như không quay lại được; một lượt chạy bắt đầu từ checkpoint cũ còn công cụ dang dở sẽ bị từ chối; cần sao lưu và khởi động lại |
+| Phiên sửa của Harness² chỉ nhận công cụ tệp | ước tính 12–24% token một thí nghiệm nhỏ, 4–11% thí nghiệm lớn | phương pháp không đổi |
+| Rút gọn năm mô tả công cụ dài | khoảng 1.370 token mỗi lần gọi | công cụ và tham số giữ nguyên; cần đo tỉ lệ gọi sai |
+| Rút gọn danh sách skill, giữ đủ mô tả | khoảng 830 token mỗi lần gọi | giữ mọi skill |
+| Chỉ đưa công cụ hiếm dùng khi có ích | tối đa khoảng 1.200 token mỗi lần gọi | các đợt thử không có tệp tải lên hay ảnh, nên chưa chứng minh được là hiếm dùng |
+| Gộp các nút middleware | 15 nút còn 4 mỗi lần gọi | rủi ro cao, lợi ích nhỏ sau hướng đầu |
+
+### 6.14 Thử Công việc, Hộp thư, Làm tốt yêu cầu và tạo agent với gpt-6-luna (23/12/2026)
+
+Chạy trên một bản cô lập với dữ liệu tự đặt ra, model `gpt-6-luna`, phê duyệt công cụ bật như bản thật.
+
+| Câu hỏi | Kết quả |
+| --- | --- |
+| Model có tạo được việc trong bảng không? | Agent trưởng nhóm có: nó chia hạng mục thành việc con. Cuộc trò chuyện thường thì chưa: không có công cụ tạo thẻ |
+| Có điều phối model khác không? | Có, qua agent: mỗi agent có model riêng, trưởng nhóm giao việc con cho agent. Đã chạy song song hai agent dùng hai cấu hình của gpt-6-luna (mức suy luận khác nhau). Trưởng nhóm chọn agent, không chọn thẳng tên model |
+| Tạo agent được không? | Bằng biểu mẫu: được. Bằng trò chuyện: trước khi sửa luôn bị từ chối khi bật phê duyệt; sau khi sửa thì được |
+| Hạng mục giao cho nhóm | hai việc con, đánh giá, hợp nhất: 81 giây, 125.951 token; mã tạo ra qua kiểm tra riêng |
+| Làm tốt yêu cầu (k = 1) | 8 lượt chạy, 211 giây, 652.886 token (phần lớn đọc từ bộ nhớ đệm); chấp nhận và từ chối đều đúng |
+
+Lỗi tìm được và đã sửa:
+
+1. Tạo agent bằng trò chuyện luôn bị từ chối khi bật phê duyệt. Giờ trang này dừng lại để hỏi phê duyệt.
+2. Trang tạo agent không cho chọn model, nên luôn dùng model mặc định.
+3. Lý do bị chặn không nói model nào hỏng và lỗi gì.
+4. Worker đặt câu hỏi thì bị tính là đã xong, và agent đánh giá có thể duyệt luôn. Giờ hạng mục bị chặn kèm câu hỏi, và agent đánh giá được xem câu trả lời của người dùng.
+5. Hộp thư liệt kê cuộc trò chuyện do người dùng tự dừng, nhưng bỏ sót cuộc trò chuyện đang chờ câu trả lời.
+6. Lượt chạy của Harness² có thể đặt câu hỏi mà không ai trả lời được. Giờ nó phải làm phần làm được và nói rõ phần còn thiếu. Thử lại với một yêu cầu thiếu thông tin: cả bốn lượt đều không bịa và nói rõ cần gì; trước đó kết quả là một câu trả lời rỗng.
+7. Bấm "Bắt đầu lại" khi cuộc trò chuyện còn chờ phê duyệt thì hiện lỗi thô. Giờ thẻ nói rõ cần làm gì.
+8. Bảng chi tiết và Hộp thư không có liên kết tới cuộc trò chuyện của việc con.
+
+Bộ test đầy đủ sau khi sửa: giao diện 4.833 qua, 0 trượt. Backend 45.932 qua, 3 trượt khi máy tải nặng (hai test gọi bash quá thời gian chờ, một test luồng Redis phụ thuộc thời điểm); ba test này qua khi chạy riêng, ba lần liên tiếp. Bộ blocking-I/O 576 qua.
+
+Agent không có model riêng dùng model đầu tiên trong `config.yaml`, hiện là Qwen; khi Qwen tắt, các agent này báo lỗi kết nối.
 
 ### 6.4 Sửa lỗi phát hiện trong lúc đo
 

@@ -167,7 +167,7 @@ function WorkspaceChangeFile({
   );
 }
 
-function WorkspaceDiff({ diff }: { diff: string }) {
+export function WorkspaceDiff({ diff }: { diff: string }) {
   return (
     <pre className="border-border/70 bg-muted/30 max-h-[520px] overflow-auto border-t p-0 font-mono text-xs leading-5">
       {diff.split("\n").map((line, index) => (
@@ -185,7 +185,7 @@ function WorkspaceDiff({ diff }: { diff: string }) {
   );
 }
 
-function StatusIcon({ status }: { status: WorkspaceChangeStatus }) {
+export function StatusIcon({ status }: { status: WorkspaceChangeStatus }) {
   const className = "mt-0.5 size-4 shrink-0";
   if (status === "created") {
     return <FilePlusIcon className={cn(className, "text-emerald-500")} />;

@@ -2751,8 +2751,7 @@ export const viVN: Translations = {
         runVerdict: "Kết luận lượt chạy",
         judge: "Đánh giá báo cáo của agent con",
         dataPolicy: "Chính sách dữ liệu mô hình",
-        harnessSearch: "Tìm kiếm harness",
-        harnessApplyApproved: "Áp harness đã duyệt cho lượt chạy",
+        harnessSearch: "Làm tốt yêu cầu (Harness²)",
         modelRouting: "Tự chọn mô hình",
         autoDelegate: "Tự giao việc ngoài chế độ Ultra",
         parallelSubtasks: "Tác vụ con chạy song song trên bảng công việc",
@@ -3361,6 +3360,277 @@ export const viVN: Translations = {
       registration_password_too_short: "Mật khẩu phải có ít nhất 8 ký tự.",
     },
   },
+  improve: {
+    name: "Làm tốt yêu cầu",
+    action: "Làm tốt yêu cầu này",
+    actionHint:
+      "Làm tốt yêu cầu này: chạy nhiều lần trên bản sao của tệp rồi đưa bạn một kết quả tốt hơn để xem",
+    description:
+      "Agent chạy một yêu cầu nhiều lần trên bản sao các tệp của cuộc trò chuyện, tự cải thiện chỉ dẫn làm việc từ những gì đã thấy, rồi đưa bạn kết quả cuối cùng.",
+    disabledTitle: "Tính năng làm tốt yêu cầu đang tắt",
+    disabledDescription:
+      "Quản trị viên có thể bật bằng harness_search.enabled trong config.yaml. Tính năng cần sandbox cục bộ.",
+    loadFailed: "Không thể tải trang này.",
+    retry: "Thử lại",
+    notFound: "Mục này không tồn tại hoặc thuộc về người dùng khác.",
+    newRequest: "Làm tốt một yêu cầu",
+    emptyTitle: "Chưa có yêu cầu nào",
+    emptyDescription:
+      "Hãy chọn một cuộc trò chuyện và một yêu cầu quan trọng. Cuộc trò chuyện giữ nguyên cho đến khi bạn chấp nhận một kết quả.",
+    listLabel: "Các yêu cầu đã làm tốt",
+    started: (time) => `Bắt đầu ${time}`,
+    statuses: {
+      accepted: "Đã chấp nhận",
+      declined: "Không dùng",
+      ready: "Có kết quả",
+      queued: "Chờ bắt đầu",
+      running: "Đang làm",
+      no_result: "Không có kết quả",
+      budget_exhausted: "Hết thời gian",
+      base_failed: "Lượt đầu bị lỗi",
+      interrupted: "Bị gián đoạn",
+      cancelled: "Đã dừng",
+      failed: "Bị lỗi",
+    },
+    start: {
+      description:
+        "Agent chạy yêu cầu trên bản sao các tệp của cuộc trò chuyện, tự cải thiện chỉ dẫn làm việc từ những gì các lượt chạy cho thấy, rồi chạy lại. Bạn nhận kết quả cuối cùng để xem.",
+      unchanged:
+        "Cuộc trò chuyện không thay đổi cho đến khi bạn xem kết quả và chấp nhận.",
+      filesOnly:
+        "Các lượt chạy chỉ thấy tệp của cuộc trò chuyện và yêu cầu bên dưới, không thấy các tin nhắn trước đó. Hãy viết yêu cầu đầy đủ để tự nó đã rõ nghĩa.",
+      takesLong:
+        "Việc này lâu hơn nhiều so với một câu trả lời thông thường. Bạn có thể rời trang trong lúc chờ.",
+      chat: "Cuộc trò chuyện",
+      chatPlaceholder: "Chọn một cuộc trò chuyện",
+      chatHint:
+        "Các cuộc trò chuyện gần đây nhất. Với cuộc trò chuyện cũ hơn, hãy mở nó và bắt đầu từ khung soạn tin.",
+      noChats:
+        "Bạn chưa có cuộc trò chuyện nào được lưu. Hãy bắt đầu trò chuyện trước rồi quay lại đây.",
+      chatsFailed: "Không thể tải các cuộc trò chuyện của bạn.",
+      task: "Yêu cầu",
+      taskPlaceholder: "Nói rõ điều bạn muốn, kèm mọi chi tiết quan trọng",
+      size: "Quy mô",
+      sizeOption: (k, runs) => `${k} (${runs} lượt chạy)`,
+      sizeHint: "Quy mô lớn hơn thử nhiều cách cải thiện hơn và tốn hơn.",
+      mode: "Cách cải thiện",
+      modes: { parallel: "Song song", sequential: "Lần lượt" },
+      modeHints: {
+        parallel: "Thử nhiều cách cải thiện độc lập rồi chọn kết quả tốt nhất.",
+        sequential: "Mỗi vòng cải thiện tiếp chỉ dẫn của vòng trước.",
+      },
+      editorModel: "Mô hình dùng để cải thiện chỉ dẫn",
+      editorModelDefault: "Mặc định",
+      editorModelHint:
+        "Mặc định là mô hình chạy yêu cầu, trừ khi quản trị viên đã đặt mô hình khác.",
+      runModel: (model) =>
+        `Yêu cầu chạy theo cài đặt của cuộc trò chuyện này: ${model}.`,
+      runModelAutomatic: "máy chủ tự chọn mô hình",
+      costTitle: "Chi phí của lựa chọn này",
+      costRuns: (count) => `${count} lượt chạy trọn vẹn yêu cầu`,
+      costEditing: (count) => `${count} phiên viết chỉ dẫn tốt hơn`,
+      costPicking: (count) => `${count} phiên chọn kết quả tốt nhất`,
+      costClosing: (count) => `${count} phiên ghi lại điều đã học được`,
+      submit: "Bắt đầu",
+      submitting: "Đang bắt đầu…",
+      failed: "Không thể bắt đầu.",
+    },
+    request: "Yêu cầu",
+    openChat: "Mở cuộc trò chuyện",
+    startAgain: "Làm lại từ đầu",
+    progress: {
+      title: "Đang thực hiện",
+      note: "Bạn có thể rời trang này, công việc vẫn tiếp tục. Cuộc trò chuyện không thay đổi.",
+      count: (done, total) => `Đã xong ${done}/${total} bước`,
+      phases: {
+        plain: "Chạy yêu cầu với agent như hiện tại",
+        edit: "Viết chỉ dẫn tốt hơn từ những gì các lượt đó cho thấy",
+        try: "Chạy yêu cầu với từng cách cải thiện",
+        combine: "Kết hợp các cải thiện",
+        final: "Chạy yêu cầu với các cải thiện đã kết hợp",
+        choose: "Chọn kết quả tốt nhất",
+        learn: "Ghi lại điều đã học được",
+      },
+      finished: "Đã xong",
+      current: "Đang làm",
+      waiting: "Đang chờ",
+      readyEarly:
+        "Đã có kết quả và bạn có thể quyết định ngay. Chỉ còn phần ghi chú cuối đang được viết.",
+      stop: "Dừng",
+      stopping: "Đang dừng…",
+      stopped: "Đã dừng công việc.",
+      stopFailed: "Không thể dừng công việc.",
+    },
+    decision: {
+      acceptedTitle: "Kết quả đã có trong cuộc trò chuyện",
+      acceptedBody: (run, files) =>
+        files === 0
+          ? `Đã thêm yêu cầu và câu trả lời (${run}). Không có tệp nào thay đổi.`
+          : `Đã thêm yêu cầu và câu trả lời, đồng thời cập nhật ${files} tệp (${run}).`,
+      declinedTitle: "Bạn đã giữ nguyên cuộc trò chuyện",
+      declinedBody:
+        "Không có gì được thêm vào. Bạn vẫn có thể đọc các kết quả.",
+    },
+    failures: {
+      no_result: {
+        title: "Các lượt chạy cải thiện không để lại kết quả",
+        body: "Chúng kết thúc mà không có câu trả lời hay tệp nào thay đổi, nên không có gì để đề xuất.",
+      },
+      budget_exhausted: {
+        title: "Đã hết thời gian cho phép",
+        body: "Công việc dừng trước khi có kết quả tốt hơn. Giới hạn này do quản trị viên đặt.",
+      },
+      base_failed: {
+        title: "Lượt chạy đầu tiên không thành công",
+        body: "Agent không làm được gì với yêu cầu này nên không có gì để cải thiện. Hãy kiểm tra mô hình và yêu cầu rồi làm lại.",
+      },
+      interrupted: {
+        title: "Máy chủ đã khởi động lại giữa chừng",
+        body: "Công việc không tự chạy tiếp. Hãy làm lại nếu bạn vẫn muốn có kết quả tốt hơn.",
+      },
+      cancelled: {
+        title: "Bạn đã dừng công việc",
+        body: "Công việc kết thúc trước khi có kết quả tốt hơn.",
+      },
+      failed: {
+        title: "Công việc kết thúc vì lỗi",
+        body: "Không có kết quả tốt hơn để dùng.",
+      },
+    },
+    chatUnchanged: "Cuộc trò chuyện không bị thay đổi.",
+    plainUsable:
+      "Một lượt chạy của agent như hiện tại đã hoàn thành, bạn vẫn có thể dùng kết quả đó ở bên dưới.",
+    serverMessage: "Thông báo từ máy chủ",
+    results: {
+      title: "Kết quả",
+      offered: "Kết quả được đề xuất",
+      offeredHint: "Của agent với chỉ dẫn đã cải thiện.",
+      offeredUnchangedHint:
+        "Không có cải thiện nào được giữ lại, nên lượt này dùng chỉ dẫn thông thường của agent.",
+      plain: "Khi chưa cải thiện",
+      plainHint: "Của agent như hiện tại, để so sánh.",
+      other: "Lượt chạy khác",
+      pickOther: "Xem lượt chạy khác",
+      pickOtherPlaceholder: "Chọn một lượt chạy",
+      accept: "Đưa kết quả này vào cuộc trò chuyện",
+      acceptOther: "Dùng kết quả này thay thế",
+      accepting: "Đang thêm…",
+      acceptHint:
+        "Yêu cầu và câu trả lời sẽ được thêm vào cuộc trò chuyện, kèm các tệp đã thay đổi. Bạn chỉ chấp nhận được một kết quả.",
+      acceptedToast: "Đã đưa kết quả vào cuộc trò chuyện.",
+      acceptFailed: "Không thể dùng kết quả này.",
+      decline: "Giữ nguyên cuộc trò chuyện",
+      declineTitle: "Không dùng kết quả nào?",
+      declineBody:
+        "Cuộc trò chuyện giữ nguyên. Bạn vẫn đọc được các kết quả nhưng sau này không thể chấp nhận nữa.",
+      declining: "Đang lưu…",
+      declineFailed: "Không thể lưu quyết định của bạn.",
+    },
+    conflict: {
+      title: "Chưa có gì được ghi",
+      body: "Những tệp này đã thay đổi trong cuộc trò chuyện sau khi công việc bắt đầu, và kết quả sửa chúng theo cách khác:",
+      advice:
+        "Hãy làm lại từ các tệp hiện tại, hoặc tự lấy phần bạn cần từ kết quả bên dưới.",
+    },
+    run: {
+      names: {
+        plain: (index, k) =>
+          k > 1 ? `Agent như hiện tại, lượt ${index}` : "Agent như hiện tại",
+        habits: (index, k) =>
+          k > 1
+            ? `Thử cách làm việc tốt hơn ${index}`
+            : "Thử cách làm việc tốt hơn",
+        subject: (index, k) =>
+          k > 1
+            ? `Thử thêm kiến thức chuyên môn ${index}`
+            : "Thử thêm kiến thức chuyên môn",
+        final: (index, k) =>
+          k > 1 ? `Kết hợp các cải thiện ${index}` : "Kết hợp các cải thiện",
+      },
+      answer: "Câu trả lời",
+      noAnswer: "Lượt chạy này kết thúc mà không có câu trả lời.",
+      noResult: "Lượt chạy này không để lại kết quả.",
+      files: (count) => `Tệp đã thay đổi (${count})`,
+      noFiles: "Không có tệp nào thay đổi.",
+      fileStatuses: { added: "Mới", changed: "Đã sửa", deleted: "Đã xóa" },
+      openFile: (path) => `Mở ${path}`,
+      noDiff: "Không so sánh được: tệp không phải văn bản hoặc quá lớn.",
+      diffCut: "Phần so sánh dừng tại đây. Hãy mở tệp để xem đầy đủ.",
+      checks: "Kiểm tra của máy chủ",
+      noChecks: "Lượt này không có gì để máy chủ kiểm tra.",
+      checkedFiles: (written, checked, failing) =>
+        `Tệp đã ghi: ${written}. Đã kiểm tra cú pháp: ${checked}. Có lỗi: ${failing}.`,
+      tests: (passed, failed) =>
+        `Các lần chạy kiểm thử trong quá trình: ${passed} đạt, ${failed} không đạt.`,
+      partial: (written) =>
+        `Lượt chạy dừng sớm sau khi sửa ${written} tệp, nên kết quả có thể chưa đầy đủ.`,
+      endings: {
+        success: "Lượt chạy kết thúc bình thường.",
+        error: "Lượt chạy kết thúc vì lỗi.",
+        timeout: "Lượt chạy quá lâu nên bị dừng.",
+        interrupted: "Lượt chạy bị dừng giữa chừng.",
+        waiting_for_input: "Lượt chạy dừng lại để hỏi.",
+      },
+      stopReason: (reason) => `Lý do dừng: ${reason}`,
+      tokens: "Token",
+      time: "Thời gian",
+      unknown: "Không rõ",
+      loadFailed: "Không thể tải kết quả này.",
+      openRun: "Mở lượt chạy này",
+    },
+    technical: {
+      title: "Bản ghi kỹ thuật (Harness²)",
+      hint: "Harness là bộ chỉ dẫn mà agent làm việc theo. Đây là cách từng bước đã thay đổi nó.",
+      experiment: "Thí nghiệm",
+      size: "Quy mô (k)",
+      mode: "Cách chạy",
+      runModel: "Mô hình của các lượt chạy",
+      editorModel: "Mô hình của các phiên chỉnh sửa",
+      seed: "Tệp đã sao chép",
+      seedValue: (files, size) => `${files} (${size})`,
+      rollouts: "Lượt chạy",
+      sessions: "Phiên chỉnh sửa",
+      spent: (done, expected) => `${done}/${expected}`,
+      time: "Tổng thời gian cộng dồn",
+      lastStep: "Bước gần nhất",
+      selection: "Cách chọn kết quả",
+      selectionMethods: {
+        trivial: "Chỉ có một ứng viên.",
+        selector:
+          "Một phiên đã so sánh các ứng viên mà không biết nguồn gốc của chúng.",
+        fallback:
+          "Phiên so sánh không cho câu trả lời dùng được, nên lấy ứng viên đầu tiên.",
+        none: "Không ứng viên nào để lại kết quả.",
+      },
+      pool: "Ứng viên",
+      dropped: "Bị loại vì không có kết quả",
+      stages: "Các phiên chỉnh sửa",
+      keptBase: "Không thay đổi",
+      fellBack: "Đề xuất bị từ chối, giữ chỉ dẫn trước đó",
+      attempts: (count) => `${count} lần thử`,
+      notes: "Ghi chú",
+      instructions: "Chỉ dẫn",
+      noInstructions: "Không thêm chỉ dẫn nào.",
+      openSession: "Mở phiên này",
+      runs: "Tất cả lượt chạy",
+      edits: "Tác dụng của từng chỉnh sửa",
+      lesson: "Bài học cho lần sau",
+      lessonHint:
+        "Chỉ các phiên chỉnh sửa của những lần làm tốt yêu cầu sau trong cùng dự án mới đọc bài học này. Cuộc trò chuyện thông thường không nhận nó.",
+      noLesson: "Không giữ bài học nào từ lần này.",
+      lessonCue: "Khi nào",
+      lessonText: "Bài học",
+      lessonEvidence: "Bằng chứng",
+      lessonConfidence: "Độ tin cậy",
+      removeLesson: "Xóa bài học",
+      removeLessonTitle: "Xóa bài học này?",
+      removeLessonBody:
+        "Những lần làm tốt yêu cầu sau sẽ không đọc bài học này nữa. Không thể hoàn tác.",
+      removing: "Đang xóa…",
+      lessonRemoved: "Đã xóa bài học.",
+      removeLessonFailed: "Không thể xóa bài học.",
+    },
+  },
   workBoard: {
     description:
       "Giao việc cho các agent và nhóm của bạn. Một agent đánh giá sẽ kiểm tra từng kết quả trước khi được tính là hoàn thành.",
@@ -3615,20 +3885,21 @@ export const viVN: Translations = {
     },
     inbox: {
       description:
-        "Những việc đang chờ bạn: hạng mục công việc bị chặn, cuộc trò chuyện tạm dừng để chờ câu trả lời và đề xuất cần phê duyệt.",
+        "Những việc đang chờ bạn: hạng mục công việc bị chặn, cuộc trò chuyện tạm dừng để chờ câu trả lời và kết quả cần xem.",
       emptyTitle: "Không có gì đang chờ bạn",
       emptyDescription:
         "Các hạng mục bị chặn và cuộc trò chuyện cần bạn trả lời sẽ xuất hiện tại đây.",
       kinds: {
         work_item: "Hạng mục công việc",
         thread: "Cuộc trò chuyện",
-        lesson: "Đề xuất harness",
+        harness_result: "Yêu cầu đã làm tốt",
       },
       waitingForInput: "Đang chờ câu trả lời của bạn",
       approval: "Đang chờ bạn phê duyệt",
       openItem: "Mở hạng mục",
       openThread: "Mở cuộc trò chuyện",
-      lessonHint: "Xem xét đề xuất này tại nơi quản lý tìm kiếm harness.",
+      openResult: "Xem kết quả",
+      reviewResult: "Đã có kết quả chờ bạn xem",
       waitingForYou: "Đang chờ bạn",
     },
   },

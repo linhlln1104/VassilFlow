@@ -103,6 +103,12 @@ test("identifies sidecar threads and hides them from primary thread lists", () =
   expect(shouldShowInPrimaryThreadLists(sidecar)).toBe(false);
   expect(isSidecarThread(primary)).toBe(false);
   expect(shouldShowInPrimaryThreadLists(primary)).toBe(true);
+  // An experiment adds many threads; its own page links to them.
+  const experiment = {
+    thread_id: "run-1",
+    metadata: { harness_search_role: "rollout" },
+  };
+  expect(shouldShowInPrimaryThreadLists(experiment)).toBe(false);
 });
 
 test("keeps referenced ids and roles parallel when quoting one message twice", () => {

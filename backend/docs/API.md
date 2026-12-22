@@ -1947,12 +1947,15 @@ and the loop are in [HARNESS_SEARCH.md](HARNESS_SEARCH.md).
 
 | Method and path | Permission | Purpose |
 | --- | --- | --- |
-| `POST /api/harness-search/experiments` | `runs:create` | Start an experiment from `{source_thread_id, task, k, context}` (`context`: the chat's run settings `model_name`, `thinking_enabled`, `reasoning_effort`, `is_plan_mode`, `subagent_enabled`); `202`, `409` while another runs or without the local sandbox, `413` for a source thread over the copy cap |
+| `POST /api/harness-search/experiments` | `runs:create` | Start an experiment from `{source_thread_id, task, k, mode, editor_model, context}` (`mode`: `parallel` or `sequential`; `context`: the chat's run settings `model_name`, `thinking_enabled`, `reasoning_effort`, `is_plan_mode`, `subagent_enabled`, `mode_default_fields`); `202`, `409` while another runs or without the local sandbox, `413` for a source thread over the copy cap, `422` for a `k` or a model that is not allowed |
 | `GET /api/harness-search/experiments` | `runs:read` | The caller's experiments, newest first |
-| `GET /api/harness-search/experiments/{id}` | `runs:read` | The full record: rollouts, stages, selection, ledger |
+| `GET /api/harness-search/experiments/{id}` | `runs:read` | The full record: rollouts, stages, selection, reflection, ledger |
+| `GET /api/harness-search/experiments/{id}/rollouts/{label}` | `runs:read` | One rollout with the diff of each file it changed |
+| `POST /api/harness-search/experiments/{id}/accept` | `runs:create` | Put the chosen result, or that of `{label}`, into the source conversation; `409` while the conversation is busy, after a decision, or with `detail.code: files_changed` and the files that changed meanwhile |
+| `POST /api/harness-search/experiments/{id}/decline` | `runs:create` | Keep the conversation as it is |
 | `POST /api/harness-search/experiments/{id}/cancel` | `runs:create` | Cancel the running experiment |
-| `GET /api/harness-search/lessons?project_id=` | `runs:read` | Library entries with harness, diff, lesson and evidence |
-| `POST /api/harness-search/lessons/{id}/decision` | `runs:create` | `{"action": "approve", "content_hash": ...}` or `{"action": "revoke"}`; `409` for a stale hash or a wrong state |
+| `GET /api/harness-search/lessons?project_id=` | `runs:read` | Library entries with harness, lesson and evidence |
+| `DELETE /api/harness-search/lessons/{id}` | `runs:create` | Remove a library entry |
 
 ### Work board
 
@@ -1970,7 +1973,7 @@ without a database. Details are in [WORK_BOARD.md](WORK_BOARD.md).
 | `POST /api/work/items/{id}/stop` | `runs:create` | Cancel the current run; the item returns to `todo` |
 | `GET`, `POST /api/work/teams`; `PATCH`, `DELETE /api/work/teams/{id}` | `runs:read`, `runs:create` | Agent teams: `name`, `description`, `lead_agent`, `reviewer_agent`, `members[{agent, role}]` |
 | `GET /api/work/agents` | `runs:read` | Custom agents with run counts, last activity, current items and team roles |
-| `GET /api/work/inbox` | `runs:read` | Blocked items, threads waiting for an answer, harness proposals to approve |
+| `GET /api/work/inbox` | `runs:read` | Blocked items, threads waiting for an answer, harness search results to review |
 
 ### Scheduled Tasks
 

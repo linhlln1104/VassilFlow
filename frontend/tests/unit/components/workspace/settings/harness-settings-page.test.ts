@@ -14,7 +14,7 @@ const settings = {
   judge: false,
   dataPolicy: "local_only" as const,
   harnessSearch: false,
-  harnessApplyApproved: false,
+  harnessSearchMaxK: 1,
   modelRouting: true,
   autoDelegate: false,
   parallelSubtasks: 3,
@@ -35,8 +35,7 @@ describe("harnessRows", () => {
       ["Automatic model choice", "On"],
       ["Delegation outside Ultra mode", "Off"],
       ["Parallel subtasks on the work board", "Up to 3 at a time"],
-      ["Harness search", "Off"],
-      ["Apply approved harnesses to runs", "Off"],
+      ["Improving requests (Harness²)", "Off"],
     ]);
   });
 

@@ -27,6 +27,7 @@ from vassilflow.sandbox.path_patterns import PATH_START_BOUNDARY, replace_output
 from vassilflow.sandbox.sandbox import CommandOutput, Sandbox, _validate_extra_env
 from vassilflow.sandbox.search import GrepMatch, find_glob_matches, find_grep_matches, is_user_data_path, path_matches
 from vassilflow.utils.atomic_write import publish_bytes_atomically
+from vassilflow.utils.file_io import read_at_most
 
 logger = logging.getLogger(__name__)
 
@@ -1413,7 +1414,7 @@ class LocalSandbox(Sandbox):
                     check_size(os.fstat(f.fileno()).st_size)
                     content = "\n".join(selected)
                 else:
-                    data = f.read(limit + 1)
+                    data = read_at_most(f, limit + 1)
                     check_size(len(data))
                     # Full reads preserve stored line endings for str_replace.
                     content = data.decode("utf-8")
@@ -1443,7 +1444,7 @@ class LocalSandbox(Sandbox):
             if file_size > max_download_size:
                 raise OSError(errno.EFBIG, f"File exceeds maximum download size of {max_download_size} bytes", path)
             with open(resolved_path, "rb", opener=_open_regular_file) as f:
-                data = f.read(max_download_size + 1)
+                data = read_at_most(f, max_download_size + 1)
             if len(data) > max_download_size:
                 raise OSError(errno.EFBIG, f"File exceeds maximum download size of {max_download_size} bytes", path)
             return data

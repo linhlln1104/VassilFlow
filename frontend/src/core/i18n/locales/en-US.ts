@@ -2715,8 +2715,7 @@ export const enUS: Translations = {
         runVerdict: "Run verdict",
         judge: "Judge for subagent reports",
         dataPolicy: "Model data policy",
-        harnessSearch: "Harness search",
-        harnessApplyApproved: "Apply approved harnesses to runs",
+        harnessSearch: "Improving requests (Harness²)",
         modelRouting: "Automatic model choice",
         autoDelegate: "Delegation outside Ultra mode",
         parallelSubtasks: "Parallel subtasks on the work board",
@@ -3323,6 +3322,281 @@ export const enUS: Translations = {
         "Password must be at least 8 characters.",
     },
   },
+  improve: {
+    name: "Improve requests",
+    action: "Improve this request",
+    actionHint:
+      "Improve this request: run it several times on copies of the files and get a better result to review",
+    description:
+      "The agent runs one request several times on copies of a conversation's files, improves its own instructions from what it saw and offers you the last result.",
+    disabledTitle: "Improving requests is off",
+    disabledDescription:
+      "An administrator turns it on with harness_search.enabled in config.yaml. It needs the local sandbox.",
+    loadFailed: "Could not load this page.",
+    retry: "Retry",
+    notFound: "This entry does not exist or belongs to another user.",
+    newRequest: "Improve a request",
+    emptyTitle: "No requests improved yet",
+    emptyDescription:
+      "Pick a conversation and a request that matters. The conversation stays as it is until you accept a result.",
+    listLabel: "Improved requests",
+    started: (time) => `Started ${time}`,
+    statuses: {
+      accepted: "Accepted",
+      declined: "Not used",
+      ready: "Result ready",
+      queued: "Waiting to start",
+      running: "Working",
+      no_result: "No result",
+      budget_exhausted: "Out of time",
+      base_failed: "First run failed",
+      interrupted: "Interrupted",
+      cancelled: "Stopped",
+      failed: "Failed",
+    },
+    start: {
+      description:
+        "The agent runs the request on copies of the conversation's files, improves its own instructions from what those runs showed, and runs it again. You get the last result to review.",
+      unchanged:
+        "The conversation does not change until you have seen the result and accepted it.",
+      filesOnly:
+        "The runs see the conversation's files and the request below, but not the earlier messages. Write the request so that it stands on its own.",
+      takesLong:
+        "It takes much longer than one chat reply. You can leave the page while it works.",
+      chat: "Conversation",
+      chatPlaceholder: "Choose a conversation",
+      chatHint:
+        "Your most recent conversations. To use an older one, open it and start from its message box.",
+      noChats:
+        "You have no saved conversation yet. Start a chat first, then come back.",
+      chatsFailed: "Could not load your conversations.",
+      task: "Request",
+      taskPlaceholder: "Say what you want, with every detail that matters",
+      size: "Size",
+      sizeOption: (k, runs) => `${k} (${runs} runs)`,
+      sizeHint: "A larger size tries more improvements and costs more.",
+      mode: "How to improve",
+      modes: { parallel: "Side by side", sequential: "One after another" },
+      modeHints: {
+        parallel:
+          "Several independent improvements are tried, and the best result is picked.",
+        sequential:
+          "Each round improves the instructions of the round before it.",
+      },
+      editorModel: "Model that improves the instructions",
+      editorModelDefault: "Default",
+      editorModelHint:
+        "By default the model of the request, unless the administrator set another one.",
+      runModel: (model) =>
+        `The request runs with this chat's settings: ${model}.`,
+      runModelAutomatic: "the server chooses the model",
+      costTitle: "What this costs",
+      costRuns: (count) => `${count} full runs of the request`,
+      costEditing: (count) =>
+        `${count} sessions that write better instructions`,
+      costPicking: (count) =>
+        `${count} ${count === 1 ? "session" : "sessions"} to pick the best result`,
+      costClosing: (count) =>
+        `${count} ${count === 1 ? "session" : "sessions"} to note what was learned`,
+      submit: "Start",
+      submitting: "Starting…",
+      failed: "Could not start.",
+    },
+    request: "Request",
+    openChat: "Open the conversation",
+    startAgain: "Start again",
+    progress: {
+      title: "Work in progress",
+      note: "You can leave this page; the work goes on. The conversation does not change.",
+      count: (done, total) => `${done} of ${total} steps finished`,
+      phases: {
+        plain: "Run the request with the agent as it is",
+        edit: "Write better instructions from what those runs showed",
+        try: "Run the request with each improvement",
+        combine: "Combine the improvements",
+        final: "Run the request with the combined improvements",
+        choose: "Pick the best result",
+        learn: "Note what was learned",
+      },
+      finished: "Finished",
+      current: "Now",
+      waiting: "Waiting",
+      readyEarly:
+        "The result is ready and you can decide now. Only the closing note is still being written.",
+      stop: "Stop",
+      stopping: "Stopping…",
+      stopped: "The work was stopped.",
+      stopFailed: "Could not stop the work.",
+    },
+    decision: {
+      acceptedTitle: "This result is in the conversation",
+      acceptedBody: (run, files) =>
+        files === 0
+          ? `The request and the answer were added (${run}). No files changed.`
+          : `The request and the answer were added, and ${files} ${files === 1 ? "file was" : "files were"} updated (${run}).`,
+      declinedTitle: "You kept the conversation as it was",
+      declinedBody: "Nothing was added to it. You can still read the results.",
+    },
+    failures: {
+      no_result: {
+        title: "The improved runs left no result",
+        body: "They ended without an answer or a changed file, so there is nothing to offer.",
+      },
+      budget_exhausted: {
+        title: "The time limit was reached",
+        body: "The work stopped before an improved result was ready. The administrator sets this limit.",
+      },
+      base_failed: {
+        title: "The first run did not work",
+        body: "The agent could not do anything with the request, so there was nothing to improve. Check the model and the request, then start again.",
+      },
+      interrupted: {
+        title: "The server restarted during the work",
+        body: "The work does not resume. Start again if you still want an improved result.",
+      },
+      cancelled: {
+        title: "You stopped the work",
+        body: "It ended before an improved result was ready.",
+      },
+      failed: {
+        title: "The work ended with an error",
+        body: "No improved result is available.",
+      },
+    },
+    chatUnchanged: "The conversation was not changed.",
+    plainUsable:
+      "A run of the agent as it is did finish, and you can still use its result below.",
+    serverMessage: "Message from the server",
+    results: {
+      title: "Results",
+      offered: "Offered result",
+      offeredHint: "From the agent with improved instructions.",
+      offeredUnchangedHint:
+        "No improvement was kept, so this run used the agent's usual instructions.",
+      plain: "Without improvements",
+      plainHint: "From the agent as it is, to compare.",
+      other: "Another run",
+      pickOther: "Look at another run",
+      pickOtherPlaceholder: "Choose a run",
+      accept: "Use this result in the conversation",
+      acceptOther: "Use this one instead",
+      accepting: "Adding…",
+      acceptHint:
+        "This adds the request and the answer to the conversation and puts the changed files there. You can accept one result.",
+      acceptedToast: "The result is in the conversation.",
+      acceptFailed: "Could not use this result.",
+      decline: "Keep the conversation as it is",
+      declineTitle: "Use none of these results?",
+      declineBody:
+        "The conversation stays as it is. You can still read the results, but you cannot accept one later.",
+      declining: "Saving…",
+      declineFailed: "Could not save your decision.",
+    },
+    conflict: {
+      title: "Nothing was written",
+      body: "These files changed in the conversation after the work started, and the result changes them in another way:",
+      advice:
+        "Start again from the current files, or take what you need from the result below by hand.",
+    },
+    run: {
+      names: {
+        plain: (index, k) =>
+          k > 1 ? `Agent as it is, run ${index}` : "Agent as it is",
+        habits: (index, k) =>
+          k > 1
+            ? `Trial: better way of working ${index}`
+            : "Trial: better way of working",
+        subject: (index, k) =>
+          k > 1
+            ? `Trial: more subject knowledge ${index}`
+            : "Trial: more subject knowledge",
+        final: (index, k) =>
+          k > 1 ? `Combined improvements ${index}` : "Combined improvements",
+      },
+      answer: "Answer",
+      noAnswer: "This run ended without an answer in the chat.",
+      noResult: "This run left no result.",
+      files: (count) => `Changed files (${count})`,
+      noFiles: "No files changed.",
+      fileStatuses: { added: "Added", changed: "Changed", deleted: "Deleted" },
+      openFile: (path) => `Open ${path}`,
+      noDiff: "No comparison: the file is not text or is very large.",
+      diffCut: "The comparison ends here. Open the file to see all of it.",
+      checks: "Checks by the server",
+      noChecks: "The server had nothing to check in this run.",
+      checkedFiles: (written, checked, failing) =>
+        `Files written: ${written}. Syntax checked: ${checked}. With errors: ${failing}.`,
+      tests: (passed, failed) =>
+        `Test runs along the way: ${passed} passed, ${failed} failed.`,
+      partial: (written) =>
+        `The run stopped early after changing ${written} ${written === 1 ? "file" : "files"}, so the work may be incomplete.`,
+      endings: {
+        success: "The run finished normally.",
+        error: "The run ended with an error.",
+        timeout: "The run took too long and was stopped.",
+        interrupted: "The run was stopped before the end.",
+        waiting_for_input: "The run stopped to ask a question.",
+      },
+      stopReason: (reason) => `Stop reason: ${reason}`,
+      tokens: "Tokens",
+      time: "Time",
+      unknown: "Unknown",
+      loadFailed: "Could not load this result.",
+      openRun: "Open this run",
+    },
+    technical: {
+      title: "Technical record (Harness²)",
+      hint: "The harness is the set of instructions the agent works under. This is how each step changed it.",
+      experiment: "Experiment",
+      size: "Size (k)",
+      mode: "Mode",
+      runModel: "Model of the runs",
+      editorModel: "Model of the editing sessions",
+      seed: "Copied files",
+      seedValue: (files, size) => `${files} (${size})`,
+      rollouts: "Runs",
+      sessions: "Editing sessions",
+      spent: (done, expected) => `${done} of ${expected}`,
+      time: "Time spent, added up",
+      lastStep: "Last step",
+      selection: "Choice of the result",
+      selectionMethods: {
+        trivial: "There was only one candidate.",
+        selector:
+          "A session compared the candidates without knowing their origin.",
+        fallback:
+          "The comparison gave no usable answer, so the first candidate was taken.",
+        none: "No candidate left a result.",
+      },
+      pool: "Candidates",
+      dropped: "Left out, no result",
+      stages: "Editing sessions",
+      keptBase: "No change",
+      fellBack: "Proposal rejected, earlier instructions kept",
+      attempts: (count) => `${count} ${count === 1 ? "attempt" : "attempts"}`,
+      notes: "Notes",
+      instructions: "Instructions",
+      noInstructions: "No added instructions.",
+      openSession: "Open this session",
+      runs: "All runs",
+      edits: "What each edit did",
+      lesson: "Lesson for later",
+      lessonHint:
+        "Only the editing sessions of later improvements in the same project read it. No ordinary chat receives it.",
+      noLesson: "No lesson is kept from this work.",
+      lessonCue: "When",
+      lessonText: "Lesson",
+      lessonEvidence: "Evidence",
+      lessonConfidence: "Confidence",
+      removeLesson: "Remove lesson",
+      removeLessonTitle: "Remove this lesson?",
+      removeLessonBody:
+        "Later improvements will no longer read it. This cannot be undone.",
+      removing: "Removing…",
+      lessonRemoved: "The lesson was removed.",
+      removeLessonFailed: "Could not remove the lesson.",
+    },
+  },
   workBoard: {
     description:
       "Hand work to your agents and teams. A reviewer agent checks each result before it counts as done.",
@@ -3579,20 +3853,21 @@ export const enUS: Translations = {
     },
     inbox: {
       description:
-        "What waits on you: blocked work items, chats paused for an answer and proposals to approve.",
+        "What waits on you: blocked work items, chats paused for an answer and results to review.",
       emptyTitle: "Nothing waits on you",
       emptyDescription:
         "Blocked items and chats that ask you something appear here.",
       kinds: {
         work_item: "Work item",
         thread: "Chat",
-        lesson: "Harness proposal",
+        harness_result: "Improved request",
       },
       waitingForInput: "Waiting for your answer",
       approval: "Waiting for your approval",
       openItem: "Open item",
       openThread: "Open chat",
-      lessonHint: "Review this proposal where harness search is managed.",
+      openResult: "Review result",
+      reviewResult: "A result is ready for you to review",
       waitingForYou: "Waiting for you",
     },
   },

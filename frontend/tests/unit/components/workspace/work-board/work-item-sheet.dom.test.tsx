@@ -86,7 +86,13 @@ test("shows what parallel subtasks wait for, their conflicts and the combined re
     ],
     subtasks: [
       { ...child, id: "a", key: "VF-2", status: "done", depends_on: [] },
-      { ...child, id: "b", key: "VF-3", depends_on: ["a"] },
+      {
+        ...child,
+        id: "b",
+        key: "VF-3",
+        depends_on: ["a"],
+        home_thread_id: "worker-thread",
+      },
       { ...child, id: "c", key: "VF-4", depends_on: ["a", "b"] },
     ],
   } satisfies WorkItemDetail;
@@ -102,6 +108,10 @@ test("shows what parallel subtasks wait for, their conflicts and the combined re
       "Not run, because they need your approval: bash, web_search",
     ),
   ).toBeTruthy();
+  // Only a subtask that has a thread links to it.
+  expect(
+    screen.getAllByRole("link").map((el) => el.getAttribute("href")),
+  ).toEqual(["/workspace/chats/worker-thread"]);
   // A finished subtask holds nobody up.
   expect(screen.getAllByText(/^after /).map((el) => el.textContent)).toEqual([
     "after VF-3",

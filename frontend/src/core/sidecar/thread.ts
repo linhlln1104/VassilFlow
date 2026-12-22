@@ -68,5 +68,7 @@ export function shouldShowInPrimaryThreadLists(thread: {
     origin.kind === "extension" &&
     "namespace" in origin &&
     origin.namespace === "native-coordination";
-  return !worker && !isSidecarThread(thread);
+  // Runs and editing sessions of a harness search; its own page links to them.
+  const experiment = typeof thread.metadata?.harness_search_role === "string";
+  return !worker && !experiment && !isSidecarThread(thread);
 }

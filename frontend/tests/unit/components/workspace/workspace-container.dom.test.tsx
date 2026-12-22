@@ -23,6 +23,7 @@ test.each([
   ["/workspace/projects/p1", viVN, "Dự án"],
   ["/workspace/trash", viVN, "Thùng rác"],
   ["/workspace/work", viVN, viVN.sidebar.work],
+  ["/workspace/improve/hx_1", viVN, viVN.improve.name],
   ["/workspace/projects/p1", enUS, "Projects"],
   ["/workspace/trash", enUS, enUS.trash.title],
 ])(

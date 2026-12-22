@@ -53,7 +53,7 @@ export interface FeaturesResponse {
     judge?: boolean;
     data_policy?: string;
     harness_search?: boolean;
-    harness_apply_approved?: boolean;
+    harness_search_max_k?: number;
     model_routing?: boolean;
     auto_delegate?: boolean;
     parallel_subtasks?: number;
@@ -71,7 +71,8 @@ export interface HarnessSettings {
   judge: boolean;
   dataPolicy: "any" | "local_only";
   harnessSearch: boolean;
-  harnessApplyApproved: boolean;
+  /** Largest experiment size the server accepts. */
+  harnessSearchMaxK: number;
   modelRouting: boolean;
   autoDelegate: boolean;
   /** Subtasks of one work item that may run at the same time. */
@@ -247,6 +248,7 @@ export function normalizeHarnessSettings(
   }
   const fraction = harness.compaction_rearm_fraction;
   const parallel = harness.parallel_subtasks;
+  const maxK = harness.harness_search_max_k;
   return {
     progressGuard: harness.progress_guard === true,
     stepBudget: harness.step_budget === true,
@@ -260,7 +262,8 @@ export function normalizeHarnessSettings(
     judge: harness.judge === true,
     dataPolicy: harness.data_policy === "local_only" ? "local_only" : "any",
     harnessSearch: harness.harness_search === true,
-    harnessApplyApproved: harness.harness_apply_approved === true,
+    harnessSearchMaxK:
+      typeof maxK === "number" && Number.isInteger(maxK) && maxK > 1 ? maxK : 1,
     modelRouting: harness.model_routing === true,
     autoDelegate: harness.auto_delegate === true,
     parallelSubtasks:

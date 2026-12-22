@@ -13,8 +13,22 @@ import NewAgentPage from "@/app/workspace/agents/new/page";
 import type { Agent } from "@/core/agents";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
+import type {
+  HitlApprovalRequest,
+  HitlApprovalResponse,
+} from "@/core/messages/human-input";
+import type { Model } from "@/core/models/types";
+
+type SubmitApproval = (
+  request: HitlApprovalRequest,
+  responses: HitlApprovalResponse[],
+) => Promise<boolean>;
 
 const mocks = rs.hoisted(() => ({
+  hasPendingApproval: false,
+  submitHitlApproval: rs.fn(),
+  submitApproval: undefined as SubmitApproval | undefined,
+  context: undefined as { model_name?: string; mode?: string } | undefined,
   getAgent: rs.fn(),
   checkAgentName: rs.fn(),
   sendMessage: rs.fn(),
@@ -34,18 +48,53 @@ rs.mock("@/core/agents/api", () => ({
 }));
 rs.mock("@/core/threads/hooks", () => ({
   ...rs.requireActual("@/core/threads/hooks"),
-  useThreadStream: (options: { onFinish: typeof mocks.onFinish }) => {
+  useThreadMetadata: () => ({ isLoading: false, isError: false }),
+  useThreadStream: (options: {
+    onFinish: typeof mocks.onFinish;
+    context: typeof mocks.context;
+  }) => {
     mocks.onFinish = options.onFinish;
+    mocks.context = options.context;
     return {
       thread: { isLoading: false, messages: [], values: {} },
       sendMessage: mocks.sendMessage,
+      approvalRequests: [],
+      hasPendingApproval: mocks.hasPendingApproval,
+      submitHitlApproval: mocks.submitHitlApproval,
     };
   },
+}));
+rs.mock("@/core/models/use-model-choices", () => {
+  const models = ["default-model", "other-model"].map((name) => ({
+    name,
+    display_name: name,
+  })) as Model[];
+  return {
+    useModelChoices: () => ({ choices: models, defaultChoice: models[0] }),
+  };
+});
+rs.mock("@/components/workspace/compact-model-selector", () => ({
+  CompactModelSelector: ({
+    selectedModel,
+    onModelSelect,
+  }: {
+    selectedModel?: Model;
+    onModelSelect: (name: string) => void;
+  }) => (
+    <button onClick={() => onModelSelect("other-model")}>
+      Model {selectedModel?.name}
+    </button>
+  ),
 }));
 rs.mock("@/components/workspace/artifacts", () => ({
   ArtifactsProvider: ({ children }: PropsWithChildren) => <>{children}</>,
 }));
-rs.mock("@/components/workspace/messages", () => ({ MessageList: () => null }));
+rs.mock("@/components/workspace/messages", () => ({
+  MessageList: (props: { onSubmitApproval: SubmitApproval }) => {
+    mocks.submitApproval = props.onSubmitApproval;
+    return null;
+  },
+}));
 // Keep Save interactions accessible without depending on menu positioning.
 rs.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: PropsWithChildren) => <>{children}</>,
@@ -180,6 +229,8 @@ beforeEach(() => {
   mocks.sendMessage.mockReset().mockResolvedValue(undefined);
   mocks.toastError.mockReset();
   mocks.toastSuccess.mockReset();
+  mocks.submitHitlApproval.mockReset().mockResolvedValue(true);
+  mocks.hasPendingApproval = false;
   mocks.onFinish = undefined;
   messages = [];
 });
@@ -337,5 +388,82 @@ describe("New-Agent Save read-back ownership", () => {
         .hasAttribute("disabled"),
     ).toBe(false);
     expect(mocks.getAgent).not.toHaveBeenCalled();
+  });
+});
+
+describe("New-Agent chat", () => {
+  it("runs with the model that was picked before the first message", async () => {
+    render(
+      <I18nContext.Provider
+        value={{ locale: "en-US", setLocale: () => undefined, t: enUS }}
+      >
+        <NewAgentPage />
+      </I18nContext.Provider>,
+    );
+    expect(mocks.context?.model_name).toBe("default-model");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Model default-model" }),
+    );
+    expect(mocks.context?.model_name).toBe("other-model");
+  });
+
+  const answer = async (option_id: "approve" | "reject") => {
+    const action = { tool_call_id: "c", request_id: "r" };
+    await act(async () => {
+      await mocks.submitApproval!(
+        { actions: [{ ...action, tool_name: "setup_agent" }] } as never,
+        [{ ...action, option_id }] as never,
+      );
+    });
+  };
+
+  it("confirms the agent when the paused save was approved", async () => {
+    await openSetup();
+    await save();
+    await finish("pending");
+    mocks.getAgent.mockResolvedValue(savedAgent);
+    await answer("approve");
+    expect(mocks.submitHitlApproval).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: enUS.agents.saving }),
+    ).toBeTruthy();
+    await finish("success");
+    expect(screen.getByText(enUS.agents.agentCreated)).toBeTruthy();
+  });
+
+  it.each([
+    ["the user rejected it", "reject", true],
+    ["the answer was not accepted", "approve", false],
+  ] as const)("offers Save again when %s", async (_, option, accepted) => {
+    mocks.submitHitlApproval.mockResolvedValue(accepted);
+    await openSetup();
+    await save();
+    await finish("pending");
+    await answer(option);
+    await finish("error");
+    expect(
+      screen
+        .getByRole("button", { name: enUS.agents.save })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    expect(mocks.getAgent).not.toHaveBeenCalled();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("takes no other message while an approval is open", async () => {
+    mocks.hasPendingApproval = true;
+    await openSetup();
+    mocks.sendMessage.mockClear();
+    fireEvent.submit(
+      screen
+        .getByRole("textbox", { name: "Agent setup chat" })
+        .closest("form")!,
+    );
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(
+      screen
+        .getByRole("button", { name: enUS.agents.save })
+        .hasAttribute("disabled"),
+    ).toBe(true);
   });
 });

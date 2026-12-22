@@ -1,4 +1,4 @@
-"""Dedicated async offload helper for filesystem work."""
+"""Helpers for filesystem work: async offload and capped reads."""
 
 from __future__ import annotations
 
@@ -11,9 +11,26 @@ import os
 import threading
 from collections.abc import Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, BinaryIO
 
 logger = logging.getLogger(__name__)
+
+_READ_CHUNK_BYTES = 256 * 1024
+
+
+def read_at_most(stream: BinaryIO, limit: int) -> bytes:
+    """Return the next ``limit`` bytes of ``stream``, or fewer at its end.
+
+    ``stream.read(limit)`` allocates ``limit`` bytes before it reads. On Windows
+    that memory is really used, so a cap of 100 MB costs 100 MB for the smallest
+    file, once for each file that is read at the same time.
+    """
+    chunks: list[bytes] = []
+    remaining = limit
+    while remaining > 0 and (chunk := stream.read(min(_READ_CHUNK_BYTES, remaining))):
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
 
 
 def _default_file_io_workers() -> int:

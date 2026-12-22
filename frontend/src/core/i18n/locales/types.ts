@@ -1,9 +1,17 @@
 import type { LucideIcon } from "lucide-react";
 
+import type {
+  ExperimentFailure,
+  ExperimentStatus,
+  Phase,
+  RunKind,
+} from "@/core/harness-search/experiment";
+import type { ExperimentMode } from "@/core/harness-search/types";
 import type { ThreadExecutionStatus } from "@/core/threads/types";
 
 export interface Translations {
   workBoard: WorkBoardTranslations;
+  improve: ImproveTranslations;
   sharing: {
     title: string;
     description: string;
@@ -2285,7 +2293,6 @@ export interface Translations {
         judge: string;
         dataPolicy: string;
         harnessSearch: string;
-        harnessApplyApproved: string;
         modelRouting: string;
         autoDelegate: string;
         parallelSubtasks: string;
@@ -2727,6 +2734,182 @@ type WorkStatusKey =
   | "done"
   | "cancelled";
 
+/** "Improve this request" (harness search). */
+export interface ImproveTranslations {
+  /** The page and its sidebar entry. */
+  name: string;
+  /** The action on one request. */
+  action: string;
+  actionHint: string;
+  description: string;
+  disabledTitle: string;
+  disabledDescription: string;
+  loadFailed: string;
+  retry: string;
+  notFound: string;
+  newRequest: string;
+  emptyTitle: string;
+  emptyDescription: string;
+  listLabel: string;
+  started: (time: string) => string;
+  statuses: Record<ExperimentStatus, string>;
+  start: {
+    description: string;
+    unchanged: string;
+    filesOnly: string;
+    takesLong: string;
+    chat: string;
+    chatPlaceholder: string;
+    chatHint: string;
+    noChats: string;
+    chatsFailed: string;
+    task: string;
+    taskPlaceholder: string;
+    size: string;
+    sizeOption: (k: number, runs: number) => string;
+    sizeHint: string;
+    mode: string;
+    modes: Record<ExperimentMode, string>;
+    modeHints: Record<ExperimentMode, string>;
+    editorModel: string;
+    editorModelDefault: string;
+    editorModelHint: string;
+    runModel: (model: string) => string;
+    runModelAutomatic: string;
+    costTitle: string;
+    costRuns: (count: number) => string;
+    costEditing: (count: number) => string;
+    costPicking: (count: number) => string;
+    costClosing: (count: number) => string;
+    submit: string;
+    submitting: string;
+    failed: string;
+  };
+  request: string;
+  openChat: string;
+  startAgain: string;
+  progress: {
+    title: string;
+    note: string;
+    count: (done: number, total: number) => string;
+    phases: Record<Phase, string>;
+    finished: string;
+    current: string;
+    waiting: string;
+    readyEarly: string;
+    stop: string;
+    stopping: string;
+    stopped: string;
+    stopFailed: string;
+  };
+  decision: {
+    acceptedTitle: string;
+    acceptedBody: (run: string, files: number) => string;
+    declinedTitle: string;
+    declinedBody: string;
+  };
+  failures: Record<ExperimentFailure, { title: string; body: string }>;
+  chatUnchanged: string;
+  plainUsable: string;
+  serverMessage: string;
+  results: {
+    title: string;
+    offered: string;
+    offeredHint: string;
+    offeredUnchangedHint: string;
+    plain: string;
+    plainHint: string;
+    other: string;
+    pickOther: string;
+    pickOtherPlaceholder: string;
+    accept: string;
+    acceptOther: string;
+    accepting: string;
+    acceptHint: string;
+    acceptedToast: string;
+    acceptFailed: string;
+    decline: string;
+    declineTitle: string;
+    declineBody: string;
+    declining: string;
+    declineFailed: string;
+  };
+  conflict: { title: string; body: string; advice: string };
+  run: {
+    names: Record<RunKind, (index: number, k: number) => string>;
+    answer: string;
+    noAnswer: string;
+    noResult: string;
+    files: (count: number) => string;
+    noFiles: string;
+    fileStatuses: Record<"added" | "changed" | "deleted", string>;
+    openFile: (path: string) => string;
+    noDiff: string;
+    diffCut: string;
+    checks: string;
+    noChecks: string;
+    checkedFiles: (written: number, checked: number, failing: number) => string;
+    tests: (passed: number, failed: number) => string;
+    partial: (written: number) => string;
+    endings: Record<
+      "success" | "error" | "timeout" | "interrupted" | "waiting_for_input",
+      string
+    >;
+    stopReason: (reason: string) => string;
+    tokens: string;
+    time: string;
+    unknown: string;
+    loadFailed: string;
+    openRun: string;
+  };
+  technical: {
+    title: string;
+    hint: string;
+    experiment: string;
+    size: string;
+    mode: string;
+    runModel: string;
+    editorModel: string;
+    seed: string;
+    seedValue: (files: number, size: string) => string;
+    rollouts: string;
+    sessions: string;
+    spent: (done: number, expected: number) => string;
+    time: string;
+    lastStep: string;
+    selection: string;
+    selectionMethods: Record<
+      "trivial" | "selector" | "fallback" | "none",
+      string
+    >;
+    pool: string;
+    dropped: string;
+    stages: string;
+    keptBase: string;
+    fellBack: string;
+    attempts: (count: number) => string;
+    notes: string;
+    instructions: string;
+    noInstructions: string;
+    openSession: string;
+    runs: string;
+    edits: string;
+    lesson: string;
+    lessonHint: string;
+    noLesson: string;
+    lessonCue: string;
+    lessonText: string;
+    lessonEvidence: string;
+    lessonConfidence: string;
+    removeLesson: string;
+    removeLessonTitle: string;
+    removeLessonBody: string;
+    removing: string;
+    lessonRemoved: string;
+    removeLessonFailed: string;
+  };
+}
+
 export interface WorkBoardTranslations {
   description: string;
   disabledTitle: string;
@@ -2947,12 +3130,13 @@ export interface WorkBoardTranslations {
     description: string;
     emptyTitle: string;
     emptyDescription: string;
-    kinds: Record<"work_item" | "thread" | "lesson", string>;
+    kinds: Record<"work_item" | "thread" | "harness_result", string>;
     waitingForInput: string;
     approval: string;
     openItem: string;
     openThread: string;
-    lessonHint: string;
+    openResult: string;
+    reviewResult: string;
     waitingForYou: string;
   };
 }

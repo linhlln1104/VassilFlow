@@ -99,15 +99,10 @@ import {
 import { env } from "@/env";
 import { cn } from "@/lib/utils";
 
+import { CompactModelSelector } from "../compact-model-selector";
 import { MessageList, MESSAGE_LIST_DEFAULT_PADDING_BOTTOM } from "../messages";
 import { useThread as useParentThread } from "../messages/context";
 import { ModeHoverGuide } from "../mode-hover-guide";
-import {
-  ModelPicker,
-  ModelPickerContent,
-  ModelPickerTrigger,
-} from "../model-picker-content";
-import { ModelPickerFooter } from "../model-picker-footer";
 import { Tooltip } from "../tooltip";
 
 import { ArtifactRewriteReview } from "./artifact-rewrite-review";
@@ -728,7 +723,7 @@ export function SidecarPanel({ className }: { className?: string }) {
                 />
               </PromptInputTools>
               <PromptInputTools className="min-w-0 justify-end">
-                <SidecarModelSelector
+                <CompactModelSelector
                   className="max-w-40 min-w-0 sm:max-w-56 @max-[240px]:hidden"
                   choices={modelChoices}
                   threadId={sidecar.sidecarThreadId}
@@ -1012,49 +1007,5 @@ function SidecarModeMenu({
         </DropdownMenuGroup>
       </PromptInputActionMenuContent>
     </PromptInputActionMenu>
-  );
-}
-
-function SidecarModelSelector({
-  className,
-  choices,
-  threadId,
-  open,
-  selectedModel,
-  onModelSelect,
-  onOpenChange,
-}: {
-  className?: string;
-  choices: ReturnType<typeof useModelChoices>;
-  threadId: string | null;
-  open: boolean;
-  selectedModel?: Model;
-  onModelSelect: (modelName: string) => void;
-  onOpenChange: (open: boolean) => void;
-}) {
-  if (!selectedModel) {
-    return null;
-  }
-
-  return (
-    <ModelPicker open={open} onOpenChange={onOpenChange}>
-      <ModelPickerTrigger asChild>
-        <PromptInputButton className={cn("min-w-0 px-2!", className)}>
-          <div className="flex min-w-0 flex-col text-left">
-            <span className="flex-1 truncate text-left text-xs font-normal">
-              {selectedModel.display_name}
-            </span>
-          </div>
-        </PromptInputButton>
-      </ModelPickerTrigger>
-      <ModelPickerContent
-        open={open}
-        models={choices.models}
-        strategies={choices.strategies}
-        selectedModelName={selectedModel.name}
-        onModelSelect={onModelSelect}
-        footer={<ModelPickerFooter choices={choices} threadId={threadId} />}
-      />
-    </ModelPicker>
   );
 }

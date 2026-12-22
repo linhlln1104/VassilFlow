@@ -36,6 +36,7 @@ from vassilflow.skills.skillscan.models import (
     StaticScanBlockedError,
     StaticScannerError,
 )
+from vassilflow.utils.file_io import read_at_most
 
 logger = logging.getLogger(__name__)
 
@@ -322,7 +323,7 @@ def scan_skill_dir(skill_dir: Path) -> ScanResult:
             # no unbounded read regardless of growth between stat() and here
             # (mirrors _read_archive_member).
             with path.open("rb") as handle:
-                file_bytes = handle.read(MAX_FILE_BYTES + 1)
+                file_bytes = read_at_most(handle, MAX_FILE_BYTES + 1)
         except OSError as e:
             scanner_errors.append(f"{rel_path}: failed to read file: {e}")
             continue

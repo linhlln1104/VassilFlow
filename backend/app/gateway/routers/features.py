@@ -104,7 +104,7 @@ class HarnessFeature(BaseModel):
     judge: bool = False
     data_policy: str = "any"
     harness_search: bool = False
-    harness_apply_approved: bool = False
+    harness_search_max_k: int = 1
     model_routing: bool = False
     auto_delegate: bool = False
     parallel_subtasks: int = 1
@@ -121,6 +121,7 @@ def _harness_feature(config: object) -> HarnessFeature:
     progress_guard = section("progress_guard")
     parallel = getattr(section("work_board"), "max_parallel_subtasks", 1) if flag("work_board", "enabled") else 1
     rearm = getattr(section("summarization"), "rearm_growth_fraction", None)
+    max_k = getattr(section("harness_search"), "max_k", 1)
     return HarnessFeature(
         progress_guard=flag("progress_guard", "enabled"),
         step_budget=flag("progress_guard", "enabled") and getattr(getattr(progress_guard, "step_budget", None), "enabled", False) is True,
@@ -131,7 +132,7 @@ def _harness_feature(config: object) -> HarnessFeature:
         judge=flag("verification", "judge_enabled"),
         data_policy=str(getattr(section("model_policy"), "data_policy", "any") or "any"),
         harness_search=flag("harness_search", "enabled"),
-        harness_apply_approved=flag("harness_search", "enabled") and flag("harness_search", "apply_approved"),
+        harness_search_max_k=max_k if type(max_k) is int else 1,
         model_routing=getattr(getattr(section("model_policy"), "routing", None), "enabled", False) is True,
         auto_delegate=flag("subagents", "auto_delegate"),
         parallel_subtasks=parallel if type(parallel) is int else 1,

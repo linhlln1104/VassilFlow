@@ -218,7 +218,7 @@ describe("normalizeHarnessSettings", () => {
           judge: "yes" as unknown as boolean,
           data_policy: "local_only",
           harness_search: false,
-          harness_apply_approved: false,
+          harness_search_max_k: 4,
           model_routing: true,
           auto_delegate: "yes" as unknown as boolean,
           parallel_subtasks: 3,
@@ -234,7 +234,7 @@ describe("normalizeHarnessSettings", () => {
       judge: false,
       dataPolicy: "local_only",
       harnessSearch: false,
-      harnessApplyApproved: false,
+      harnessSearchMaxK: 4,
       modelRouting: true,
       autoDelegate: false,
       parallelSubtasks: 3,
@@ -250,5 +250,6 @@ describe("normalizeHarnessSettings", () => {
     expect(settings?.dataPolicy).toBe("any");
     expect(settings?.progressGuard).toBe(false);
     expect(settings?.parallelSubtasks).toBe(1);
+    expect(settings?.harnessSearchMaxK).toBe(1);
   });
 });

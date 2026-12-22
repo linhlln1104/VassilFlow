@@ -125,10 +125,10 @@ def test_send_attachment_bounds_reads(monkeypatch, tmp_path, is_image, initial_s
     if limit > 0 and initial_size > limit:
         assert requests == []
     else:
-        assert len(requests) == 1
         if limit > 0:
-            assert 0 < requests[0] <= limit + 1
-            assert lengths == [min(initial_size + growth, limit + 1)]
+            # However many reads it takes, together they never pass the limit by more than one byte.
+            assert requests and all(0 < size <= limit + 1 for size in requests)
+            assert sum(lengths) == min(initial_size + growth, limit + 1)
         else:
             assert lengths == [initial_size + growth]
 

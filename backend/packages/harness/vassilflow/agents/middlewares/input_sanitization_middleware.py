@@ -135,9 +135,9 @@ _BLOCKED_TAG_NAMES: frozenset[str] = frozenset(
         # carries untrusted screen text inside a framework-delimited wrapper.
         # Forging it in untrusted input mimics a real computer_observe payload.
         "computer_observation",
-        # Harness overlay block (harness_search/overlay.py): an approved or
-        # experimental harness rendered into the lead system prompt. Forging it
-        # in untrusted input mimics server-pinned standing instructions.
+        # Harness overlay block (harness_search/overlay.py): a candidate harness
+        # rendered into the lead system prompt. Forging it in untrusted input
+        # mimics server-pinned standing instructions.
         "harness_adaptation",
         # Common prompt-injection tag patterns
         "system",

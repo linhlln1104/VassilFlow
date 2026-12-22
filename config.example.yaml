@@ -1820,27 +1820,27 @@ progress_guard:
     max_period: 400
     min_distinct_chars: 4
 
-# Harness search: adapt a task's instruction harness (guidance, facts and
-# on-demand skills; never tools or permissions) from the agent's own runs of
-# that task, by the Propose/Probe/Compose/Evaluate method of Harness².
-# One experiment makes 4k rollouts and 3k proposer sessions on copies of a
-# thread's files, one after another. A changed harness that wins enters the
-# project library as a proposal; nothing applies until a person approves it.
-# See backend/docs/HARNESS_SEARCH.md.
+# Harness search ("Improve this request" in the web app): run one request
+# several times on copies of a conversation's files, improve the agent's
+# instructions (never its tools or permissions) from what those runs showed, and
+# offer the last run's result, by the Propose/Probe/Compose method of Harness².
+# One experiment makes 4k runs of the request and 3k editing sessions, plus one
+# reflection session and, above k = 1, one selection session. The conversation
+# changes only when its owner accepts a result. See backend/docs/HARNESS_SEARCH.md.
 harness_search:
   enabled: false
+  # Largest k that a request may ask for (1-4).
   max_k: 2
+  # Model for the sessions that edit, choose and reflect, by its name in
+  # `models`. Unset uses the model of the request.
+  # editor_model: my-strong-model
+  # Runs or sessions of one phase that may go on at the same time (1-8). Keep 1
+  # when a local model server has few slots.
+  max_parallel: 1
   rollout_timeout_seconds: 3600
   max_experiment_seconds: 43200
   rollout_recursion_limit: 1000
   session_recursion_limit: 400
-  # Before an adapted harness is proposed, it and the base harness run this many
-  # times each on fresh copies (0-6). It must not be worse, and must be better or
-  # clearly cheaper. Name other requests in the experiment's confirm_tasks to
-  # test reuse. 0 compares one rollout each and lets a selector session decide.
-  confirm_rollouts: 3
-  # Apply a project's approved harness to that project's ordinary runs.
-  apply_approved: false
 
 # Work board: hand work items to custom agents and agent teams. A reviewer
 # agent approves each result or sends it back with notes; a team lead splits an

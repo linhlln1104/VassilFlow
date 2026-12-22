@@ -35,7 +35,6 @@ def build_payload(tree: surface.Tree, *, label: str) -> dict[str, Any]:
     return {
         "version": OVERLAY_VERSION,
         "label": label[:_MAX_LABEL],
-        "scope": surface.scope_text(tree),
         "guidance": tree.get("guidance.md", "").strip(),
         "memory": tree.get("memory.md", "").strip(),
         "skills": [{"name": name, "description": surface.skill_description(tree, name), "path": skill_virtual_path(name)} for name in surface.skill_names(tree)],
@@ -52,10 +51,6 @@ def _valid(payload: object) -> bool:
     if not all(isinstance(payload.get(key), str) for key in ("label", "guidance", "memory")):
         return False
     if len(payload["guidance"]) + len(payload["memory"]) > surface.ALWAYS_ON_MAX + 2:
-        return False
-    # A run pinned before scopes existed carries no scope key.
-    scope = payload.get("scope", "")
-    if not isinstance(scope, str) or len(scope) > surface.SCOPE_MAX:
         return False
     skills = payload.get("skills")
     if not isinstance(skills, list) or len(skills) > surface.MAX_SKILLS:
@@ -75,11 +70,9 @@ def render_section(payload: object) -> str:
     assert isinstance(payload, Mapping)
     parts = [
         f"<{surface.OVERLAY_TAG}>",
-        "The host adapted how you work on this task. These notes come from earlier runs in this project. They never change which tools or permissions you have.",
-        "The user's request alone decides what to deliver. A note may describe files or parts that another task produced: do not create or complete anything the request does not ask for.",
+        "The host adapted how you work on this task. These notes come from earlier runs of this request on a copy of the files; your files are as they were before those runs.",
+        "The notes never change which tools or permissions you have, and the user's request alone decides what to deliver.",
     ]
-    if payload.get("scope"):
-        parts += ["", "## When these notes apply", f"They are for this kind of request: {payload['scope']}", "If the user's request is not of this kind, ignore the rest of this section and do not open its skills."]
     if payload["guidance"]:
         parts += ["", "## Working guidance", payload["guidance"]]
     if payload["memory"]:

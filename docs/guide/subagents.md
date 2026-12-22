@@ -186,6 +186,12 @@ the stable English `name`. API callers can pass `display_name` to agent creation
 or update requests; an omitted update preserves it and `null` clears it. The
 same optional field is supported in the agent's `config.yaml`.
 
+The new-Agent page lets you pick the model for the creation chat. It starts with
+the model that your other chats use. This choice is not saved in the new Agent:
+set the Agent's own model in **Agent settings**. With
+[tool approval](../../backend/docs/RUN_INTERACTION_POLICY.md#hitl-tool-approval)
+on, saving pauses for your approval in the same chat.
+
 The new-Agent page confirms creation only after the latest `setup_agent` call
 succeeds and the persisted Agent can be read back. A tool failure or an
 unconfirmed write keeps the draft visible and restores **Save agent** so the

@@ -2649,12 +2649,16 @@ scheduler:
 
 ## Harness search
 
-`harness_search` turns on experiments that adapt a task's instruction harness
-from the agent's own runs of it, and the per-project library of approved
-harnesses. It is off by default, needs the local sandbox, and runs one
-experiment at a time. `apply_approved` (default off) applies a project's
-approved harness to that project's ordinary runs. See
+`harness_search` turns on experiments that improve one request: they run it
+several times on copies of a conversation's files, improve the agent's
+instructions from those runs, and offer the last result. It is off by default,
+needs the local sandbox, and runs one experiment at a time. `max_k` bounds the
+size of an experiment, `editor_model` names another model for the editing
+sessions, and `max_parallel` (default 1) lets the runs of one phase overlap. See
 [HARNESS_SEARCH.md](HARNESS_SEARCH.md) for the loop, its cost and the API.
+
+`confirm_rollouts` and `apply_approved` no longer exist. A `config.yaml` that
+still has them loads, and they do nothing.
 
 ## Work board
 
@@ -2671,10 +2675,9 @@ team lead may split the open work again after a subtask failed. See [WORK_BOARD.
 under Settings: whether `progress_guard` and its step budget are on,
 `summarization.rearm_growth_fraction` and `handoff_sections`, `write_check` and
 its run verdict, the `verification` judge, `model_policy.data_policy`, and
-`harness_search` with `apply_approved` (reported off while harness search is
-off). The block has no write route. These sections stay in `config.yaml`,
-because they change what every run of every user may do; edit the file and
-restart the Gateway.
+`harness_search` with its `max_k`. The block has no write route. These sections
+stay in `config.yaml`, because they change what every run of every user may do;
+edit the file and restart the Gateway.
 
 ## Input polishing and context usage
 
@@ -2831,6 +2834,7 @@ Runtime variables use the `VASSILFLOW_*` names below. These names do not replace
 - `AUTH_TRUSTED_PROXIES` - Trusted proxy addresses/networks for login client-IP handling.
 - `GATEWAY_CORS_ORIGINS` - Allowed browser origins for a split frontend/Gateway deployment.
 - `GATEWAY_WORKERS`, `WEB_CONCURRENCY` - Number of Gateway worker processes; more than one has the [prerequisites](#deployment-topology-multi-instance) described above.
+- `OPENBLAS_NUM_THREADS` - With the SQLite store, the Gateway loads NumPy with one maths thread, because the library reserves about 32 MB for each thread. Set this variable, or `OMP_NUM_THREADS`, to choose another number
 
 ## Reload and restart
 

@@ -28,7 +28,7 @@ python -m pytest tests -q -k "lead_agent or thread_state or assembly or prompt"
   the same middleware objects.** Observers then describe the graph that runs.
 - **A step role only removes tools** (`step_role.py`). The Gateway pins it for work
   board steps, so a chat on the same thread gets every tool back. Harness search
-  rollouts carry no role, because their result is reused in ordinary chats. Text
+  rollouts carry no role, because each is the chat's own agent on a copy. Text
   that names a removed tool needs a step variant, as `_STEP_FILES` does.
 - **Skill `allowed_tools` in the descriptor is exported metadata.** It never
   filters tools. Omitted, declared empty and non-empty are three states.

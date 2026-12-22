@@ -1,7 +1,10 @@
 "use client";
 
 import { useAuth } from "@/core/auth/AuthProvider";
-import { useWorkBoardFeature } from "@/core/features/hooks";
+import {
+  useHarnessSearchFeature,
+  useWorkBoardFeature,
+} from "@/core/features/hooks";
 import type { NavGateContext } from "@/core/settings/nav-layout";
 import { isStaticWebsiteOnly } from "@/core/static-mode";
 
@@ -18,9 +21,11 @@ import { isStaticWebsiteOnly } from "@/core/static-mode";
 export function useNavGateContext(): NavGateContext {
   const { user } = useAuth();
   const workBoard = useWorkBoardFeature();
+  const harnessSearch = useHarnessSearchFeature();
   return {
     user,
     staticMode: isStaticWebsiteOnly(),
     workBoard: workBoard.enabled,
+    harnessSearch: harnessSearch.enabled,
   };
 }

@@ -105,7 +105,7 @@ def test_features_reports_agents_api_enabled() -> None:
             "judge": False,
             "data_policy": "any",
             "harness_search": False,
-            "harness_apply_approved": False,
+            "harness_search_max_k": 1,
             "model_routing": False,
             "auto_delegate": False,
             "parallel_subtasks": 1,
@@ -148,7 +148,7 @@ def test_features_reports_agents_api_disabled() -> None:
             "judge": False,
             "data_policy": "any",
             "harness_search": False,
-            "harness_apply_approved": False,
+            "harness_search_max_k": 1,
             "model_routing": False,
             "auto_delegate": False,
             "parallel_subtasks": 1,
@@ -384,7 +384,7 @@ def test_features_report_the_harness_settings_read_only():
             "summarization": {"rearm_growth_fraction": 0.5, "handoff_sections": True},
             "model_policy": {"data_policy": "local_only", "routing": {"enabled": True}},
             "verification": {"judge_enabled": True},
-            "harness_search": {"enabled": False, "apply_approved": True},
+            "harness_search": {"enabled": False, "max_k": 3},
             "subagents": {"auto_delegate": True},
             "work_board": {"enabled": True, "max_parallel_subtasks": 3},
         }
@@ -401,6 +401,5 @@ def test_features_report_the_harness_settings_read_only():
     assert harness["write_check"] is config.write_check.enabled
     assert harness["judge"] is True
     assert harness["data_policy"] == "local_only"
-    # apply_approved does nothing while harness search is off, so it reads as off.
-    assert harness["harness_search"] is False and harness["harness_apply_approved"] is False
+    assert harness["harness_search"] is False and harness["harness_search_max_k"] == 3
     assert (harness["model_routing"], harness["auto_delegate"], harness["parallel_subtasks"]) == (True, True, 3)

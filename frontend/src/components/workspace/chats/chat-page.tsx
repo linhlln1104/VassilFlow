@@ -19,6 +19,7 @@ import {
 } from "@/components/workspace/coordination/worker-composer";
 import { ExportTrigger } from "@/components/workspace/export-trigger";
 import { GoalStatus } from "@/components/workspace/goal-status";
+import { StartDialog } from "@/components/workspace/harness-search/start-dialog";
 import {
   InputBox,
   type InputBoxSubmitOptions,
@@ -63,8 +64,10 @@ import {
 import { type WorkerReferencePayload } from "@/core/coordination/references";
 import {
   useBrowserControlEnabled,
+  useHarnessSearchFeature,
   useKnowledgeBaseEnabled,
 } from "@/core/features";
+import { lastUserRequest, pathOfExperiment } from "@/core/harness-search";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   ALL_KNOWLEDGE_SCOPE,
@@ -214,6 +217,18 @@ export default function ChatPage() {
     isMock,
   });
   // Worker threads belong to their assigned agent but open on this page.
+  const harnessSearch = useHarnessSearchFeature();
+  // An experiment copies a saved conversation's files and starts runs of its
+  // own, so a new, demo, worker or read-only chat has nothing to offer here.
+  const canImproveRequest =
+    harnessSearch.enabled &&
+    !isNewThread &&
+    !isMock &&
+    !isManagedWorkerThread &&
+    canCreateRuns &&
+    env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY !== "true" &&
+    threadMetadata.data != null;
+  const [improveTask, setImproveTask] = useState<string | null>(null);
   useCanonicalThreadRoute(threadMetadata.data, "lead_agent", {
     enabled: !isNewThread && !isMock && !hasWorkerThreadId,
   });
@@ -1214,6 +1229,14 @@ export default function ChatPage() {
                             setThreadId(threadId);
                             setIsNewThread(false);
                           }}
+                          onImproveRequest={
+                            canImproveRequest
+                              ? (draft) =>
+                                  setImproveTask(
+                                    draft || lastUserRequest(thread.messages),
+                                  )
+                              : undefined
+                          }
                           onSubmit={handleSubmit}
                           onBusySubmit={
                             canSendInput &&
@@ -1248,6 +1271,22 @@ export default function ChatPage() {
           </div>
         </ChatBox>
       </SidecarProvider>
+      {/* Outside the composer: a submit event of a portaled form still reaches
+          the React parents, and there it would send the draft. */}
+      {canImproveRequest && (
+        <StartDialog
+          open={improveTask !== null}
+          onOpenChange={(open) => {
+            if (!open) setImproveTask(null);
+          }}
+          source={{
+            threadId,
+            projectId: affiliatedProjectId ?? null,
+            task: improveTask ?? "",
+          }}
+          onStarted={(id) => router.push(pathOfExperiment(id))}
+        />
+      )}
     </ThreadContext.Provider>
   );
 }

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_extension_agent_runs import host, runtime  # noqa: F401  (fixtures)
@@ -122,6 +123,7 @@ class Script:
         self.plan = plan
         self.replans = list(replans or [])
         self.fail_work = fail_work
+        self.questions: list[str] = []
         self.seen: list[str] = []
 
     async def ainvoke(self, messages):
@@ -134,6 +136,8 @@ class Script:
             return AIMessage(content=self.replans.pop(0))
         if prompt.startswith("# Work item") and self.fail_work:
             raise RuntimeError("provider down")
+        if prompt.startswith("# Work item") and self.questions:
+            return ToolMessage(self.questions.pop(0), name="ask_clarification", tool_call_id="q", artifact={"human_input": {"kind": "human_input_request", "source": "ask_clarification", "request_id": "q", "question": "Which footer text?"}})
         if prompt.startswith("You lead"):
             return AIMessage(content=self.plan or "no plan")
         return AIMessage(content="Done: wrote the page.")
@@ -413,8 +417,91 @@ async def test_replanning_is_bounded_and_leaves_provider_errors_to_the_user(boar
     parent, subtasks = await _run_item(board, item["id"])
     assert parent["status"] == "blocked" and parent["waiting_on"] == "subtask"
     assert f"Subtask VF-{2 + replanned} is blocked" in parent["blocked_reason"]
+    assert ("provider down" in parent["blocked_reason"]) == fail_work
     assert [h["kind"] for h in parent["history"]].count("replanned") == replanned
     assert [s["status"] for s in subtasks] == ["cancelled"] * replanned + ["blocked"]
+
+
+async def _inbox(state, user_id):
+    from starlette.requests import Request
+
+    from app.gateway.routers import work_board as router_module
+    from vassilflow.config.app_config import get_app_config
+
+    request = Request({"type": "http", "app": SimpleNamespace(state=state), "headers": [], "state": {"user": SimpleNamespace(id=user_id)}})
+    return (await inspect.unwrap(router_module.inbox)(request, config=get_app_config()))["entries"]
+
+
+@pytest.mark.parametrize("reviewer", [None, "checker"])
+@pytest.mark.asyncio
+async def test_a_worker_that_asks_waits_for_the_answer_instead_of_being_done(board, reviewer):
+    from vassilflow.config.paths import get_paths
+
+    runs, state, user_id, _, _ = board
+    state.chat_model = Script([])
+    state.chat_model.questions = ["Which footer text?"]
+    item = await state.work_item_repo.create(user_id=user_id, title="Page", description="Build it", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent=reviewer)
+    asked, _ = await _run_item(board, item["id"])
+    assert (asked["status"], asked["waiting_on"]) == ("blocked", "user") and "builder asks: Which footer text?" in asked["blocked_reason"]
+    assert not any(p.startswith("You review") for p in state.chat_model.seen)
+    # One entry for it: the thread that holds the question is linked, not listed again.
+    assert [(e["kind"], e["thread_id"]) for e in await _inbox(state, user_id)] == [("work_item", asked["home_thread_id"])]
+    chat = {"thread_id": asked["home_thread_id"]}
+    run = await runs.start(**chat, input={"messages": [{"type": "human", "content": "The footer says 2026"}]})
+    await runs.wait(**chat, run_id=run.run_id, timeout=10)
+    done, _ = await _run_item(board, item["id"])
+    assert done["status"] == "done", done["blocked_reason"]
+    assert await _inbox(state, user_id) == []
+    # The reviewer has its own thread and learns there what the user answered.
+    reviews = [h for h in done["history"] if h["kind"] == "review"]
+    assert len(reviews) == bool(reviewer) and [h["told"] for h in done["history"] if h.get("told")] == [["The footer says 2026"]]
+    for review in reviews:
+        brief = get_paths().sandbox_user_data_dir(review["thread_id"], user_id=user_id) / "workspace/.review/brief.md"
+        assert "## What the owner told the worker" in brief.read_text(encoding="utf-8") and "The footer says 2026" in brief.read_text(encoding="utf-8")
+    # In that chat the agent may need an approval; the card then says what holds it.
+    await state.work_item_repo.update(item["id"], user_id=user_id, status="todo")
+    run = await runs.start(**chat, input={"messages": [{"type": "human", "content": "approve project tool"}]})
+    assert (await runs.wait(**chat, run_id=run.run_id, timeout=10)).status == "waiting_for_input"
+    paused, _ = await _run_item(board, item["id"])
+    assert paused["status"] == "blocked" and "A tool approval is open in the item's thread" in paused["blocked_reason"]
+
+
+@pytest.mark.asyncio
+async def test_a_subtask_that_asks_is_not_replanned_and_its_thread_is_linked(board):
+    _, state, user_id, _, _ = board
+    state.chat_model = Script([], plan=_plan(("Page", "builder")), replans=[_plan(("Other page", "builder"))])
+    state.chat_model.questions = ["Which footer text?"]
+    item = await _team_item(state, user_id)
+    parent, [subtask] = await _run_item(board, item["id"])
+    assert parent["waiting_on"] == "subtask" and "Subtask VF-2 is blocked: builder asks: Which footer text?" in parent["blocked_reason"]
+    assert {e["key"]: e["thread_id"] for e in await _inbox(state, user_id)} == dict.fromkeys(("VF-1", "VF-2"), subtask["home_thread_id"])
+
+
+@pytest.mark.asyncio
+async def test_the_inbox_lists_open_questions_and_approvals_of_chats_only(board):
+    from app.gateway.harness_search import THREAD_ROLE_KEY as HARNESS_ROLE_KEY
+    from vassilflow.persistence.thread_meta.base import THREAD_ARCHIVED_METADATA_KEY
+
+    runs, state, user_id, _, _ = board
+
+    async def chat(prompt, *, stop=False, **metadata):
+        thread_id = await runs.create_thread(metadata=metadata)
+        run = await runs.start(thread_id=thread_id, input={"messages": [{"type": "human", "content": prompt}]})
+        if stop:
+            while (await state.thread_store.get(thread_id, user_id=user_id))["status"] != "running":
+                await asyncio.sleep(0.01)
+            await runs.cancel_and_drain(thread_id=thread_id, run_id=run.run_id)
+        await runs.settle(thread_id=thread_id, run_id=(await runs.wait(thread_id=thread_id, run_id=run.run_id, timeout=10)).run_id)
+        return thread_id
+
+    question, approval = await chat("clarify project task"), await chat("approve")
+    await chat("hello")
+    stopped = await chat("wait", stop=True)
+    await chat("clarify project task", **{HARNESS_ROLE_KEY: "rollout"})
+    archived = await chat("clarify project task")
+    await state.thread_store.update_metadata(archived, {THREAD_ARCHIVED_METADATA_KEY: True}, user_id=user_id)
+    assert (await state.thread_store.get(stopped, user_id=user_id))["status"] == "interrupted"
+    assert {e["thread_id"]: e["reason"] for e in await _inbox(state, user_id)} == {question: "waiting_for_input", approval: "approval"}
 
 
 @pytest.mark.asyncio

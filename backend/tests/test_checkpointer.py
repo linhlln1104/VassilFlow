@@ -1,7 +1,9 @@
 """Unit tests for checkpointer config, packaging metadata, and factories."""
 
 import asyncio
+import os
 import sqlite3
+import subprocess
 import sys
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -1388,6 +1390,41 @@ SQLITE_URIS = [
     "file::memory:?cache=shared",
     "file:memdb1?mode=memory&cache=shared",
 ]
+
+
+class TestNumpyMemory:
+    """The SQLite store loads NumPy, whose maths library reserves memory per core."""
+
+    PROBE = """
+import asyncio, os, sys
+from vassilflow.config.checkpointer_config import CheckpointerConfig
+from vassilflow.runtime.store import async_provider, provider
+config = CheckpointerConfig(type="sqlite", connection_string=":memory:")
+async def open_async():
+    async with async_provider._async_store(config):
+        pass
+if sys.argv[1] == "async":
+    asyncio.run(open_async())
+else:
+    with provider._sync_store_cm(config):
+        pass
+import numpy
+print(numpy.SEEN, os.environ.get("OPENBLAS_NUM_THREADS"))
+"""
+
+    @pytest.mark.parametrize("mode", ["async", "sync"])
+    @pytest.mark.parametrize(("own", "expected"), [(None, "1 None"), ("4", "4 4")])
+    def test_sqlite_store_loads_numpy_with_one_thread_unless_the_operator_chose(self, tmp_path, mode, own, expected):
+        # A stand-in records the variable at the moment when the real library reads it.
+        (tmp_path / "numpy").mkdir()
+        (tmp_path / "numpy" / "__init__.py").write_text("import os\nSEEN = os.environ.get('OPENBLAS_NUM_THREADS')\n", encoding="utf-8")
+        env = {key: value for key, value in os.environ.items() if key not in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")}
+        env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), *sys.path])
+        if own:
+            env["OPENBLAS_NUM_THREADS"] = own
+        done = subprocess.run([sys.executable, "-c", self.PROBE, mode], capture_output=True, text=True, env=env, cwd=tmp_path, timeout=120)
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.split("\n")[0] == expected
 
 
 class TestSqliteUriRejection:

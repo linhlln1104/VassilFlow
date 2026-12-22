@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { ArtifactsProvider } from "@/components/workspace/artifacts";
+import { CompactModelSelector } from "@/components/workspace/compact-model-selector";
 import { MessageList } from "@/components/workspace/messages";
 import { ThreadContext } from "@/components/workspace/messages/context";
 import type { Agent } from "@/core/agents";
@@ -40,11 +41,20 @@ import {
 import { useI18n } from "@/core/i18n/hooks";
 import {
   buildHumanInputResponseText,
+  type HitlApprovalRequest,
+  type HitlApprovalResponse,
   type HumanInputRequest,
   type HumanInputResponse,
 } from "@/core/messages/human-input";
+import { getResolvedMode } from "@/core/models/reasoning";
+import { useModelChoices } from "@/core/models/use-model-choices";
+import { useLocalSettings } from "@/core/settings";
 import { safeLocalStorage } from "@/core/settings/local";
-import { getToolResultStatus, useThreadStream } from "@/core/threads/hooks";
+import {
+  getToolResultStatus,
+  useThreadMetadata,
+  useThreadStream,
+} from "@/core/threads/hooks";
 import { uuid } from "@/core/utils/uuid";
 import { isIMEComposing } from "@/lib/ime";
 import { cn } from "@/lib/utils";
@@ -100,13 +110,38 @@ export default function NewAgentPage() {
   );
 
   const threadId = useMemo(() => uuid(), []);
+  // The thread exists on the server only after its first run starts.
+  const [startedThreadId, setStartedThreadId] = useState<string>();
 
-  const { thread, sendMessage } = useThreadStream({
-    threadId: undefined,
+  const [settings] = useLocalSettings();
+  const modelChoices = useModelChoices(null);
+  const [pickedModel, setPickedModel] = useState<string>();
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const selectedModel =
+    modelChoices.choices.find(
+      (model) => model.name === (pickedModel ?? settings.context.model_name),
+    ) ?? modelChoices.defaultChoice;
+
+  const threadMetadata = useThreadMetadata(startedThreadId);
+  const {
+    thread,
+    sendMessage,
+    approvalRequests,
+    hasPendingApproval,
+    submitHitlApproval,
+    waitingForInputRunIds,
+  } = useThreadStream({
+    threadId: startedThreadId,
+    displayThreadId: startedThreadId,
     context: {
-      mode: "flash",
+      model_name: selectedModel?.name ?? settings.context.model_name,
+      mode: getResolvedMode("flash", selectedModel),
       is_bootstrap: true,
     },
+    onStart: setStartedThreadId,
+    restInterrupts: threadMetadata.data?.interrupts,
+    restInterruptsLoading: threadMetadata.isLoading,
+    restInterruptsError: threadMetadata.isError,
     onFinish(state) {
       if (agent || setupAgentStatus !== "requested") {
         return;
@@ -231,17 +266,18 @@ export default function NewAgentPage() {
     }
   };
 
+  const composerDisabled = thread.isLoading || hasPendingApproval;
   const handleChatSubmit = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed || thread.isLoading) return;
+      if (!trimmed || composerDisabled) return;
       await sendMessage(
         threadId,
         { text: trimmed, files: [] },
         { agent_name: agentName },
       );
     },
-    [agentName, sendMessage, thread.isLoading, threadId],
+    [agentName, composerDisabled, sendMessage, threadId],
   );
 
   const handleSubmitHumanInput = useCallback(
@@ -273,10 +309,37 @@ export default function NewAgentPage() {
     [agentName, sendMessage, threadId],
   );
 
+  const handleSubmitApproval = useCallback(
+    async (request: HitlApprovalRequest, responses: HitlApprovalResponse[]) => {
+      const saves = request.actions.some(
+        (action) =>
+          action.tool_name === "setup_agent" &&
+          responses.some(
+            (response) =>
+              response.request_id === action.request_id &&
+              response.option_id !== "reject",
+          ),
+      );
+      if (!saves) {
+        return submitHitlApproval(threadId, request, responses);
+      }
+      // The pause ended the Save that asked; the resumed run carries it out.
+      const attempt = ++saveAttempt.current;
+      setSetupAgentStatus("requested");
+      const accepted = await submitHitlApproval(threadId, request, responses);
+      if (!accepted && saveAttempt.current === attempt) {
+        setSetupAgentStatus("idle");
+      }
+      return accepted;
+    },
+    [submitHitlApproval, threadId],
+  );
+
   const handleSaveAgent = useCallback(async () => {
     if (
       !agentName ||
       agent ||
+      hasPendingApproval ||
       thread.isLoading ||
       setupAgentStatus !== "idle"
     ) {
@@ -307,6 +370,7 @@ export default function NewAgentPage() {
   }, [
     agent,
     agentName,
+    hasPendingApproval,
     sendMessage,
     setupAgentStatus,
     t.agents.saveCommandMessage,
@@ -314,6 +378,21 @@ export default function NewAgentPage() {
     thread.isLoading,
     threadId,
   ]);
+
+  const modelSelector = (
+    <CompactModelSelector
+      className="max-w-56"
+      choices={modelChoices}
+      threadId={startedThreadId ?? null}
+      open={modelPickerOpen}
+      selectedModel={selectedModel}
+      onModelSelect={(modelName) => {
+        setPickedModel(modelName);
+        setModelPickerOpen(false);
+      }}
+      onOpenChange={setModelPickerOpen}
+    />
+  );
 
   const header = (
     <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3">
@@ -340,6 +419,7 @@ export default function NewAgentPage() {
               onSelect={() => void handleSaveAgent()}
               disabled={[
                 Boolean(agent),
+                hasPendingApproval,
                 thread.isLoading,
                 setupAgentStatus !== "idle",
               ].some(Boolean)}
@@ -390,6 +470,7 @@ export default function NewAgentPage() {
               {nameError ? (
                 <p className="text-destructive text-sm">{nameError}</p>
               ) : null}
+              {modelSelector}
               <Button
                 className="w-full"
                 onClick={() => void handleConfirmName()}
@@ -427,6 +508,18 @@ export default function NewAgentPage() {
                 className={cn("size-full", showSaveHint ? "pt-4" : "pt-10")}
                 threadId={threadId}
                 thread={thread}
+                approvalRequests={approvalRequests}
+                approvalMetadataLoading={
+                  hasPendingApproval && approvalRequests.length === 0
+                }
+                approvalMetadataError={
+                  hasPendingApproval &&
+                  approvalRequests.length === 0 &&
+                  threadMetadata.isError
+                }
+                onReloadApprovalMetadata={() => threadMetadata.refetch()}
+                waitingForInputRunIds={waitingForInputRunIds}
+                onSubmitApproval={handleSubmitApproval}
                 onSubmitHumanInput={
                   agentName ? handleSubmitHumanInput : undefined
                 }
@@ -459,16 +552,17 @@ export default function NewAgentPage() {
                   </div>
                 ) : (
                   <PromptInput
-                    disabled={thread.isLoading}
+                    disabled={composerDisabled}
                     onSubmit={({ text }) => void handleChatSubmit(text)}
                   >
                     <PromptInputTextarea
                       autoFocus
                       placeholder={t.agents.createPageSubtitle}
-                      disabled={thread.isLoading}
+                      disabled={composerDisabled}
                     />
                     <PromptInputFooter className="justify-end">
-                      <PromptInputSubmit disabled={thread.isLoading} />
+                      {modelSelector}
+                      <PromptInputSubmit disabled={composerDisabled} />
                     </PromptInputFooter>
                   </PromptInput>
                 )}

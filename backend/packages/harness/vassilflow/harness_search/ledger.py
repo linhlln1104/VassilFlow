@@ -19,9 +19,8 @@
 """Budget accounting: R = 4k rollouts and P = 3k improvement sessions.
 
 ``k`` base rollouts, ``2k`` candidate rollouts (INV and DOM) and ``k`` final
-rollouts make ``R = 4k``. ``k`` INV, ``k`` DOM and ``k`` aggregation sessions
-make ``P = 3k``. Selection, confirmation rollouts and reflection are recorded
-outside this identity. Retries of a session count as attempts of the same
+rollouts make ``R = 4k``. ``k`` INV, ``k`` DOM and ``k`` composing sessions make
+``P = 3k``. Selection and reflection are recorded outside this identity. Retries of a session count as attempts of the same
 entry, never as new entries.
 """
 
@@ -36,7 +35,7 @@ def expected_rollouts(k: int) -> int:
 
 
 def expected_sessions(k: int) -> int:
-    """P = 3k: k INV + k DOM + k aggregations."""
+    """P = 3k: k INV + k DOM + k compositions."""
     return 3 * int(k)
 
 
@@ -66,7 +65,7 @@ class Ledger:
         self.entries.append(Entry("session", label, round(seconds, 3), attempts=attempts))
 
     def extra(self, label: str, seconds: float = 0.0) -> None:
-        """Selection, confirmation and reflection: spent, but outside the R/P identity."""
+        """Selection and reflection: spent, but outside the R/P identity."""
         self.entries.append(Entry("extra", label, round(seconds, 3)))
 
     @property

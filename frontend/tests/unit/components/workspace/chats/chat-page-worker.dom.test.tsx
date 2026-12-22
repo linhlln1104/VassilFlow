@@ -55,10 +55,11 @@ const mocks = rs.hoisted(() => ({
         onFinish: (state: { title: string; messages: Message[] }) => void;
       }) => void
     >(),
-  metadata: undefined as null | undefined,
+  metadata: undefined as object | null | undefined,
   messages: undefined as Message[] | undefined,
   approvalRequests: [] as HitlApprovalRequest[],
   prepareModel: rs.fn(async () => undefined),
+  harnessSearch: false,
   streaming: false,
   threadId: "",
   permissions: ["runs:read", "runs:create"],
@@ -89,7 +90,20 @@ rs.mock("@/core/api/fetcher", () => ({
 }));
 rs.mock("@/core/features", () => ({
   useBrowserControlEnabled: () => ({ enabled: false }),
+  useHarnessSearchFeature: () => ({ enabled: mocks.harnessSearch, maxK: 4 }),
   useKnowledgeBaseEnabled: () => ({ scopeSelectionEnabled: false }),
+}));
+rs.mock("@/components/workspace/harness-search/start-dialog", () => ({
+  StartDialog: ({
+    open,
+    source,
+  }: {
+    open: boolean;
+    source: { threadId: string; task: string };
+  }) =>
+    open ? (
+      <div data-testid="start-dialog">{`${source.threadId}: ${source.task}`}</div>
+    ) : null,
 }));
 rs.mock("@/core/models/hooks", () => ({
   useModels: () => ({ models: [], tokenUsageEnabled: false }),
@@ -235,6 +249,7 @@ afterEach(() => {
   mocks.messages = undefined;
   mocks.approvalRequests = [];
   mocks.streaming = false;
+  mocks.harnessSearch = false;
   mocks.permissions = ["runs:read", "runs:create"];
   mocks.tasks = [];
 });
@@ -1225,4 +1240,45 @@ it("disables approval and clarification card submission when runs cannot be crea
       name: enUS.humanInput.approval.approveAll,
     }).disabled,
   ).toBe(true);
+});
+
+const improveButton = () => screen.queryByTestId("improve-request-button");
+
+it("offers to improve the draft, or else the last request, of a saved chat", async () => {
+  mocks.harnessSearch = true;
+  mocks.metadata = { thread_id: "plan", metadata: {} };
+  showChat("plan");
+  await waitFor(() => expect(improveButton()).toBeTruthy());
+  fireEvent.click(improveButton()!);
+  expect(screen.getByTestId("start-dialog").textContent).toBe(
+    "plan: Make a plan",
+  );
+  fireEvent.change(composer(), { target: { value: "  Write the report " } });
+  fireEvent.click(improveButton()!);
+  expect(screen.getByTestId("start-dialog").textContent).toBe(
+    "plan: Write the report",
+  );
+  expect(mocks.sendMessage).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["the feature is off", { harnessSearch: false }],
+  ["the chat is not saved", { metadata: undefined }],
+  ["the user cannot start runs", { permissions: ["runs:read"] }],
+])("does not offer to improve a request when %s", async (_case, change) => {
+  mocks.harnessSearch = true;
+  mocks.metadata = { thread_id: "plan", metadata: {} };
+  Object.assign(mocks, change);
+  showChat("plan");
+  await waitFor(() => expect(composer()).toBeTruthy());
+  expect(improveButton()).toBeNull();
+});
+
+it("waits for a running answer before a request can be improved", async () => {
+  mocks.harnessSearch = true;
+  mocks.streaming = true;
+  mocks.metadata = { thread_id: "plan", metadata: {} };
+  showChat("plan");
+  await waitFor(() => expect(improveButton()).toBeTruthy());
+  expect((improveButton() as HTMLButtonElement).disabled).toBe(true);
 });

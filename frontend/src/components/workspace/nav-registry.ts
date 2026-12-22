@@ -3,6 +3,7 @@ import {
   BotIcon,
   CalendarClock,
   ChartColumn,
+  FlaskConicalIcon,
   InboxIcon,
   SquareKanbanIcon,
   MessageSquarePlus,
@@ -171,5 +172,19 @@ export const NAV_ITEMS: readonly NavItemDefinition[] = [
       matches: (pathname) => pathname.startsWith("/workspace/work/inbox"),
     },
     isEnabled: (ctx) => ctx.workBoard === true && !ctx.staticMode,
+  },
+  {
+    key: "improve",
+    configurable: true,
+    defaultGroup: "primary",
+    order: 80,
+    label: (t) => t.improve.name,
+    icon: FlaskConicalIcon,
+    target: {
+      kind: "link",
+      href: "/workspace/improve",
+      matches: (pathname) => pathname.startsWith("/workspace/improve"),
+    },
+    isEnabled: (ctx) => ctx.harnessSearch === true && !ctx.staticMode,
   },
 ];

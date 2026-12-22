@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  LightbulbIcon,
+  FlaskConicalIcon,
   MessageCircleQuestionIcon,
   SquareKanbanIcon,
   type LucideIcon,
@@ -17,6 +17,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { pathOfExperiment } from "@/core/harness-search/experiment";
 import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
 import { pathOfThread } from "@/core/threads/utils";
@@ -30,14 +31,15 @@ import { WorkPageFrame } from "./work-page-frame";
 const KIND_ICONS: Record<InboxEntryKind, LucideIcon> = {
   work_item: SquareKanbanIcon,
   thread: MessageCircleQuestionIcon,
-  lesson: LightbulbIcon,
+  harness_result: FlaskConicalIcon,
 };
 
-/** Thread and lesson reasons are codes; a work item's reason is the board's own text. */
+/** Thread and result reasons are codes; a work item's reason is the board's own text. */
 function reasonText(entry: InboxEntry, t: Translations): string | null {
   const inbox = t.workBoard.inbox;
   if (entry.reason === "waiting_for_input") return inbox.waitingForInput;
   if (entry.reason === "approval") return inbox.approval;
+  if (entry.reason === "review_result") return inbox.reviewResult;
   return entry.reason;
 }
 
@@ -78,9 +80,6 @@ function InboxRow({ entry }: { entry: InboxEntry }) {
             {reason}
           </p>
         )}
-        {entry.kind === "lesson" && (
-          <p className="text-muted-foreground text-xs">{inbox.lessonHint}</p>
-        )}
       </div>
       {entry.kind === "work_item" && (
         <Button asChild variant="outline" size="sm" className="shrink-0">
@@ -89,7 +88,12 @@ function InboxRow({ entry }: { entry: InboxEntry }) {
           </Link>
         </Button>
       )}
-      {entry.kind === "thread" && entry.thread_id && (
+      {entry.kind === "harness_result" && (
+        <Button asChild variant="outline" size="sm" className="shrink-0">
+          <Link href={pathOfExperiment(entry.id)}>{inbox.openResult}</Link>
+        </Button>
+      )}
+      {entry.kind !== "harness_result" && entry.thread_id && (
         <Button asChild variant="outline" size="sm" className="shrink-0">
           <Link href={pathOfThread(entry.thread_id)}>{inbox.openThread}</Link>
         </Button>

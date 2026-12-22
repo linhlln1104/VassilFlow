@@ -24,6 +24,7 @@ import { WorkspaceSidebarTrigger } from "./workspace-sidebar-trigger";
 const LINKABLE_SECTIONS: Record<string, true> = {
   agents: true,
   chats: true,
+  improve: true,
   "scheduled-tasks": true,
   usage: true,
   work: true,
@@ -147,6 +148,7 @@ function nameOfSegment(
   if (segment === "agents") return t.sidebar.agents;
   if (segment === "usage") return t.usage.title;
   if (segment === "work") return t.sidebar.work;
+  if (segment === "improve") return t.improve.name;
   if (segment === "projects") return t.projects.title;
   if (segment === "trash") return t.trash.title;
   return segment[0]?.toUpperCase() + segment.slice(1);

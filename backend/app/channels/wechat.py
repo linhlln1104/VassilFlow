@@ -33,7 +33,7 @@ from app.channels.connection_identity import attach_connection_identity
 from app.channels.credential_staging import cleanup_stale_credential_staging, credential_staging_prefix
 from app.channels.message_bus import INBOUND_FILE_CLEANUP_KEY, InboundMessage, InboundMessageType, MessageBus, OutboundMessage, ResolvedAttachment, cleanup_inbound_files
 from vassilflow.utils.atomic_write import publish_bytes_atomically
-from vassilflow.utils.file_io import await_drained
+from vassilflow.utils.file_io import await_drained, read_at_most
 
 logger = logging.getLogger(__name__)
 _monotonic = time.monotonic
@@ -84,7 +84,7 @@ def _read_outbound_bytes(path: Path, max_bytes: int) -> bytes | None:
     """Return the payload, or ``None`` if it exceeds a positive cap; preserve read errors."""
     # Own both the extra-byte read and rejection so no caller can send a truncated prefix.
     with path.open("rb") as stream:
-        content = stream.read(max_bytes + 1 if max_bytes > 0 else -1)
+        content = read_at_most(stream, max_bytes + 1) if max_bytes > 0 else stream.read()
     if max_bytes > 0 and len(content) > max_bytes:
         return None
     return content

@@ -344,7 +344,8 @@ def test_make_lead_agent_scopes_bootstrap_middlewares_to_custom_agent(monkeypatc
     assert len(prompt_calls) == 1
 
 
-def test_bootstrap_hitl_tools_fail_closed_without_resume_support(model_control_assembly):
+@pytest.mark.parametrize("escape", [False, True])
+def test_bootstrap_hitl_tools_pause_for_approval_like_a_chat(model_control_assembly, escape):
     from vassilflow.approvals.middleware import ToolApprovalMiddleware
 
     app_config, _strict, _fallback, _model_factory = model_control_assembly
@@ -352,12 +353,10 @@ def test_bootstrap_hitl_tools_fail_closed_without_resume_support(model_control_a
     app_config.hitl_approval.tools = ["setup_agent"]
     app_config.hitl_approval.max_actions = 7
 
-    assembly = lead_agent_module._make_lead_agent({"configurable": {"is_bootstrap": True}}, app_config=app_config)
+    assembly = lead_agent_module._make_lead_agent({"context": {"is_bootstrap": True, "_hitl_disabled_resume_escape": escape}}, app_config=app_config)
     hitl = next(middleware for middleware in assembly["middleware"] if isinstance(middleware, ToolApprovalMiddleware))
-    assert hitl.supports_resume is False
+    assert hitl.supports_resume is not escape
     assert hitl.policy.max_actions == 7
-    # Real unresumable execution is exercised in test_tool_approval_runtime;
-    # this assembly test pins the bootstrap's gate and policy binding.
 
 
 def test_make_lead_agent_attaches_tracing_callbacks_at_graph_root(monkeypatch):
@@ -412,11 +411,12 @@ def test_make_lead_agent_attaches_tracing_callbacks_at_graph_root(monkeypatch):
         ("context", "unknown", set()),
         # Only the pinned runtime context counts, never checkpoint-configurable data.
         ("configurable", "read", set()),
+        ("context", "harness run", {"ask_clarification"}),
     ],
 )
 def test_a_step_role_drops_the_tools_the_step_has_no_use_for(monkeypatch, section, role, missing):
     import vassilflow.tools as tools_module
-    from vassilflow.runtime.context_keys import STEP_ROLE_CONTEXT_KEY
+    from vassilflow.runtime.context_keys import HARNESS_OVERLAY_CONTEXT_KEY, STEP_ROLE_CONTEXT_KEY
 
     names = {"read_file", "grep", "present_files", "list_uploaded_files", "write_file", "str_replace", "ask_clarification", "web_search"}
     tools = [StructuredTool.from_function(lambda: "ok", name=name, description=name) for name in sorted(names)]
@@ -432,13 +432,14 @@ def test_a_step_role_drops_the_tools_the_step_has_no_use_for(monkeypatch, sectio
     monkeypatch.setattr(lead_agent_module, "create_agent", lambda **kwargs: kwargs)
     monkeypatch.setattr(lead_agent_module, "build_tracing_callbacks", lambda: [])
 
-    config = {"context": {}, section: {STEP_ROLE_CONTEXT_KEY: role} if role else {}}
+    key = HARNESS_OVERLAY_CONTEXT_KEY if role == "harness run" else STEP_ROLE_CONTEXT_KEY
+    config = {"context": {}, section: {key: role} if role else {}}
     result = lead_agent_module._make_lead_agent(config, app_config=_make_app_config([_make_model("safe-model", supports_thinking=False)]))
 
-    active = bool(missing)
+    active = bool(missing) and key == STEP_ROLE_CONTEXT_KEY
     assert {tool.name for tool in result["tools"]} == names - missing
     assert prompt.call_args.kwargs["step_role"] == (role if active else None)
-    assert prompt.call_args.kwargs["interaction_policy"].allows_clarification is (role != "read" or not active)
+    assert prompt.call_args.kwargs["interaction_policy"].allows_clarification is ("ask_clarification" not in missing)
     # A step sees skill names and loads what it needs, whatever the chat setting is.
     assert skill_setup.call_args.kwargs["enabled"] is active
 

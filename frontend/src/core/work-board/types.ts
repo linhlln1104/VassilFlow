@@ -203,7 +203,7 @@ export interface AgentRoster {
   default_agent?: unknown;
 }
 
-export type InboxEntryKind = "work_item" | "thread" | "lesson";
+export type InboxEntryKind = "work_item" | "thread" | "harness_result";
 
 export interface InboxEntry {
   kind: InboxEntryKind;

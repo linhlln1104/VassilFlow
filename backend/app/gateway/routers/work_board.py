@@ -25,6 +25,8 @@ Status = Literal["backlog", "todo", "in_progress", "in_review", "blocked", "done
 ManualStatus = Literal["backlog", "todo", "done", "cancelled"]
 Priority = Literal["urgent", "high", "medium", "low"]
 AssigneeKind = Literal["agent", "team", "user"]
+# Most recent chats the inbox looks through for one that waits on the user.
+_INBOX_THREADS = 200
 _ACTIVE_PHASES = ("queued", "starting", "working", "reviewing", "planning", "replanning")
 
 
@@ -405,7 +407,24 @@ async def agent_roster(request: Request, config: AppConfig = Depends(get_config)
     return {"agents": rows, "default_agent": activity.get("lead_agent")}
 
 
-@router.get("/inbox", summary="What waits on the caller: blocked items, paused threads, lessons to review")
+async def _waiting_threads(request: Request, user_id: str) -> list[tuple[dict[str, Any], str]]:
+    """The caller's recent chats whose last run ended on a question or a tool approval.
+
+    The thread status cannot tell: a run that asked a question leaves the thread
+    idle, and one that the user stopped leaves it interrupted.
+    """
+    from app.gateway.harness_search import THREAD_ROLE_KEY as HARNESS_ROLE_KEY
+
+    recent = await request.app.state.thread_store.search(user_id=user_id, archived=False, limit=_INBOX_THREADS)
+    # Nobody reads an answer that is given to an experiment's own thread.
+    threads = [t for t in recent if HARNESS_ROLE_KEY not in (t.get("metadata") or {})]
+    store = getattr(request.app.state, "run_store", None)
+    latest = await store.latest_statuses([t["thread_id"] for t in threads], user_id=user_id) if store is not None else {}
+    waiting = [(t, latest[t["thread_id"]]) for t in threads if t["thread_id"] in latest]
+    return [(t, "approval" if run.status == "waiting_for_input" else "waiting_for_input") for t, run in waiting if run.execution_status() == "waiting"]
+
+
+@router.get("/inbox", summary="What waits on the caller: blocked items, paused threads, harness results to review")
 @require_permission("runs", "read")
 async def inbox(request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
     _enabled(config)
@@ -413,20 +432,32 @@ async def inbox(request: Request, config: AppConfig = Depends(get_config)) -> di
     service = get_work_board_service(request.app)
     await service.sweep()
     entries: list[dict[str, Any]] = []
-    for item in await _repo(request, "work_item_repo").list(user_id=user_id, statuses=("blocked",)):
-        thread_id = next((h.get("thread_id") for h in reversed(item.get("history") or []) if h.get("thread_id")), item.get("home_thread_id"))
+    blocked = await _repo(request, "work_item_repo").list(user_id=user_id, statuses=("blocked",))
+    linked = {i["id"]: next((h.get("thread_id") for h in reversed(i.get("history") or []) if h.get("thread_id")), i.get("home_thread_id")) for i in blocked}
+    for item in blocked:
+        # What a parent waits for happens in the thread of its blocked subtask.
+        source = next((i["id"] for i in blocked if i["parent_id"] == item["id"]), item["id"]) if item.get("waiting_on") == "subtask" else item["id"]
         entries.append(
-            {"kind": "work_item", "id": item["id"], "key": item_key(item), "title": item["title"], "reason": item.get("blocked_reason"), "waiting_on": item.get("waiting_on"), "thread_id": thread_id, "updated_at": item["updated_at"]}
+            {
+                "kind": "work_item",
+                "id": item["id"],
+                "key": item_key(item),
+                "title": item["title"],
+                "reason": item.get("blocked_reason"),
+                "waiting_on": item.get("waiting_on"),
+                "thread_id": linked[source],
+                "updated_at": item["updated_at"],
+            }
         )
-    threads = await request.app.state.thread_store.search(status="interrupted", user_id=user_id, limit=50)
-    for thread in threads:
-        metadata = thread.get("metadata") or {}
+    for thread, reason in await _waiting_threads(request, user_id):
+        if thread["thread_id"] in linked.values():
+            continue
         entries.append(
             {
                 "kind": "thread",
                 "id": thread["thread_id"],
-                "title": (thread.get("values") or {}).get("title") or metadata.get("title") or thread["thread_id"],
-                "reason": "waiting_for_input",
+                "title": thread.get("display_name") or (thread.get("metadata") or {}).get("title") or thread["thread_id"],
+                "reason": reason,
                 "thread_id": thread["thread_id"],
                 "updated_at": thread.get("updated_at"),
             }
@@ -434,18 +465,19 @@ async def inbox(request: Request, config: AppConfig = Depends(get_config)) -> di
     if config.harness_search.enabled:
         from app.gateway.harness_search import get_harness_search_service
 
-        lessons = await asyncio.to_thread(get_harness_search_service(request.app).store.lessons, user_id)
-        for lesson in lessons:
-            if lesson.get("status") == "proposed":
-                entries.append(
-                    {
-                        "kind": "lesson",
-                        "id": lesson["lesson_id"],
-                        "title": (lesson.get("experience") or {}).get("lesson") or "Harness proposal",
-                        "reason": "approval",
-                        "project_id": lesson.get("project_id"),
-                        "updated_at": lesson.get("created_at"),
-                    }
-                )
+        for record in await asyncio.to_thread(get_harness_search_service(request.app).awaiting_decision, user_id):
+            if not await request.app.state.thread_store.check_access(record["source_thread_id"], user_id, require_existing=True):
+                continue
+            entries.append(
+                {
+                    "kind": "harness_result",
+                    "id": record["experiment_id"],
+                    "title": record["task"],
+                    "reason": "review_result",
+                    "thread_id": record["source_thread_id"],
+                    "project_id": record.get("project_id"),
+                    "updated_at": record.get("updated_at"),
+                }
+            )
     entries.sort(key=lambda entry: str(entry.get("updated_at") or ""), reverse=True)
     return {"entries": entries}

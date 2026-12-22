@@ -108,6 +108,16 @@ Other blocks always wait for the user, because other subtasks would meet the
 same problem: an agent that asked a question, a provider error, a cancelled
 run, or a reviewer that gave no decision.
 
+A worker that asks a question ends its run without doing the work, so the board
+blocks the item with that question and skips the review. Add the answer to the
+item's description, or answer in the worker's thread, then start the item again
+(for a subtask, start its parent; its description also reaches the worker). The
+reviewer is shown what you wrote in the thread. There the agent goes on like in
+any chat, so it may ask for tool approvals: settle them before you start the
+item. When a run
+fails, the blocked reason names the model it ran on and the error. An agent
+without a model of its own runs on the first model in `config.yaml`.
+
 ## Models and tokens
 
 `GET /api/work/items` and `GET /api/work/items/{id}` return `usage` for each
@@ -149,9 +159,15 @@ A chat that you open on a board thread has the agent's normal tools.
 
 `GET /api/work/agents` lists the user's custom agents with their run count,
 running and failed runs, last activity, token total, current items and team
-roles. `GET /api/work/inbox` lists what waits on the user: blocked items,
-threads paused for an answer, and harness proposals waiting for approval when
-harness search is on.
+roles. `GET /api/work/inbox` lists what waits on the user:
+
+- blocked items, each with the thread that holds the question; for a parent that
+  waits for a subtask this is the subtask's thread;
+- chats whose last run ended on a question (`waiting_for_input`) or on a tool
+  approval (`approval`), among the 200 most recent chats that are not archived.
+  A chat whose run you stopped yourself is not listed;
+- results of [harness search](HARNESS_SEARCH.md) that wait for a decision, when
+  it is on.
 
 ## Web interface
 
@@ -169,7 +185,7 @@ The work pages share four tabs:
 - **Agents** (`/workspace/work/agents`): the roster from `GET /api/work/agents`.
 - **Teams** (`/workspace/work/teams`): create, edit and delete teams.
 - **Inbox** (`/workspace/work/inbox`): the entries from `GET /api/work/inbox`,
-  each linked to its card or thread.
+  each linked to its card, its thread, or both.
 
 The board refreshes every five seconds while any item is running.
 

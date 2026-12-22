@@ -1205,6 +1205,8 @@ def _assemble_lead_agent(
     is_bootstrap = cfg.get("is_bootstrap", False)
     interaction_policy = resolve_run_interaction_policy(config)
     non_interactive = not interaction_policy.allows_clarification
+    # An agent-creation chat pauses for an approval like any other chat does.
+    supports_resume = not (config.get("context") or {}).get("_hitl_disabled_resume_escape", False)
     # The live host capability never comes from checkpoint-configurable data.
     scheduler_capability = runtime_context.get(SCHEDULER_CAPABILITY_CONTEXT_KEY) if isinstance(runtime_context, Mapping) else None
     if is_bootstrap or cfg.get("is_subagent") or not is_scheduler_capability(scheduler_capability) or scheduler_capability.mode != interaction_policy.mode.value:
@@ -1409,6 +1411,12 @@ def _assemble_lead_agent(
     from vassilflow.skills.describe import build_skill_search_setup
 
     role = step_role(runtime_context) if not is_bootstrap else None
+    # Nobody can answer a lead or a reviewer of the board, or a harness search run.
+    # Only the question goes: they stay interactive for tools and approvals.
+    if role == READ_STEP or cfg.get(HARNESS_OVERLAY_CONTEXT_KEY) is not None:
+        question_policy = RunInteractionPolicy(RunInteractionMode.AUTONOMOUS)
+    else:
+        question_policy = interaction_policy
     skill_search_enabled = resolved_app_config.skills.deferred_discovery or role is not None
     container_base_path = resolved_app_config.skills.container_path
 
@@ -1478,7 +1486,7 @@ def _assemble_lead_agent(
             app_config=resolved_app_config,
             authorization_provider=_authz_provider,
         )
-        _insert_hitl_approval_middleware(middlewares, final_tools, resolved_app_config, supports_resume=False, model_name=model_name)
+        _insert_hitl_approval_middleware(middlewares, final_tools, resolved_app_config, supports_resume=supports_resume, model_name=model_name)
         system_prompt = apply_prompt_template(
             subagent_enabled=subagent_enabled,
             max_concurrent_subagents=max_concurrent_subagents,
@@ -1592,7 +1600,7 @@ def _assemble_lead_agent(
         **({"scheduler_capability": scheduler_capability} if scheduler_capability is not None else {}),
         app_config=resolved_app_config,
         chat_model=chat_model,
-        include_computer_tools=(not bool(cfg.get("is_subagent")) and not is_bootstrap and interaction_policy.allows_clarification and not (config.get("context") or {}).get("_hitl_disabled_resume_escape", False)),
+        include_computer_tools=(not bool(cfg.get("is_subagent")) and not is_bootstrap and interaction_policy.allows_clarification and supports_resume),
         **batch_options,
     )
     # A project pin is server-owned. Keep project execution off child, embedded,
@@ -1618,7 +1626,7 @@ def _assemble_lead_agent(
         raw_tools = [tool for tool in raw_tools if tool.name != "cancel_background_task"]
         extra_tools.extend(background_tools)
     configured_tools = restrict_batch_continuation(raw_tools, available=batch_continuation_available) + extra_tools
-    configured_tools = [tool for tool in configured_tools if tool.name not in interaction_policy.disabled_tool_names]
+    configured_tools = [tool for tool in configured_tools if tool.name not in question_policy.disabled_tool_names]
     authorization_candidates = [*configured_tools]
     if skill_setup.describe_skill_tool:
         authorization_candidates.append(skill_setup.describe_skill_tool)
@@ -1675,7 +1683,7 @@ def _assemble_lead_agent(
         app_config=resolved_app_config,
         authorization_provider=_authz_provider,
     )
-    _insert_hitl_approval_middleware(middlewares, final_tools, resolved_app_config, supports_resume=not (config.get("context") or {}).get("_hitl_disabled_resume_escape", False), model_name=model_name)
+    _insert_hitl_approval_middleware(middlewares, final_tools, resolved_app_config, supports_resume=supports_resume, model_name=model_name)
     system_prompt = apply_prompt_template(
         subagent_enabled=subagent_enabled,
         max_concurrent_subagents=max_concurrent_subagents,
@@ -1691,8 +1699,7 @@ def _assemble_lead_agent(
         skill_names=skill_setup.skill_names or None,
         allowed_subagents=allowed_subagents,
         subagent_execution_capacity=subagent_execution_capacity,
-        # The board has no answer for a lead or a reviewer that asks.
-        interaction_policy=RunInteractionPolicy(RunInteractionMode.AUTONOMOUS) if role == READ_STEP else interaction_policy,
+        interaction_policy=question_policy,
         memory_enabled=memory_enabled,
         bash_available=has_bash_tool(authorized_tools),
         background_task_available=any(tool.name == "start_background_task" for tool in authorized_tools),

@@ -32,6 +32,7 @@ from vassilflow.config.app_config import AppConfig, get_app_config
 from vassilflow.config.checkpointer_config import CheckpointerConfig, ensure_config_loaded, get_checkpointer_config
 from vassilflow.persistence.postgres_schema import dsn_with_search_path, ensure_postgres_schema
 from vassilflow.runtime.store._sqlite_utils import ensure_sqlite_parent_dir, resolve_sqlite_conn_str
+from vassilflow.utils.numpy_memory import import_numpy_lean
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +112,7 @@ def _sync_store_cm(config) -> Iterator[BaseStore]:
         return
 
     if config.type == "sqlite":
+        import_numpy_lean()
         try:
             from langgraph.store.sqlite import SqliteStore
         except ImportError as exc:

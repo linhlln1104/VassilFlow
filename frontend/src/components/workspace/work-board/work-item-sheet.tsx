@@ -526,6 +526,13 @@ function ItemDetail({
                         </span>
                       )}
                     <UsageLabel usage={child.usage} />
+                    {/* A subtask's question is answered in its own thread. */}
+                    {child.home_thread_id && (
+                      <ThreadLink
+                        threadId={child.home_thread_id}
+                        label={s.openThread}
+                      />
+                    )}
                   </div>
                 </li>
               ))}

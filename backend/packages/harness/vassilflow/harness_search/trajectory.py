@@ -1,9 +1,10 @@
 """Render a thread's messages as a plain-text trajectory for the proposer.
 
-Every event stays present: the reference method relies on the proposer seeing
-the whole sequence, so long observations are cut with an explicit marker
-rather than dropping whole events. When the text would exceed ``max_chars`` the
-observation limit shrinks until it fits.
+Every event stays present, and the text as a whole is never shortened: it is a
+file that the proposer reads in parts. Only a single observation above
+``OBS_TRUNC`` is cut, with an explicit marker. The reference method refuses a
+limit below 10,000 characters, because a proposer that sees cut observations
+diagnoses defects that the solver never had.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+OBS_TRUNC = 50_000
 TRUNCATED = "[... cut by the renderer, not by the agent ...]"
 _ROLE = {"human": "user", "user": "user", "ai": "assistant", "assistant": "assistant", "tool": "tool", "system": "system"}
 
@@ -38,7 +40,7 @@ def _cut(text: str, limit: int) -> str:
     return f"{text[:head]}\n{TRUNCATED}\n{text[-(limit - head) :]}"
 
 
-def _events(messages: Sequence[Mapping[str, Any]], obs_trunc: int, args_trunc: int) -> list[str]:
+def _events(messages: Sequence[Mapping[str, Any]], obs_trunc: int) -> list[str]:
     out: list[str] = []
     for index, message in enumerate(messages, 1):
         if not isinstance(message, Mapping):
@@ -50,35 +52,15 @@ def _events(messages: Sequence[Mapping[str, Any]], obs_trunc: int, args_trunc: i
         lines = [f"## {index} · {role}" + (f" {name}" if name else "")]
         body = _text(message.get("content"))
         if body.strip():
-            lines.append(_cut(body, obs_trunc if role == "tool" else max(obs_trunc, 4000)))
+            lines.append(_cut(body, obs_trunc))
         for call in message.get("tool_calls") or []:
             if isinstance(call, Mapping):
                 args = json.dumps(call.get("args"), ensure_ascii=False, sort_keys=True)
-                lines.append(f"-> {call.get('name')} {_cut(args, args_trunc)}")
+                lines.append(f"-> {call.get('name')} {_cut(args, obs_trunc)}")
         out.append("\n".join(lines))
     return out
 
 
-def render(messages: Sequence[Mapping[str, Any]], *, max_chars: int = 200_000, obs_trunc: int = 1500, args_trunc: int = 600) -> str:
-    """Return the trajectory text, shrinking observations until it fits ``max_chars``."""
-    while True:
-        text = "\n\n".join(_events(messages, obs_trunc, args_trunc))
-        if len(text) <= max_chars or obs_trunc <= 120:
-            return text if len(text) <= max_chars else text[:max_chars] + f"\n{TRUNCATED}"
-        obs_trunc = max(120, obs_trunc // 2)
-        args_trunc = max(120, args_trunc // 2)
-
-
-def counts(messages: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    """Model turns and tool calls by name, for the experiment record."""
-    model_turns = 0
-    tools: dict[str, int] = {}
-    for message in messages:
-        if not isinstance(message, Mapping):
-            continue
-        if _ROLE.get(str(message.get("type") or message.get("role") or "")) == "assistant":
-            model_turns += 1
-            for call in message.get("tool_calls") or []:
-                if isinstance(call, Mapping) and isinstance(call.get("name"), str):
-                    tools[call["name"]] = tools.get(call["name"], 0) + 1
-    return {"model_turns": model_turns, **{f"tool:{name}": n for name, n in sorted(tools.items())}}
+def render(messages: Sequence[Mapping[str, Any]], *, obs_trunc: int = OBS_TRUNC) -> str:
+    """Return the whole trajectory as text."""
+    return "\n\n".join(_events(messages, obs_trunc))

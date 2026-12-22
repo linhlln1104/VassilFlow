@@ -86,11 +86,6 @@ export function harnessRows(
       value: onOff(settings.harnessSearch),
       on: settings.harnessSearch,
     },
-    {
-      label: copy.rows.harnessApplyApproved,
-      value: onOff(settings.harnessApplyApproved),
-      on: settings.harnessApplyApproved,
-    },
   ];
 }
 

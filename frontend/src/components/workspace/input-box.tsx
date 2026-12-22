@@ -7,6 +7,7 @@ import {
   AtSignIcon,
   CheckIcon,
   ChevronDownIcon,
+  FlaskConicalIcon,
   GraduationCapIcon,
   LightbulbIcon,
   Loader2Icon,
@@ -372,6 +373,7 @@ export function InputBox({
   onGoalChange,
   onPrepareThread,
   onReferenceFileAttached,
+  onImproveRequest,
   onSubmit,
   onBusySubmit,
   onStop,
@@ -454,6 +456,11 @@ export function InputBox({
   onPrepareThread?: () => void | Promise<void>;
   /** Move a prepared new project chat to its durable URL after file ingestion. */
   onReferenceFileAttached?: () => void;
+  /**
+   * Opens the "improve this request" dialog with the current draft. The button
+   * shows only when a caller passes this, so each page decides where it applies.
+   */
+  onImproveRequest?: (draft: string) => void;
   onSubmit?: (
     message: PromptInputMessage,
     options?: InputBoxSubmitOptions,
@@ -3954,6 +3961,24 @@ export function InputBox({
                   )}
                 </PromptInputButton>
               </Tooltip>
+              {onImproveRequest && (
+                <Tooltip content={t.improve.actionHint}>
+                  <PromptInputButton
+                    aria-label={t.improve.action}
+                    className="px-2!"
+                    data-testid="improve-request-button"
+                    // A run that still writes would leave half-done files in the copies.
+                    disabled={composerLocked || status === "streaming"}
+                    onClick={() =>
+                      onImproveRequest(
+                        readableReferences(textInput.value).trim(),
+                      )
+                    }
+                  >
+                    <FlaskConicalIcon className="size-3" />
+                  </PromptInputButton>
+                </Tooltip>
+              )}
               <ToolApprovalMode
                 value={context.tool_approval_mode}
                 onChange={(mode) =>

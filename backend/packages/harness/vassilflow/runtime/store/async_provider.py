@@ -35,6 +35,7 @@ from vassilflow.runtime.store.provider import (
     ensure_sqlite_parent_dir,
     resolve_sqlite_conn_str,
 )
+from vassilflow.utils.numpy_memory import import_numpy_lean
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ async def _async_store(config) -> AsyncIterator[BaseStore]:
         return
 
     if config.type == "sqlite":
+        import_numpy_lean()
         try:
             from langgraph.store.sqlite.aio import AsyncSqliteStore
         except ImportError as exc:

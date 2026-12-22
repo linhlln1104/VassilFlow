@@ -2,11 +2,43 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import io
 import threading
+import tracemalloc
 
 import pytest
 
-from vassilflow.utils.file_io import run_file_io
+from vassilflow.sandbox.local.local_sandbox import LocalSandbox, PathMapping
+from vassilflow.utils.file_io import _READ_CHUNK_BYTES, read_at_most, run_file_io
+
+
+class _ShortReads(io.BytesIO):
+    """A raw stream may return fewer bytes than asked for before its end."""
+
+    def read(self, size: int = -1) -> bytes:
+        return super().read(min(size, 1000))
+
+
+@pytest.mark.parametrize("stream", [io.BytesIO, _ShortReads])
+@pytest.mark.parametrize("size", [0, 1, 1000, _READ_CHUNK_BYTES, _READ_CHUNK_BYTES * 2 + 7])
+def test_read_at_most_returns_the_bytes_up_to_the_cap(stream, size) -> None:
+    data = bytes(range(256)) * (size // 256 + 1)
+    assert read_at_most(stream(data[:size]), size + 1) == data[:size]
+    assert read_at_most(stream(data), size) == data[:size]
+
+
+def test_a_small_file_does_not_cost_the_memory_of_the_download_limit(tmp_path) -> None:
+    (tmp_path / "small.csv").write_text("id,name\n1,A\n", encoding="utf-8")
+    sandbox = LocalSandbox("t", path_mappings=[PathMapping(container_path="/mnt/user-data", local_path=str(tmp_path))])
+    for read in (sandbox.read_file, sandbox.download_file):
+        read("/mnt/user-data/small.csv")
+        tracemalloc.start()
+        try:
+            read("/mnt/user-data/small.csv")
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 2 * 1024 * 1024
 
 
 @pytest.mark.anyio

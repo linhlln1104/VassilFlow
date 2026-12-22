@@ -28,6 +28,8 @@ export interface NavGateContext {
   staticMode: boolean;
   /** The work board is on (`GET /api/features`); absent means off. */
   workBoard?: boolean;
+  /** Harness search is on (`GET /api/features`); absent means off. */
+  harnessSearch?: boolean;
 }
 
 export interface NavLayout {

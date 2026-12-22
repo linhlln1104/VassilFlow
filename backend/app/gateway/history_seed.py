@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from fastapi import Request
 
-from app.gateway.deps import get_run_manager, get_thread_store
+from app.gateway.deps import get_run_event_store, get_run_manager, get_thread_store
 from app.gateway.internal_auth import get_trusted_internal_owner_user_id
 from vassilflow.persistence.run.sql import RunRepository
 from vassilflow.persistence.thread_meta.sql import ThreadMetaRepository
@@ -45,6 +45,17 @@ async def reserve_history_seed(request: Request, thread_id: str) -> AsyncIterato
         user_id=get_trusted_internal_owner_user_id(request),
     ) as reservation:
         yield HistorySeedReservation(reservation, await threads.get(thread_id, user_id=None))
+
+
+@asynccontextmanager
+async def reserve_history_write(request: Request, thread_id: str, user_id: str) -> AsyncIterator[HistorySeedReservation | None]:
+    """Hold a thread while the host adds turns to it, with the grant that the SQL event store asks for."""
+    if isinstance(get_run_event_store(request), DbRunEventStore):
+        async with reserve_history_seed(request, thread_id) as reservation:
+            yield reservation
+    else:
+        async with get_run_manager(request).reserve_thread_operation(thread_id, kind=ThreadOperationKind.checkpoint_write, user_id=user_id):
+            yield None
 
 
 async def write_history_seed(

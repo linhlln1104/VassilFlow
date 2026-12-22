@@ -1,21 +1,19 @@
 """Experiment records and the per-owner, per-project harness library.
 
 Everything lives under the owner's user directory, so one user's experiments
-and lessons are never visible to another. Library entries move
-``proposed -> approved -> revoked``; the active harness of a project is its most
-recently approved entry that is not revoked, so revoking it returns the project
-to the previous approved harness, or to none.
+and lessons are never visible to another. An adopted harness with a supported
+lesson joins the library of its project, where only the editing sessions of
+later experiments read it. No ordinary run ever receives a library entry.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import secrets
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,7 +24,6 @@ from vassilflow.harness_search import surface
 _LOCK = threading.RLock()
 NO_PROJECT = "_none"
 EXPERIMENT_STATES = ("queued", "running", "succeeded", "failed", "cancelled", "interrupted")
-LESSON_STATES = ("proposed", "approved", "revoked")
 
 
 def now() -> str:
@@ -35,10 +32,6 @@ def now() -> str:
 
 def new_id(prefix: str) -> str:
     return f"{prefix}_{secrets.token_hex(8)}"
-
-
-def tree_hash(tree: surface.Tree) -> str:
-    return hashlib.sha256(json.dumps(tree, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def _atomic_write(path: Path, data: Any) -> None:
@@ -129,26 +122,42 @@ class HarnessSearchStore:
         return self.root(user_id) / "library.json"
 
     def lessons(self, user_id: str, *, project_id: str | None = None) -> list[dict[str, Any]]:
+        """The owner's entries, of one project when it is given, oldest first.
+
+        Entries with a ``status`` come from the earlier library of harnesses to
+        approve and reuse. Some were refused and some hold no lesson, so they
+        are left out.
+        """
         with _LOCK:
             entries = _read(self._library_path(user_id), [])
-        key = project_id or NO_PROJECT
-        return [entry for entry in entries if project_id is None or entry.get("project_id") == key]
+        return [entry for entry in entries if "status" not in entry and (project_id is None or entry.get("project_id") == project_id)]
 
-    def propose_lesson(self, user_id: str, *, project_id: str | None, experiment_id: str, harness: surface.Tree, base_harness: surface.Tree, experience: Mapping[str, str], evidence: Mapping[str, Any]) -> dict[str, Any]:
+    def add_lesson(
+        self,
+        user_id: str,
+        *,
+        project_id: str | None,
+        experiment_id: str,
+        task: str,
+        label: str,
+        why: str,
+        harness: surface.Tree,
+        experience: Mapping[str, str],
+        policy_projects: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Store one entry. ``policy_projects`` are the projects whose data policy covers its text."""
         surface.validate(harness)
         entry = {
             "lesson_id": new_id("hl"),
             "project_id": project_id or NO_PROJECT,
+            "policy_projects": list(policy_projects),
             "experiment_id": experiment_id,
-            "status": "proposed",
+            "task": task,
+            "label": label,
+            "why": why,
             "harness": dict(harness),
-            "content_hash": tree_hash(harness),
-            "diff": surface.diff_summary(base_harness, harness),
             "experience": dict(experience),
-            "evidence": dict(evidence),
             "created_at": now(),
-            "decided_at": None,
-            "reason": None,
         }
         with _LOCK:
             entries = _read(self._library_path(user_id), [])
@@ -156,40 +165,12 @@ class HarnessSearchStore:
             _atomic_write(self._library_path(user_id), entries)
         return entry
 
-    def decide(self, user_id: str, lesson_id: str, *, action: str, content_hash: str | None = None, reason: str | None = None) -> dict[str, Any]:
-        """Approve a proposed entry (bound to the hash the reviewer saw) or revoke an entry."""
-        if action not in ("approve", "revoke"):
-            raise ValueError("action must be approve or revoke")
+    def forget_lesson(self, user_id: str, lesson_id: str) -> bool:
+        """Remove one entry, so that no later experiment reads it."""
         with _LOCK:
             entries = _read(self._library_path(user_id), [])
-            for entry in entries:
-                if entry.get("lesson_id") != lesson_id:
-                    continue
-                if action == "approve":
-                    if entry["status"] != "proposed":
-                        raise ValueError(f"only a proposed entry can be approved; this one is {entry['status']}")
-                    if content_hash != entry.get("content_hash") or tree_hash(entry["harness"]) != entry.get("content_hash"):
-                        raise ValueError("the harness changed since it was reviewed; reload it and approve the version you read")
-                    entry["status"] = "approved"
-                else:
-                    if entry["status"] == "revoked":
-                        raise ValueError("this entry is already revoked")
-                    entry["status"] = "revoked"
-                entry["decided_at"] = now()
-                entry["reason"] = (reason or "")[:500] or None
-                _atomic_write(self._library_path(user_id), entries)
-                return entry
-        raise KeyError(lesson_id)
-
-    def active_harness(self, user_id: str, project_id: str | None) -> dict[str, Any] | None:
-        """The project's most recently approved, unrevoked entry, or None."""
-        approved = [entry for entry in self.lessons(user_id, project_id=project_id or NO_PROJECT) if entry.get("status") == "approved"]
-        if not approved:
-            return None
-        # Ties within one second go to the later-created entry.
-        entry = max(enumerate(approved), key=lambda pair: (pair[1].get("decided_at") or "", pair[0]))[1]
-        try:
-            surface.validate(entry["harness"])
-        except (KeyError, ValueError):
-            return None
-        return entry
+            kept = [entry for entry in entries if entry.get("lesson_id") != lesson_id]
+            if len(kept) == len(entries):
+                return False
+            _atomic_write(self._library_path(user_id), kept)
+        return True
