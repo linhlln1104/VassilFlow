@@ -8,18 +8,21 @@ class WorkBoardConfig(BaseModel):
 
     Each agent step is an ordinary run of the owner on a board thread, with the
     owner's permissions and the deployment's model policy. A reviewer agent
-    reads a copy of the result and approves it or sends it back, at most
-    ``max_review_rounds`` times. A team item adds one lead run that splits the
+    reads a copy of the result and approves it or sends it back, for as long as
+    its points get solved: one that still holds after ``max_review_rounds`` fixes,
+    or ``max_work_rounds`` runs, end the work. A team item adds one lead run that splits the
     work into subtasks for the members; the subtasks run one after another, each
     on the merged result of the ones before it, or up to ``max_parallel_subtasks``
     at a time on separate copies. When a subtask cannot be finished the lead
-    plans the rest again, at most ``max_replans`` times per start.
+    changes the plan of the rest, at most ``max_replans`` times per start; the
+    subtask keeps its files.
     """
 
     enabled: bool = Field(default=False, description="Expose the work board, agent teams, the agent roster and the inbox")
-    max_review_rounds: int = Field(default=2, ge=0, le=10, description="Reviewer send-backs before an item is blocked for the user; 0 skips agent review")
+    max_review_rounds: int = Field(default=2, ge=0, le=10, description="Fixes a worker gets for one point of the reviewer before the work stops; 0 skips agent review")
+    max_work_rounds: int = Field(default=6, ge=1, le=20, description="Runs of a worker on one item or subtask before the work stops, also when every point so far was solved")
     max_subtasks: int = Field(default=8, ge=1, le=30, description="Most subtasks a team lead may create in one plan")
-    max_replans: int = Field(default=1, ge=0, le=5, description="Times per start a team lead may replace a subtask that failed its review, its checks or its budget; 0 blocks the item at once")
+    max_replans: int = Field(default=3, ge=0, le=5, description="Times per start a team lead may change the plan after a subtask failed its review, its checks or its budget; 0 blocks the item at once")
     max_parallel_subtasks: int = Field(
         default=1,
         ge=1,

@@ -4,9 +4,9 @@ An item assigned to a custom agent gets a home thread bound to that agent. Its
 files are the item's workspace: a copy of the source thread's files when the
 item names one, empty otherwise. Starting the item runs the agent there. When
 the run ends, a reviewer agent reads a copy of the result with the host's own
-checks and a diff since the start, and answers APPROVE or CHANGES. CHANGES
-sends its notes back to the worker as a new run on the same thread, at most
-``work_board.max_review_rounds`` times; then the item is blocked for the user.
+checks and a diff since the start, and names its points. Points that matter go
+back to the worker as a new run on the same thread, for as long as they get
+solved (``app.gateway.work_review``); then the item is blocked for the user.
 
 An item assigned to a team first runs the team lead, which splits it into
 subtasks for the members. The subtasks run one after another, or up to
@@ -18,6 +18,10 @@ worker gets both versions, puts its change back and is reviewed again. Subtasks
 merged onto each other's work get one more review of the whole. When a subtask
 fails its review, its checks or its budget, the lead plans the rest again, at most
 ``work_board.max_replans`` times per start; any other block waits for the user.
+A subtask that stopped keeps its files, its thread and its history: the lead
+changes what it has to do, puts a new subtask before it, or drops it with a reason.
+The owner's own words reach every worker, reviewer and lead in full, and stand
+above what the lead wrote. The owner can also take a stopped subtask as it is.
 The lead can also ask the user instead of planning; the next start then goes
 back to the lead first.
 
@@ -53,6 +57,23 @@ from app.gateway import conversation_delivery
 from app.gateway.conversation_delivery import ResultUnavailableError
 from app.gateway.extension_agent_runs import start_when_free
 from app.gateway.project_model_policy import thread_policy_projects
+from app.gateway.work_review import (
+    ELSEWHERE,
+    MAX_NOTES,
+    REVIEWS,
+    blocking,
+    count_tries,
+    finished,
+    parse_review,
+    points_text,
+    remarks,
+    review_rules,
+    review_text,
+    rounds_used,
+    small,
+    solved,
+    standing,
+)
 from vassilflow.agents.human_input import extract_unanswered_human_input_request, read_human_input_response
 from vassilflow.agents.step_role import READ_STEP, WORK_STEP
 from vassilflow.approvals.middleware import UNATTENDED_REFUSAL
@@ -78,8 +99,6 @@ DEFAULT_AGENT = "lead_agent"
 APPROVAL, ACCEPTANCE = "approval", "acceptance"
 _TERMINAL = ("success", "error", "timeout", "interrupted", "waiting_for_input")
 _REVIEW_BRIEF = "workspace/.review/brief.md"
-_VERDICT = re.compile(r"```verdict\s*\n?\s*(APPROVE|CHANGES)\s*\n?```", re.IGNORECASE)
-_NOTES = re.compile(r"<notes>(.*?)</notes>", re.DOTALL | re.IGNORECASE)
 _SUBTASKS = re.compile(r"```subtasks\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _NEEDS_USER = re.compile(r"```needs_user\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _MERGE_UPLOADS = "uploads/merge"
@@ -87,6 +106,8 @@ _WORK_HEADING = "# Work item"
 # Paths a prompt lists, so that an agent can open files without searching first.
 _MAX_LISTED_FILES = 80
 _MAX_LISTED_EXTRAS = 20
+# Characters of the owner's later words in one prompt; the newest stay.
+_MAX_OWNER_CHARS = 24_000
 # Times one subtask may put its change back after a merge conflict.
 _MAX_MERGE_CONFLICTS = 2
 
@@ -132,21 +153,7 @@ def owner_words(messages: list[dict[str, Any]]) -> list[str]:
     return said[-10:]
 
 
-def parse_review(text: str) -> tuple[str | None, str]:
-    """The reviewer's decision (APPROVE, CHANGES or None) and its notes."""
-    matches = _VERDICT.findall(text or "")
-    verdict = matches[-1].upper() if matches else None
-    notes = _NOTES.search(text or "")
-    body = notes.group(1).strip() if notes else _VERDICT.sub("", text or "").strip()
-    return verdict, body[:6000]
-
-
-def parse_subtasks(text: str, members: set[str], limit: int, *, parallel: bool = False) -> list[dict[str, Any]]:
-    """The lead's plan; raises ValueError with the reason a retry should fix.
-
-    With ``parallel`` a subtask can carry ``after``, the numbers of the earlier
-    subtasks it waits for. One without it waits for all of them.
-    """
+def _subtasks_block(text: str) -> list[Mapping[str, Any]]:
     match = _SUBTASKS.findall(text or "")
     if not match:
         raise ValueError("no ```subtasks block")
@@ -156,19 +163,44 @@ def parse_subtasks(text: str, members: set[str], limit: int, *, parallel: bool =
         raise ValueError(f"the subtasks block is not JSON: {exc}") from exc
     if not isinstance(data, list) or not data:
         raise ValueError("the subtasks block must be a non-empty JSON list")
+    for index, entry in enumerate(data, 1):
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"subtask {index} is not an object")
+    return data
+
+
+def _check_member(index: int, assignee: str, members: set[str]) -> str:
+    if assignee not in members:
+        raise ValueError(f"subtask {index} is assigned to {assignee or 'nobody'}; choose one of: {', '.join(sorted(members))}")
+    return assignee
+
+
+def _subtask_fields(entry: Mapping[str, Any]) -> dict[str, str]:
+    """What an entry of a plan says; empty where it says nothing."""
+    values = {name: str(entry.get(name) or "").strip() for name in ("title", "description", "assignee")}
+    return {"title": values["title"][:300], "description": values["description"][:8000], "assignee": values["assignee"].lower()}
+
+
+def _new_subtask(index: int, entry: Mapping[str, Any], members: set[str]) -> dict[str, Any]:
+    fields = _subtask_fields(entry)
+    if not fields["title"]:
+        raise ValueError(f"subtask {index} has no title")
+    _check_member(index, fields["assignee"], members)
+    return fields
+
+
+def parse_subtasks(text: str, members: set[str], limit: int, *, parallel: bool = False) -> list[dict[str, Any]]:
+    """The lead's plan; raises ValueError with the reason a retry should fix.
+
+    With ``parallel`` a subtask can carry ``after``, the numbers of the earlier
+    subtasks it waits for. One without it waits for all of them.
+    """
+    data = _subtasks_block(text)
     if len(data) > limit:
         raise ValueError(f"at most {limit} subtasks are allowed, got {len(data)}")
     plan: list[dict[str, Any]] = []
     for index, entry in enumerate(data, 1):
-        if not isinstance(entry, Mapping):
-            raise ValueError(f"subtask {index} is not an object")
-        title = str(entry.get("title") or "").strip()
-        assignee = str(entry.get("assignee") or "").strip().lower()
-        if not title:
-            raise ValueError(f"subtask {index} has no title")
-        if assignee not in members:
-            raise ValueError(f"subtask {index} is assigned to {assignee or 'nobody'}; choose one of: {', '.join(sorted(members))}")
-        plan.append({"title": title[:300], "description": str(entry.get("description") or "").strip()[:8000], "assignee": assignee})
+        plan.append(_new_subtask(index, entry, members))
         after = entry.get("after") if parallel else None
         if after is not None:
             if not isinstance(after, list) or any(type(n) is not int or not 1 <= n < index for n in after):
@@ -177,9 +209,164 @@ def parse_subtasks(text: str, members: set[str], limit: int, *, parallel: bool =
     return plan
 
 
-def _plan_form(parallel: int) -> list[str]:
+def parse_replan(text: str, members: set[str], limit: int, unfinished: Sequence[Mapping[str, Any]], *, parallel: bool = False) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """The lead's new plan: everything still to do in its order, and why the dropped subtasks go, by ID.
+
+    An entry with the ``key`` of an unfinished subtask keeps it with its files
+    and can change it; with ``drop`` it is given up. An entry without is a new
+    subtask. Unfinished subtasks that the lead does not name stay, after the
+    others, except stopped ones: about these the lead has to decide.
+    Each entry of the order holds ``id`` (None for a new one), the changed
+    ``fields``, and ``after``: the 1-based numbers of the entries it waits for,
+    or None for all before it, as always without ``parallel``. Raises ValueError
+    like ``parse_subtasks``.
+    """
+    known = {item_key(part): part for part in unfinished}
+    order: list[dict[str, Any]] = []
+    asked_after: list[tuple[int, Any]] = []
+    dropped: dict[str, str] = {}
+    numbers: dict[int | str, int] = {}
+    listed: set[str] = set()
+    for index, entry in enumerate(_subtasks_block(text), 1):
+        key = str(entry.get("key") or "").strip().upper()
+        if key:
+            if key not in known:
+                raise ValueError(f"{key} is not an unfinished subtask; these are: {', '.join(known)}. Leave `key` out for a new one")
+            if key in listed:
+                raise ValueError(f"{key} is listed twice")
+            listed.add(key)
+            if "drop" in entry:
+                reason = entry["drop"].strip() if isinstance(entry["drop"], str) else ""
+                if not reason:
+                    raise ValueError(f"say in `drop` why {key} is given up")
+                dropped[known[key]["id"]] = reason[:1000]
+                continue
+            fields = {name: value for name, value in _subtask_fields(entry).items() if value and value != known[key].get(name)}
+            if "assignee" in fields:
+                _check_member(index, fields["assignee"], members)
+            order.append({"id": known[key]["id"], "fields": fields})
+        else:
+            order.append({"id": None, "fields": _new_subtask(index, entry, members)})
+        numbers[index] = len(order)
+        if key:
+            numbers[key] = len(order)
+        asked_after.append((index, entry.get("after") if parallel else None))
+    if undecided := [key for key, part in known.items() if part["status"] == "blocked" and key not in listed]:
+        raise ValueError(f"say what happens to {', '.join(undecided)}: list it with its `key` to keep it and its files, or with `drop` and the reason")
+    if (added := sum(entry["id"] is None for entry in order)) > limit:
+        raise ValueError(f"at most {limit} new subtasks are allowed, got {added}")
+    for key, part in known.items():
+        if key not in listed:
+            order.append({"id": part["id"], "fields": {}})
+            numbers[key] = len(order)
+    by_id = {entry["id"]: number for number, entry in enumerate(order, 1) if entry["id"]}
+    waited = {part["id"]: part.get("depends_on") for part in unfinished}
+    places = [part["id"] for part in unfinished]
+    new = {number for number, entry in enumerate(order, 1) if entry["id"] is None}
+
+    def kept_after(entry: Mapping[str, Any]) -> set[int] | None:
+        """What a kept subtask waited for; the new subtasks, and what a dropped one waited for itself, take its place."""
+        if not parallel or waited[entry["id"]] is None:
+            return None
+        found, seen, look = set(), set(), list(waited[entry["id"]])
+        while look:
+            other = look.pop()
+            if other in by_id:
+                found.add(by_id[other])
+            elif other in dropped and other not in seen:
+                seen.add(other)
+                found |= new
+                look += places[: places.index(other)] if waited[other] is None else waited[other]
+        return found
+
+    for number, entry in enumerate(order, 1):
+        index, after = asked_after[number - 1] if number <= len(asked_after) else (0, None)
+        if after is not None:
+            if not isinstance(after, list):
+                raise ValueError(f"subtask {index}: `after` must be a list")
+            waits = set()
+            for ref in after:
+                name = ref.strip().upper() if isinstance(ref, str) else ref
+                if type(name) not in (int, str) or name not in numbers or (type(name) is int and name >= index):
+                    raise ValueError(f"subtask {index}: `after` names {ref!r}, which is no earlier number in this list and no unfinished subtask that stays")
+                waits.add(numbers[name])
+        else:
+            waits = kept_after(entry) if entry["id"] else None
+            if waits is not None and index:
+                waits |= set(range(1, number))
+        entry["after"] = None if waits is None else sorted(waits)
+    _check_order(order, {number: key for key, number in numbers.items() if isinstance(key, str)})
+    return order, dropped
+
+
+def _check_order(order: Sequence[Mapping[str, Any]], keys: Mapping[int, str]) -> None:
+    """Raises ValueError when subtasks wait for each other, which would leave them open for ever."""
+    waits = {number: set(range(1, number) if entry["after"] is None else entry["after"]) for number, entry in enumerate(order, 1)}
+    while ready := [number for number, before in waits.items() if not before & waits.keys()]:
+        for number in ready:
+            del waits[number]
+    if waits:
+        names = ", ".join(keys.get(number) or f'"{order[number - 1]["fields"]["title"]}"' for number in waits)
+        raise ValueError(f"these subtasks wait for each other: {names}. Give each its own `after`")
+
+
+def _plan_form(parallel: int, *, keep: str | None = None) -> list[str]:
     example = '{"title": "...", "description": "...", "assignee": "member-name"' + (', "after": []}' if parallel > 1 else "}")
+    if keep:
+        example += f', {{"key": "{keep}", "description": "..."' + (', "after": [1]}' if parallel > 1 else "}")
     return ["```subtasks", f"[{example}]", "```", "Write titles and descriptions in the language of the work item."]
+
+
+def owner_said(item: Mapping[str, Any], subtasks: Sequence[Mapping[str, Any]] = ()) -> list[dict[str, str]]:
+    """What the owner said about an item and its subtasks after it was written, oldest first.
+
+    That is notes, answers, also those written in a worker's thread, and
+    subtasks taken as they are. An answer comes with the question. Words from a
+    thread count from the stop they answer: they are read only after the next
+    run, and a note that started this run was said later.
+    """
+    said: list[dict[str, str]] = []
+    for source in (item, *subtasks):
+        about, question, heard, stopped_at = "" if source is item else item_key(source), "", set(), None
+        for entry in source.get("history") or []:
+            kind, texts, at = entry.get("kind"), [], entry.get("at")
+            if kind == "needs_user":
+                question = entry.get("question") or ""
+            elif kind in ("blocked", "interrupted", "stopped"):
+                question, stopped_at = (entry.get("stop") or {}).get("question") or question, at
+            elif kind == "feedback":
+                texts = [entry.get("notes")]
+            elif kind == "work":
+                texts = [text for text in entry.get("told") or [] if text not in heard]
+                heard.update(texts)
+                at, stopped_at = stopped_at or at, None
+            elif kind == "taken":
+                still = points_text(entry.get("points") or [])
+                texts = [f"I take {about} as it is." + (f" These points are settled; do not raise them again:\n{still}" if still else "")]
+            for text in filter(None, texts):
+                said.append({"at": str(at or ""), "about": about, "question": question, "text": text})
+                question = ""
+            if kind in ("work", "taken", "planned", "replanned"):
+                question = ""
+    return sorted(said, key=lambda word: word["at"])
+
+
+def owner_section(item: Mapping[str, Any], said: Sequence[Mapping[str, str]]) -> list[str]:
+    """The owner's request in their own words, for every agent of the item."""
+    kept, size = [], 0
+    for word in reversed(said):
+        size += len(word["text"])
+        if kept and size > _MAX_OWNER_CHARS:
+            break
+        kept.insert(0, word)
+    lines = [f"## What the owner asked for: {item['title']}", item.get("description") or "(no description)", ""]
+    if kept:
+        lines += ["## What the owner said later", "Oldest first. Where two differ, the later one holds.", ""]
+        lines += [f"({len(said) - len(kept)} older ones are left out here.)", ""] if len(kept) < len(said) else []
+    for word in kept:
+        where = f", about {word['about']}" if word["about"] else ""
+        lines += [f"### {word['at'][:16].replace('T', ' ')}{where}", *([f"Asked: {word['question']}"] if word["question"] else []), word["text"], ""]
+    return lines
 
 
 def file_list(user_data: Path) -> list[str]:
@@ -200,6 +387,9 @@ def refused_tools(messages: list[dict[str, Any]]) -> list[str]:
     return sorted({name for name in names if isinstance(name, str)})
 
 
+_OWNER_FIRST = "The lead wrote what to do from the owner's request. Where the two differ, the owner's words hold; they also stand above the reviewer's. Say in your reply where you followed them against one of the others."
+
+
 def _files_section(files: list[str] | None) -> list[str]:
     return ["## Your files", *files, "Open the ones you need together, in one turn.", ""] if files else []
 
@@ -217,31 +407,42 @@ def run_limits(*, shell: bool, tests: bool) -> str | None:
     return "No agent of this item can run code or tests: there is no shell and no test runner."
 
 
-def _order_rules(limit: int, parallel: int, verb: str, limits: str | None = None) -> list[str]:
+def _order_rules(limit: int, parallel: int, verb: str, limits: str | None = None, *, new: bool = False) -> list[str]:
     limited = [f"{limits} Do not plan a subtask that needs more than that, and do not make such a run part of what done means. The user runs it."] if limits else []
+    many = f"{verb} at most {limit} {'new ' if new else ''}subtasks."
     if parallel <= 1:
-        return [f"{verb} at most {limit} subtasks. They run one after another, in your order, each on the files the earlier ones left, and each is reviewed before the next starts.", *limited]
+        return [f"{many} They run one after another, in your order, each on the files the earlier ones left, and each is reviewed before the next starts.", *limited]
+    waits = "In `after`, list the numbers of the earlier subtasks (the first is 1) whose result this one needs or whose files it also edits. `[]` means it can start at once."
     return [
-        f"{verb} at most {limit} subtasks. Up to {parallel} of them run at the same time, each on its own copy of the files. Each is reviewed, then its changes are merged.",
-        "In `after`, list the numbers of the earlier subtasks (the first is 1) whose result this one needs or whose files it also edits. `[]` means it can start at once.",
+        f"{many} Up to {parallel} of them run at the same time, each on its own copy of the files. Each is reviewed, then its changes are merged.",
+        waits + (" The key of an unfinished subtask also works. Without `after` an entry waits for all entries before it." if new else ""),
         "Two subtasks that edit the same file must not run at the same time: order them with `after`, or make them one subtask. Do not split work only to run it in parallel.",
         *limited,
     ]
 
 
 def worker_prompt(
-    item: Mapping[str, Any], *, parent: Mapping[str, Any] | None, feedback: str | None, round_no: int, siblings: list[str] | None = None, files: list[str] | None = None, limits: str | None = None, asked: str | None = None
+    item: Mapping[str, Any],
+    *,
+    parent: Mapping[str, Any] | None,
+    feedback: str | None,
+    round_no: int,
+    siblings: list[str] | None = None,
+    files: list[str] | None = None,
+    limits: str | None = None,
+    asked: str | None = None,
+    said: Sequence[Mapping[str, str]] = (),
 ) -> str:
     lines = [f"{_WORK_HEADING} {item_key(item)}: {item['title']}", ""]
     if parent is not None:
         lines += [f"This is one subtask of {item_key(parent)}: {parent['title']}.", "Earlier subtasks' results are already in your files. Do only this subtask.", ""]
-        if parent.get("description"):
-            lines += ["## The whole item", parent["description"], ""]
+        lines += owner_section(parent, said)
         if siblings:
             lines += ["## Open subtasks of other agents", *siblings, "Leave their part to them. A test that fails only because their part is missing is theirs too: name it in your reply.", ""]
     if item.get("description"):
         lines += ["## What to do", item["description"], ""]
     lines += [
+        *([_OWNER_FIRST, ""] if parent is not None else []),
         *_files_section(files),
         "Your files are under /mnt/user-data/workspace and /mnt/user-data/outputs. Change project files where they are; the host takes over every change, so do not copy them to outputs.",
         *([f"{limits} Do not look for another way to run something: check your work by reading it, and say in your reply what was not run."] if limits else []),
@@ -269,7 +470,16 @@ def conflict_notes(conflicts: list[str], deleted: list[str]) -> str:
     )
 
 
-def review_prompt(item: Mapping[str, Any], changed: list[str] | None = None, *, parent: Mapping[str, Any] | None = None, siblings: list[str] | None = None, limits: str | None = None, earlier: bool = False) -> str:
+def review_prompt(
+    item: Mapping[str, Any],
+    changed: list[str] | None = None,
+    *,
+    parent: Mapping[str, Any] | None = None,
+    siblings: list[str] | None = None,
+    limits: str | None = None,
+    earlier: bool = False,
+    said: Sequence[Mapping[str, str]] = (),
+) -> str:
     changed = changed or []
     listed = [f"- /mnt/user-data/{rel}" for rel in changed[:_MAX_LISTED_FILES]] + ([f"- and {len(changed) - _MAX_LISTED_FILES} more, named in the brief"] if len(changed) > _MAX_LISTED_FILES else [])
     return "\n".join(
@@ -277,29 +487,17 @@ def review_prompt(item: Mapping[str, Any], changed: list[str] | None = None, *, 
             f"You review work item {item_key(item)}: {item['title']}.",
             *([f"It is one subtask of {item_key(parent)}: {parent['title']}. Judge this subtask only."] if parent else []),
             "",
-            *(["## Open subtasks of other agents", *siblings, "What is missing or fails because of these is not a reason for CHANGES. Name it in your notes.", ""] if siblings else []),
+            *(["## Open subtasks of other agents", *siblings, ""] if siblings else []),
             "The worker's files are copied under /mnt/user-data/workspace and /mnt/user-data/outputs. You cannot change them.",
             "Read /mnt/user-data/" + _REVIEW_BRIEF + ": the task, the worker's reply, the host's own checks, and every changed file with its diff since the item started.",
             "The diff of a new file is the whole file, unless the brief says that it was cut. Open a changed file when its diff does not show enough, and open it in the same turn as the brief when you expect to need it.",
             *(["The changed files that exist now:", *listed] if listed else []),
-            "Check the result against the task, not against your taste.",
-            *(["The last review asked for changes; its notes are in the brief. Check each point in the files first. One that still holds is a reason for CHANGES."] if earlier else []),
             "",
-            "APPROVE when the result does what the task asks and has no defect that matters.",
-            "CHANGES when something the task asks for is missing or wrong, or a host check failed because of this work. Give concrete notes the worker can act on: the file, the problem, the fix.",
-            "A test that failed before this work, and that the task does not ask to fix, is not a reason for CHANGES. Name it in your notes. Use the diff to tell: did this work touch what the test checks?",
-            *([f"{limits} A run that could not happen is not a reason for CHANGES, even when the task asks for it. Follow the code by reading it instead, and name in your notes what was not run."] if limits else []),
+            *review_rules(subtask=parent is not None, siblings=bool(siblings), earlier=earlier, limits=limits),
             "",
-            "End your reply with your notes and your decision, exactly in this form:",
-            "<notes>",
-            "...",
-            "</notes>",
-            "```verdict",
-            "APPROVE or CHANGES",
-            "```",
-            "Write the notes in the language of the work item.",
+            *owner_section(parent or item, said),
         ]
-    )
+    ).rstrip()
 
 
 def _roster(members: list[Mapping[str, str]]) -> list[str]:
@@ -314,6 +512,8 @@ def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[
             item.get("description") or "",
             "",
             *(["## What the owner of the item adds", asked, ""] if asked else []),
+            "Every member and every reviewer gets this request in full, next to the description that you write.",
+            "",
             "Team members:",
             *_roster(members),
             "",
@@ -321,7 +521,7 @@ def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[
             "Your files are under /mnt/user-data/workspace and /mnt/user-data/outputs; read what you need to plan, but do not do the work yourself.",
             *_order_rules(limit, parallel, "Split the item into", limits),
             "Every subtask costs its own work run and its own review. Use as few as the item needs: one is right for a small item, unless the item asks for more.",
-            "Give each subtask to the member whose role fits it, with a description that says what done means.",
+            "Give each subtask to the member whose role fits it, with a description that says what done means. Together the subtasks cover everything the request asks for.",
             "",
             "End your reply with the plan, exactly in this form:",
             *_plan_form(parallel),
@@ -329,15 +529,24 @@ def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[
     )
 
 
-def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int, *, notes: str | None, limits: str | None = None, asked: str | None = None) -> str:
+def integration_prompt(
+    item: Mapping[str, Any],
+    team: Mapping[str, Any],
+    members: list[Mapping[str, str]],
+    limit: int,
+    parallel: int,
+    *,
+    notes: str | None,
+    limits: str | None = None,
+    asked: str | None = None,
+    said: Sequence[Mapping[str, str]] = (),
+) -> str:
     """Asks the lead for subtasks that fix what the review of the combined result found, or what the owner asks for."""
     return "\n".join(
         [
             f"You lead the team {team['name']}. Every subtask of work item {item_key(item)} is finished and merged into your files, but {'the owner of the item' if asked else 'the reviewer'} asks for changes in the combined result.",
             "",
-            f"## The whole item: {item['title']}",
-            item.get("description") or "(no description)",
-            "",
+            *owner_section(item, said),
             *(["## The reviewer's notes", notes, ""] if notes else []),
             *(["## What the owner of the item asks for", asked, ""] if asked else []),
             "Team members:",
@@ -352,6 +561,29 @@ def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members
     )
 
 
+def _stopped_section(part: Mapping[str, Any]) -> list[str]:
+    """What the lead has to know about a subtask that stopped."""
+    work = _last(part, "work")
+    files = work.get("changed") or []
+    # A stop at a review names its points as the reason; one after a later run does not.
+    still = points_text(standing(part.get("history"))) if _last(part, "work", "review") == work else ""
+    return [
+        f"## {item_key(part)} stopped: {part['title']} (`{part['assignee']}`)",
+        part.get("description") or "(no description)",
+        "",
+        "### Why it stopped",
+        part.get("blocked_reason") or "(no reason)",
+        "",
+        *(["### What the last review asked for before that", still, ""] if still else []),
+        "### The worker's last reply",
+        (work.get("reply") or "(no reply)")[:2000],
+        "",
+        f"### The files it has changed so far ({len(files)})",
+        *([f"- {rel}" for rel in files[:_MAX_LISTED_FILES]] or ["(none)"]),
+        "",
+    ]
+
+
 def replan_prompt(
     item: Mapping[str, Any],
     team: Mapping[str, Any],
@@ -364,53 +596,45 @@ def replan_prompt(
     question: str | None = None,
     limits: str | None = None,
     asked: str | None = None,
+    said: Sequence[Mapping[str, str]] = (),
 ) -> str:
-    """Asks the lead for a new plan of everything after the finished subtasks.
+    """Asks the lead what to change so that the unfinished subtasks can go on.
 
     ``question`` is what the lead asked the user last time; the user has started
     the item again since.
     """
-    reply = next((h.get("reply") for h in reversed(blocked.get("history") or []) if h.get("kind") == "work"), None)
+    stopped = [blocked, *(s for s in subtasks if s["status"] == "blocked" and s["id"] != blocked["id"])]
     done = [f"- {item_key(s)} {s['title']}" for s in subtasks if s["status"] == "done"]
-    waiting = [
-        f"- {item_key(s)} {s['title']} (`{s['assignee']}`): {s.get('description') or 'no description'}" + (f"\n  Stopped too: {s.get('blocked_reason') or 'no reason'}" if s["status"] == "blocked" else "")
-        for s in subtasks
-        if s["status"] not in ("done", "cancelled") and s["id"] != blocked["id"]
-    ]
+    waiting = [f"- {item_key(s)} {s['title']} (`{s['assignee']}`): {s.get('description') or 'no description'}" for s in subtasks if s["status"] not in ("done", "cancelled", "blocked") and s["id"] != blocked["id"]]
+    keys = ", ".join(item_key(s) for s in stopped)
     return "\n".join(
         [
-            f"You lead the team {team['name']}. Subtask {item_key(blocked)} of work item {item_key(item)} could not be finished. Plan the rest of the item again.",
+            f"You lead the team {team['name']}. Subtask {item_key(blocked)} of work item {item_key(item)} could not be finished. Change the plan so that the rest of the item can go on.",
             "",
             *([f"You asked the user: {question}", "They have started the item again. Their answer is " + ("below." if asked else "in this conversation or in the item's description below."), ""] if question else []),
             *(["## What the owner of the item says", asked, ""] if asked else []),
-            f"## The whole item: {item['title']}",
-            item.get("description") or "(no description)",
-            "",
-            f"## The subtask: {blocked['title']} (`{blocked['assignee']}`)",
-            blocked.get("description") or "(no description)",
-            "",
-            "## Why it stopped",
-            blocked.get("blocked_reason") or "(no reason)",
-            "",
-            "## The worker's last reply",
-            (reply or "(no reply)")[:2000],
-            "",
+            *owner_section(item, said),
+            *(line for part in stopped for line in _stopped_section(part)),
             "## Finished subtasks, merged into your files",
             *(done or ["(none)"]),
             "",
-            "## Subtasks not finished",
+            "## Subtasks not started or not finished",
             *(waiting or ["(none)"]),
             "",
             "Team members:",
             *_roster(members),
             "",
-            "Your new plan replaces the stopped subtask and every subtask not finished. The finished ones stay.",
-            "The stopped subtask's changes were not merged: your files hold the finished work only. Read what you need to plan, but do not do the work yourself.",
-            "Change what did not work: smaller steps, a description that covers what the review or the check found, or another member. Do not hand out the same subtask unchanged.",
-            *_order_rules(limit, parallel, "Give", limits),
+            f"A stopped subtask ({keys}) keeps its files, its session and what the reviewer said. When it goes on, its agent also gets the results that were merged in the meantime. So plan only what has to change:",
+            '- `{"key": "VF-1"}` keeps an unfinished subtask. Add `description`, `title` or `assignee` to change it; a new description replaces the old one as a whole. Another assignee gets the files too.',
+            "- An entry without `key` is a new subtask. Use it for what the stopped one needs from files that it may not change, and put it before the stopped one, or for a piece that is too much for one subtask.",
+            '- `{"key": "VF-1", "drop": "why"}` gives a subtask up, together with the work in it. Do this only when that work is wrong from the ground up, or when nobody needs it.',
+            f"Your list must say what happens to {keys}. Unfinished subtasks that you leave out stay as they are, after the ones in your list. The finished ones stay.",
+            "Change what did not work: a description that covers what the review or the check found, a smaller subtask, or another member. Every wish of the owner stays covered.",
+            "Your files hold the finished work only, not that of the stopped subtask. Read what you need to plan, but do not do the work yourself.",
+            *_order_rules(limit, parallel, "Give", limits, new=True),
             "",
             "End your reply with the new plan, exactly in this form:",
-            *_plan_form(parallel),
+            *_plan_form(parallel, keep=item_key(blocked)),
             "",
             "If only the user can unblock this, for example with a decision, an access or a file, do not plan. End your reply with what you need from them instead:",
             "```needs_user",
@@ -420,7 +644,7 @@ def replan_prompt(
     )
 
 
-def review_brief(item: Mapping[str, Any], *, worker_reply: str, view: RunView, seed_dir: Path, user_data: Path, refused: list[str] | None = None, told: list[str] | None = None, earlier: str | None = None) -> str:
+def review_brief(item: Mapping[str, Any], *, worker_reply: str, view: RunView, seed_dir: Path, user_data: Path, refused: list[str] | None = None, earlier: Sequence[Mapping[str, Any]] = (), noted: Sequence[Mapping[str, Any]] = ()) -> str:
     return "\n".join(
         [
             f"# Review brief: {item_key(item)} {item['title']}",
@@ -428,8 +652,8 @@ def review_brief(item: Mapping[str, Any], *, worker_reply: str, view: RunView, s
             "## Task",
             item.get("description") or item["title"],
             "",
-            *(["## What the owner told the worker", "The owner of the item wrote this in the worker's thread. It is part of the task.", "", *told, ""] if told else []),
-            *(["## What the last review asked for", earlier, ""] if earlier else []),
+            *(["## What the last review asked for", points_text(earlier), ""] if earlier else []),
+            *(["## Small points the last review noted", "Raise one again as a `note` when it still holds, without a number.", "", points_text(noted), ""] if noted else []),
             "## The worker's final reply",
             worker_reply.strip() or "(no reply)",
             "",
@@ -468,14 +692,52 @@ class _Blocked(Exception):
 
     ``replan`` marks a block that other subtasks could avoid: the work was
     judged and failed, or it outgrew its budget. A question to the user, a
-    provider error or a missing verdict stays with the user.
+    provider error or a missing verdict stays with the user. ``stop`` says the
+    same as the reason in fields, with a ``code`` that the web app puts into words.
     """
 
-    def __init__(self, reason: str, waiting_on: str = "user", *, replan: bool = False) -> None:
+    def __init__(self, reason: str, waiting_on: str = "user", *, replan: bool = False, stop: dict[str, Any] | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.waiting_on = waiting_on
         self.replan = replan
+        self.stop = stop
+
+
+def can_take(part: Mapping[str, Any]) -> bool:
+    """Whether the owner can take a blocked subtask as it is: its work ended and was judged."""
+    if part.get("parent_id") is None or part["status"] != "blocked" or part.get("waiting_on") != "user" or not part.get("home_thread_id"):
+        return False
+    # Only a stop right at the judgement: after any later start the files may be half changed.
+    before, last = ([{}, {}] + list(part.get("history") or []))[-2:]
+    if last.get("kind") != "blocked":
+        return False
+    return (last.get("stop") or {}).get("code") == "checks" or (before.get("kind") == "review" and before.get("decision") == "CHANGES")
+
+
+def _last(item: Mapping[str, Any], *kinds: str) -> dict[str, Any]:
+    return next((h for h in reversed(item.get("history") or []) if h.get("kind") in kinds), {})
+
+
+def _worked_in(item: Mapping[str, Any]) -> str | None:
+    """The thread that holds the files of a started subtask, also after it went to another agent that has not begun."""
+    return next((h["thread_id"] for h in reversed(item.get("history") or []) if h.get("kind") in ("work", "continued") and h.get("thread_id")), None)
+
+
+def _open_clash(item: Mapping[str, Any]) -> bool:
+    """Whether the files moved in a clash and no run has put the subtask's own change back since."""
+    return next((h.get("kind") == "merge_conflict" for h in reversed(item.get("history") or []) if h.get("kind") == "merge_conflict" or finished(h)), False)
+
+
+def _unmerged(item: Mapping[str, Any], subtasks: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Subtasks that are done but not merged: the owner took them, or the Gateway stopped between the approval and the merge."""
+    merged = {h.get("subtask") for h in item.get("history") or [] if h.get("kind") == "merged"}
+    return [s for s in subtasks if s["status"] == "done" and s["id"] not in merged and s.get("home_thread_id")]
+
+
+def _subtasks_blocked(blocked: Sequence[tuple[Mapping[str, Any], str]]) -> _Blocked:
+    reason = "\n".join(f"Subtask {item_key(part)} is blocked: {why}" for part, why in blocked)
+    return _Blocked(reason, "subtask", stop={"code": "subtasks", "keys": [item_key(part) for part, _ in blocked]})
 
 
 class WorkBoardService:
@@ -547,8 +809,10 @@ class WorkBoardService:
 
     # -- public actions ------------------------------------------------------
 
-    async def start(self, runs: Any, *, user_id: str, item_id: str, notes: str | None = None) -> dict[str, Any]:
-        """Start an item, approve a proposed one, or send one back with the owner's ``notes``."""
+    async def start(self, runs: Any, *, user_id: str, item_id: str, notes: str | None = None, acceptance: bool | None = None) -> dict[str, Any]:
+        """Start an item, approve a proposed one, or send one back with the owner's ``notes``.
+
+        ``acceptance`` is stored with the start, so an approval never runs under the older choice."""
         await self.sweep()
         item = await self.items.get(item_id, user_id=user_id)
         if item is None:
@@ -582,7 +846,8 @@ class WorkBoardService:
             if notes is not None:
                 await self._add_notes(user_id, item, children, notes)
             entry = {"kind": "approved"} if waits == APPROVAL else {"kind": "started", "resume": item["status"] == "blocked"}
-            item = await self._set(user_id, item_id, entry, status="in_progress", phase="queued", waiting_on=None, blocked_reason=None)
+            chosen = {} if acceptance is None else {"acceptance": acceptance}
+            item = await self._set(user_id, item_id, entry, status="in_progress", phase="queued", waiting_on=None, blocked_reason=None, **chosen)
             task = asyncio.create_task(self._drive(runs, user_id, item_id), name=f"work-board:{item_id}")
             self._tasks[item_id] = task
             task.add_done_callback(lambda _: self._tasks.pop(item_id, None))
@@ -648,6 +913,27 @@ class WorkBoardService:
             if item["status"] != "blocked" or item.get("waiting_on") not in (APPROVAL, ACCEPTANCE):
                 raise BoardError(409, "This item has no proposal or result to drop")
             return await self._set(user_id, item_id, {"kind": "declined", "what": item["waiting_on"]}, status="cancelled", waiting_on=None, blocked_reason=None)
+
+    async def take(self, runs: Any, *, user_id: str, item_id: str) -> dict[str, Any]:
+        """Take a blocked subtask as it is; the item goes on unless another subtask still waits.
+
+        Returns the item it belongs to.
+        """
+        part = await self._own(user_id, item_id)
+        if part.get("parent_id") is None:
+            raise BoardError(409, "Only a subtask can be taken as it is; accept the result of an item")
+        with self._decision(part["parent_id"]):
+            part, parent = await self._own(user_id, item_id), await self._own(user_id, part["parent_id"])
+            if not can_take(part) or parent["status"] != "blocked" or parent.get("waiting_on") in (APPROVAL, ACCEPTANCE):
+                raise BoardError(409, "This subtask has no judged work that waits for you")
+            entry = {"kind": "taken", "points": standing(part.get("history"))}
+            await self._set(user_id, item_id, entry, status="done", phase=None, waiting_on=None, blocked_reason=None)
+            if waiting := await self.items.list(user_id=user_id, parent_id=parent["id"], statuses=("blocked",)):
+                # A question of the lead stays on the card until it is answered.
+                if self._open_question(parent, waiting)[0] is None:
+                    await self._block(user_id, parent["id"], _subtasks_blocked([(c, c.get("blocked_reason") or "") for c in waiting]))
+                return await self._own(user_id, parent["id"])
+        return await self.start(runs, user_id=user_id, item_id=parent["id"])
 
     async def accept(self, request: Any, *, user_id: str, item_id: str, keep_both: bool = False) -> dict[str, Any]:
         """Take the result: the item is done and its files go into the conversation it came from.
@@ -824,14 +1110,14 @@ class WorkBoardService:
                 else:
                     await self._run_agent_item(runs, user_id, item, parent=None)
         except _Blocked as blocked:
-            await self._block(user_id, item_id, blocked.reason, blocked.waiting_on)
+            await self._block(user_id, item_id, blocked)
         except asyncio.CancelledError:
             await self._put_back(user_id, item_id)
             raise
         except Exception as exc:
             logger.exception("Work board item %s failed", item_id)
             await self._release_subtasks(user_id, item_id)
-            await self._block(user_id, item_id, f"The board step failed: {exc}", "user")
+            await self._block(user_id, item_id, _Blocked(f"The board step failed: {exc}"))
 
     async def _put_back(self, user_id: str, item_id: str) -> None:
         """Return a stopped item to To do; safe to repeat after a write that failed halfway."""
@@ -843,8 +1129,9 @@ class WorkBoardService:
         for child in await self.items.list(user_id=user_id, parent_id=item_id, statuses=("in_progress", "in_review")):
             await self.items.append_history(child["id"], user_id=user_id, entry={"kind": "stopped"}, status="todo", phase=None, waiting_on=None, blocked_reason=None)
 
-    async def _block(self, user_id: str, item_id: str, reason: str, waiting_on: str) -> None:
-        await self.items.append_history(item_id, user_id=user_id, entry={"kind": "blocked", "reason": reason}, status="blocked", phase=None, waiting_on=waiting_on, blocked_reason=reason)
+    async def _block(self, user_id: str, item_id: str, blocked: _Blocked) -> None:
+        entry = {"kind": "blocked", "reason": blocked.reason, **({"stop": blocked.stop} if blocked.stop else {})}
+        await self.items.append_history(item_id, user_id=user_id, entry=entry, status="blocked", phase=None, waiting_on=blocked.waiting_on, blocked_reason=blocked.reason)
 
     @staticmethod
     async def _cancel_run(runs: Any, thread_id: str, starting: asyncio.Future[Any]) -> None:
@@ -878,7 +1165,7 @@ class WorkBoardService:
             except AgentRunError as exc:
                 detail = getattr(exc.__cause__, "detail", None)
                 if isinstance(detail, Mapping) and detail.get("code") == "approval_pending":
-                    raise _Blocked("A tool approval is open in the item's thread. Approve or reject it there, then start the item again.") from exc
+                    raise _Blocked("A tool approval is open in the item's thread. Approve or reject it there, then start the item again.", stop={"code": "approval_open"}) from exc
                 raise
             deadline = time.monotonic() + self.settings().step_timeout_seconds
             while True:
@@ -897,11 +1184,13 @@ class WorkBoardService:
                 await self._cancel_run(runs, thread_id, starting)
             raise
 
-    async def _ended(self, who: str, status: str, stop_reason: str | None, *, user_id: str, run_id: str) -> str:
+    async def _ended(self, who: str, status: str, stop_reason: str | None, *, user_id: str, run_id: str, replan: bool = False) -> _Blocked:
         """Why a run that did not succeed leaves its item blocked: the model and its error, when known."""
         run = await self._app.state.run_store.get(run_id, user_id=user_id) or {}
         model, error = run.get("model_name"), str(run.get("error") or "").strip()[:500]
-        return f"{who} ended {status}" + (f" ({stop_reason})" if stop_reason else "") + (f" on the model {model}" if model else "") + (f": {error}" if error else ".")
+        name = {"worker": "The worker run", "reviewer": "The reviewer run", "lead": "The lead's planning run"}[who]
+        reason = f"{name} ended {status}" + (f" ({stop_reason})" if stop_reason else "") + (f" on the model {model}" if model else "") + (f": {error}" if error else ".")
+        return _Blocked(reason, replan=replan, stop={"code": "run_failed", "who": who, "status": status, "stop_reason": stop_reason, "model": model, "error": error})
 
     async def _messages(self, runs: Any, thread_id: str) -> list[dict[str, Any]]:
         try:
@@ -922,10 +1211,16 @@ class WorkBoardService:
         seed = self._board_dir(user_id, item["id"]) / "seed"
         if item.get("home_thread_id") and seed.is_dir():
             return item["home_thread_id"], seed
+        # The lead gave a started subtask to another agent, whose own thread takes the files over.
+        before = None if item.get("home_thread_id") else _worked_in(item)
+        taken_over = self._user_data(user_id, before) if before else None
         thread_id = await self._create_thread(runs, item, assistant=assistant, role="home", title=f"{item_key(item)} {item['title']}"[:200], copied_from=copied_from)
         home = self._user_data(user_id, thread_id)
 
         def prepare() -> None:
+            if taken_over is not None and seed.is_dir() and taken_over.is_dir():
+                evidence.snapshot_seed(taken_over, home)
+                return
             if seed.exists():
                 shutil.rmtree(seed)
             if seed_from is not None:
@@ -964,29 +1259,30 @@ class WorkBoardService:
             seed_from = await self._source_dir(user_id, item)
         async with files or nullcontext():
             thread_id, seed = await self._home(runs, user_id, item, assistant=item["assignee"], seed_from=seed_from, copied_from=parent["home_thread_id"] if parent is not None else item.get("source_thread_id"))
-        home = self._user_data(user_id, thread_id)
+            home = self._user_data(user_id, thread_id)
+            if parent is not None and (item.get("home_thread_id") or _worked_in(item)):
+                await self._catch_up(user_id, item, seed=seed, home=home, parent_home=seed_from)
+        item = await self._set(user_id, item_id, status="in_progress", phase="working", waiting_on=None, blocked_reason=None)
         round_no = item.get("review_round") or 0
-        feedback, asked = self._last_feedback(item)
-        # Notes of the owner open a new set of review rounds.
-        last_round = settings.max_review_rounds + (round_no if asked else 0)
-        listing = feedback is None and asked is None or not any(h.get("kind") == "work" for h in item.get("history") or [])
+        listing = self._last_feedback(item) == (None, None) or not finished(_last(item, "work", "continued", "merge_conflict"))
         model = await self._model(user_id, item["assignee"], item, parent)
         reviewer = item.get("reviewer_agent") if settings.max_review_rounds > 0 else None
         limits = await self._limits(user_id, item)
         while True:
-            item = await self._set(user_id, item_id, status="in_progress", phase="working", waiting_on=None, blocked_reason=None)
+            feedback, asked = self._last_feedback(item)
+            said = await self._said_before(user_id, parent["id"], asked) if parent is not None else []
             # After the first round the thread already knows its files.
             listed = await asyncio.to_thread(file_list, home) if listing else None
             status, stop_reason, run_id = await self._run(
                 runs,
                 thread_id=thread_id,
-                message=worker_prompt(item, parent=parent, feedback=feedback, round_no=round_no, siblings=siblings, files=listed, limits=limits, asked=asked),
+                message=worker_prompt(item, parent=parent, feedback=feedback, round_no=round_no, siblings=siblings, files=listed, limits=limits, asked=asked, said=said),
                 recursion_limit=settings.worker_recursion_limit,
                 step_role=WORK_STEP,
                 project_tests=item.get("project_id"),
                 model=model,
             )
-            listing, asked = False, None
+            listing = False
             view = RunView(label=item_key(item), thread_id=thread_id, run_id=run_id, status=status, stop_reason=stop_reason)
             await runs.settle(thread_id=thread_id, run_id=run_id)
             view.verification = await runs.run_verification(thread_id=thread_id, run_id=run_id)
@@ -994,6 +1290,9 @@ class WorkBoardService:
             reply, refused, told = final_text(messages), refused_tools(messages), owner_words(messages)
             view.changed = await asyncio.to_thread(evidence.changed_files, seed, home)
             verdict = (view.verification or {}).get("verdict")
+            # A question ends the run as a success, with the work still undone.
+            request = extract_unanswered_human_input_request(messages) if status == "success" else None
+            question = request["question"][:2000] if request else None
             item = await self._set(
                 user_id,
                 item_id,
@@ -1010,42 +1309,59 @@ class WorkBoardService:
                     "reply": reply[:4000],
                     **({"refused_tools": refused} if refused else {}),
                     **({"told": told} if told else {}),
+                    **({"question": question} if question else {}),
                 },
             )
+            agent = item["assignee"]
             if status == "waiting_for_input":
-                raise _Blocked(f"{item['assignee']} is waiting for your answer in its thread. Answer there, then start the item again.")
+                raise _Blocked(f"{agent} is waiting for your answer in its thread. Answer there, then start the item again.", stop={"code": "asks_in_thread", "agent": agent})
             if status != "success":
-                raise _Blocked(await self._ended("The worker run", status, stop_reason, user_id=user_id, run_id=run_id), replan=status == "timeout" or is_budget_stop(stop_reason))
-            # A question ends the run as a success, with the work still undone.
-            if asked := extract_unanswered_human_input_request(messages):
-                raise _Blocked(f"{item['assignee']} asks: {asked['question'][:2000]}\nAnswer in its thread or add the answer to the item's description, then start the item again.")
+                raise await self._ended("worker", status, stop_reason, user_id=user_id, run_id=run_id, replan=status == "timeout" or is_budget_stop(stop_reason))
+            if question:
+                raise _Blocked(f"{agent} asks: {question}\nAnswer in its thread or add the answer to the item's description, then start the item again.", stop={"code": "asks", "agent": agent, "question": question})
             if not reviewer:
                 if verdict == "failed":
-                    raise _Blocked("The host's checks failed on the written files: " + "; ".join(f"{f.get('path')}: {f.get('error')}" for f in (view.verification or {}).get("files_failing") or [])[:1000], replan=True)
+                    failing = [{"path": f.get("path"), "error": str(f.get("error") or "")[:300]} for f in (view.verification or {}).get("files_failing") or []]
+                    raise _Blocked("The host's checks failed on the written files: " + "; ".join(f"{f['path']}: {f['error']}" for f in failing)[:1000], replan=True, stop={"code": "checks", "files": failing[:20]})
                 await self._finish(runs, user_id, item, view.changed)
                 return
             await self._set(user_id, item_id, status="in_review", phase="reviewing")
-            earlier = self._last_notes(item, "review")
-            told = [*told, *self._owner_notes(item)]
-            decision, notes, review_thread, review_run, extra = await self._review(
-                runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, parent=parent, siblings=siblings, refused=refused, told=told, earlier=earlier
-            )
-            await self._set(user_id, item_id, {"kind": "review", "round": round_no, "agent": reviewer, "thread_id": review_thread, "run_id": review_run, "decision": decision, "notes": notes, **extra})
-            if decision == "APPROVE":
+            review = await self._review(runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, parent=parent, siblings=siblings, refused=refused)
+            item = await self._set(user_id, item_id, {"kind": "review", "round": round_no, **review})
+            if review["decision"] == "APPROVE":
                 await self._finish(runs, user_id, item, view.changed)
                 return
-            if decision is None:
-                raise _Blocked(f"The reviewer {reviewer} gave no verdict. Read its thread, then start the item again.")
-            round_no += 1
-            if round_no > last_round:
-                rounds = f"{settings.max_review_rounds} round{'' if settings.max_review_rounds == 1 else 's'}"
-                reason = f"{reviewer} still asks for changes after {rounds}:\n{notes}"
+            if stopped := self._stopped(item, review, subtask=parent is not None):
                 if parent is not None:
-                    raise _Blocked(reason, replan=True)
-                await self._finish(runs, user_id, item, view.changed, objection=(reason, notes))
+                    raise stopped
+                await self._finish(runs, user_id, item, view.changed, objection=(stopped.reason, review["notes"]))
                 return
-            feedback = notes
-            await self._set(user_id, item_id, review_round=round_no)
+            round_no += 1
+            item = await self._set(user_id, item_id, status="in_progress", phase="working", review_round=round_no)
+
+    def _stopped(self, item: Mapping[str, Any], review: Mapping[str, Any], *, subtask: bool) -> _Blocked | None:
+        """Whether the work ends at this review that asked for changes, and why."""
+        settings, history, still = self.settings(), item.get("history"), standing(item.get("history"))
+        used, reviewer, notes = rounds_used(history), review["agent"], review["notes"]
+        if subtask and any(point["kind"] == ELSEWHERE for point in still):
+            code, reason = "elsewhere", f"{reviewer} found something that this subtask cannot change itself:\n{notes}"
+        elif any(point["tries"] > settings.max_review_rounds for point in still):
+            rounds = settings.max_review_rounds
+            code, reason = "same_point", f"{reviewer} still asks for changes after {rounds} round{'' if rounds == 1 else 's'}:\n{notes}"
+        elif used >= settings.max_work_rounds:
+            code, reason = "rounds", f"{reviewer} still asks for changes after {used} runs of the work:\n{notes}"
+        else:
+            return None
+        # A review without sorted points has only its words, which the reason holds.
+        facts = {"code": code, "agent": reviewer, "rounds": used, "fixed": solved(history, len(still)), "points": still} if review.get("points") else None
+        return _Blocked(reason, replan=True, stop=facts)
+
+    async def _said(self, user_id: str, item_id: str) -> list[dict[str, str]]:
+        """What the owner has said so far about the item and all its subtasks."""
+        item = await self.items.get(item_id, user_id=user_id)
+        if item is None:
+            raise _Blocked("The item was deleted.")
+        return owner_said(item, await self.items.list(user_id=user_id, parent_id=item_id))
 
     async def _limits(self, user_id: str, item: Mapping[str, Any]) -> str | None:
         """What this item's agents cannot run, as this deployment's sandbox, approvals and test grants stand."""
@@ -1058,29 +1374,31 @@ class WorkBoardService:
         return run_limits(shell=shell, tests=tests)
 
     @staticmethod
-    def _last_notes(item: Mapping[str, Any], kind: str) -> str | None:
-        """What the item's last review asked for, when it asked for changes."""
-        last = next((h for h in reversed(item.get("history") or []) if h.get("kind") == kind), {})
-        return last.get("notes") if last.get("decision") == "CHANGES" else None
-
-    @staticmethod
     def _last_feedback(item: Mapping[str, Any]) -> tuple[str | None, str | None]:
-        """What the worker has not answered yet: the notes of a review or a merge, and those of the owner."""
+        """What the worker has not answered yet: the review, the new plan and the merges since it last finished its work, and the owner's notes.
+
+        A run that failed, timed out or asked something has answered nothing.
+        """
         asked: list[str] = []
+        open_notes: list[str] = []
         for entry in reversed(item.get("history") or []):
             kind = entry.get("kind")
+            if finished(entry) or kind == "taken" or (kind == "review" and entry.get("decision") == "APPROVE"):
+                break
             if kind == "feedback":
                 asked.insert(0, entry.get("notes") or "")
-            elif kind == "work" or (kind == "review" and entry.get("decision") != "CHANGES"):
-                break
-            elif kind in ("review", "merge_conflict"):
-                return entry.get("notes"), "\n\n".join(asked) or None
-        return None, "\n\n".join(asked) or None
-
-    @staticmethod
-    def _owner_notes(item: Mapping[str, Any]) -> list[str]:
-        """Everything the owner asked for when they sent the item back."""
-        return [h["notes"] for h in item.get("history") or [] if h.get("kind") == "feedback" and h.get("notes")]
+                continue
+            if kind == "continued":
+                note = "The lead has changed the plan since then. Read above what to do now; your files hold what you had, and the results that were merged in the meantime."
+                if entry.get("from"):
+                    note = f"This subtask was with the agent `{entry['from']}` until now. Its work is in your files. Its last reply was:\n{(_last(item, 'work').get('reply') or '(no reply)')[:2000]}"
+            elif kind == "merge_conflict" or (kind == "review" and entry.get("decision") == "CHANGES"):
+                note = review_text(entry)
+            else:
+                continue
+            if note not in open_notes:
+                open_notes.insert(0, note)
+        return "\n\n".join(open_notes) or None, "\n\n".join(asked) or None
 
     @staticmethod
     def _unplanned_notes(item: Mapping[str, Any]) -> str | None:
@@ -1102,6 +1420,8 @@ class WorkBoardService:
         """
         reason, notes = objection or (None, None)
         item_id, entry = item["id"], {"changed": changed[:200], **({"objection": notes} if objection else {})}
+        if objection and (still := blocking(_last(item, *REVIEWS).get("points"))):
+            entry["objection_points"] = still
         if item.get("home_thread_id"):
             home = self._user_data(user_id, item["home_thread_id"])
             if deleted := await asyncio.to_thread(lambda: [rel for rel in entry["changed"] if not (home / rel).is_file()]):
@@ -1110,6 +1430,10 @@ class WorkBoardService:
         if item.get("parent_id") is not None or (unattended and not item.get("source_thread_id")):
             await self._set(user_id, item_id, {"kind": "done", **entry}, status="done", phase=None, waiting_on=None)
             return
+        if points := await self._small_points(user_id, item):
+            entry["points"] = points
+        if await self._limits(user_id, item) == run_limits(shell=False, tests=False):
+            entry["not_run"] = True
         await self._set(user_id, item_id, {"kind": "ready", **entry}, status="blocked", phase=None, waiting_on=ACCEPTANCE, blocked_reason=reason)
         if not unattended:
             return
@@ -1120,6 +1444,20 @@ class WorkBoardService:
             # The result is safe in the item, so the owner decides like for any other.
             logger.warning("Work board item %s could not deliver its result by itself", item_id, exc_info=True)
             await self._set(user_id, item_id, blocked_reason=f"The result could not go into the conversation by itself: {getattr(exc, 'detail', None) or exc}")
+
+    async def _small_points(self, user_id: str, item: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The points that did not block a result, for its owner to pick from.
+
+        They come from the last review of each part, a part taken as it is
+        included, without those that the owner has sent back.
+        """
+        back = "\n".join(h.get("notes") or "" for h in item.get("history") or [] if h.get("kind") == "feedback")
+        found = []
+        for part in (*await self.items.list(user_id=user_id, parent_id=item["id"], statuses=("done",)), item):
+            for point in [*small(_last(part, "review").get("points")), *(_last(part, "taken").get("points") or []), *small(_last(part, "combined_review").get("points"))]:
+                if point["problem"] not in back:
+                    found.append({**{k: v for k, v in point.items() if k not in ("tries", "again")}, "key": item_key(part)})
+        return found[:40]
 
     async def _review(
         self,
@@ -1135,35 +1473,57 @@ class WorkBoardService:
         parent: Mapping[str, Any] | None = None,
         siblings: list[str] | None = None,
         refused: list[str] | None = None,
-        told: list[str] | None = None,
-        earlier: str | None = None,
-    ) -> tuple[str | None, str, str, str, dict[str, Any]]:
+        kind: str = "review",
+    ) -> dict[str, Any]:
+        """Run the reviewer; returns the history entry of its review, without the kind. Raises _Blocked without a decision."""
         thread_id = await self._create_thread(runs, item, assistant=reviewer, role="review", title=f"Review {item_key(item)}", copied_from=item["home_thread_id"])
         target = self._user_data(user_id, thread_id)
+        earlier, noted = standing(item.get("history"), kind), remarks(item.get("history"), kind)
 
         def prepare() -> None:
             evidence.snapshot_seed(home, target)
             brief = target / _REVIEW_BRIEF
             brief.parent.mkdir(parents=True, exist_ok=True)
-            brief.write_text(review_brief(item, worker_reply=reply, view=view, seed_dir=seed, user_data=home, refused=refused, told=told, earlier=earlier), encoding="utf-8", newline="\n")
+            brief.write_text(review_brief(item, worker_reply=reply, view=view, seed_dir=seed, user_data=home, refused=refused, earlier=earlier, noted=noted), encoding="utf-8", newline="\n")
 
         await asyncio.to_thread(prepare)
         present = await asyncio.to_thread(lambda: [rel for rel in view.changed if (target / rel).is_file()])
-        status, stop_reason, run_id = await self._run(
-            runs,
-            thread_id=thread_id,
-            message=review_prompt(item, present, parent=parent, siblings=siblings, limits=await self._limits(user_id, item), earlier=earlier is not None),
-            recursion_limit=self.settings().reviewer_recursion_limit,
-            step_role=READ_STEP,
-            project_tests=item.get("project_id"),
-            model=await self._model(user_id, reviewer, item, parent),
-        )
-        if status != "success":
-            raise _Blocked(await self._ended("The reviewer run", status, stop_reason, user_id=user_id, run_id=run_id))
-        messages = await self._messages(runs, thread_id)
-        decision, notes = parse_review(final_text(messages))
-        blocked = refused_tools(messages)
-        return decision, notes, thread_id, run_id, {"refused_tools": blocked} if blocked else {}
+        said = await self._said(user_id, (parent or item)["id"])
+        message = review_prompt(item, present, parent=parent, siblings=siblings, limits=await self._limits(user_id, item), earlier=bool(earlier), said=said)
+        for _ in range(2):
+            status, stop_reason, run_id = await self._run(
+                runs,
+                thread_id=thread_id,
+                message=message,
+                recursion_limit=self.settings().reviewer_recursion_limit,
+                step_role=READ_STEP,
+                project_tests=item.get("project_id"),
+                model=await self._model(user_id, reviewer, item, parent),
+            )
+            if status != "success":
+                raise await self._ended("reviewer", status, stop_reason, user_id=user_id, run_id=run_id)
+            messages = await self._messages(runs, thread_id)
+            text, error = final_text(messages), "there is no ```points block"
+            try:
+                decision, notes, points = parse_review(text)
+            except ValueError as exc:
+                decision, notes, points, error = None, text[:MAX_NOTES], None, str(exc)
+            if decision is not None:
+                break
+            message = f"Your answer could not be read: {error}. Reply again with all your points in a valid ```points block."
+        entry: dict[str, Any] = {"agent": reviewer, "thread_id": thread_id, "run_id": run_id, "decision": decision, "notes": notes}
+        if points is not None:
+            entry["points"] = count_tries(points, earlier)
+            entry["notes"] = points_text(blocking(points) or points)[:MAX_NOTES]
+        elif decision == "CHANGES":
+            entry["tries"] = 1 + max((point["tries"] for point in earlier), default=0)
+        if blocked := refused_tools(messages):
+            entry["refused_tools"] = blocked
+        if decision is None:
+            await self._set(user_id, item["id"], {"kind": kind, **entry})
+            what = " on the combined result" if kind == "combined_review" else ""
+            raise _Blocked(f"The reviewer {reviewer} gave no verdict{what}. Read its thread, then start the item again.", stop={"code": "no_verdict", "agent": reviewer})
+        return entry
 
     async def _run_team_item(self, runs: Any, user_id: str, item: dict[str, Any]) -> None:
         settings = self.settings()
@@ -1184,19 +1544,23 @@ class WorkBoardService:
         replans, objection = 0, None
         stuck, question = self._open_question(item, children) if settings.max_replans else (None, None)
         while True:
+            if stuck is not None or asked is not None:
+                await self._merge_finished(user_id, item["id"])
             if stuck is not None:
                 replans += 1
                 children = await self.items.list(user_id=user_id, parent_id=item["id"])
-                message = replan_prompt(item, team, members, limit, parallel, blocked=stuck, subtasks=children, question=question, limits=limits, asked=asked)
+                message = replan_prompt(item, team, members, limit, parallel, blocked=stuck, subtasks=children, question=question, limits=limits, asked=asked, said=await self._said_before(user_id, item["id"], asked))
                 try:
                     await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=message, stuck=stuck)
                 except _Blocked as failed:
-                    raise _Blocked(f"Subtask {item_key(stuck)} is blocked: {stuck['blocked_reason']}\n{failed.reason}") from failed
+                    stop = {**failed.stop, "key": item_key(stuck)} if failed.stop else None
+                    raise _Blocked(f"Subtask {item_key(stuck)} is blocked: {stuck['blocked_reason']}\n{failed.reason}", stop=stop) from failed
                 question = asked = None
             elif asked is not None:
-                last = next((h for h in reversed(item.get("history") or []) if h.get("kind") in ("planned", "replanned", "combined_review")), {})
-                notes = last.get("notes") if last.get("decision") == "CHANGES" else None
-                await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=integration_prompt(item, team, members, limit, parallel, notes=notes, limits=limits, asked=asked))
+                last = _last(item, "planned", "replanned", "combined_review")
+                notes = review_text(last) if last.get("decision") == "CHANGES" else None
+                message = integration_prompt(item, team, members, limit, parallel, notes=notes, limits=limits, asked=asked, said=await self._said_before(user_id, item["id"], asked))
+                await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=message)
                 asked = None
             stuck = await self._run_subtasks(runs, user_id, item, parallel=parallel, may_replan=replans < settings.max_replans)
             if stuck is not None:
@@ -1205,11 +1569,17 @@ class WorkBoardService:
             if notes is None:
                 break
             if replans >= settings.max_replans:
-                objection = f"{reviewer} asks for changes in the combined result:\n{notes}", notes
+                objection = f"{reviewer} asks for changes in the combined result:\n{notes[:MAX_NOTES]}", notes[:MAX_NOTES]
                 break
             replans += 1
-            await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=integration_prompt(item, team, members, limit, parallel, notes=notes, limits=limits))
+            message = integration_prompt(item, team, members, limit, parallel, notes=notes, limits=limits, said=await self._said(user_id, item["id"]))
+            await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=message)
+        item = await self._own(user_id, item["id"])
         await self._finish(runs, user_id, item, await asyncio.to_thread(evidence.changed_files, seed, parent_home), objection=objection)
+
+    async def _said_before(self, user_id: str, item_id: str, asked: str | None) -> list[dict[str, str]]:
+        """The owner's words without the notes that a prompt has under a heading of their own."""
+        return [word for word in await self._said(user_id, item_id) if f"\n\n{word['text']}\n\n" not in f"\n\n{asked or ''}\n\n"]
 
     async def _team(self, user_id: str, item: Mapping[str, Any], children: list[dict[str, Any]]) -> dict[str, Any]:
         """The assigned team, or for a proposal with parts the agents of these parts, led by the item's own agent."""
@@ -1237,10 +1607,9 @@ class WorkBoardService:
                 if parent is None:
                     raise _Blocked("The item was deleted.")
                 children = await self.items.list(user_id=user_id, parent_id=item["id"])
-                merged = {h.get("subtask") for h in parent.get("history") or [] if h.get("kind") == "merged"}
                 started = [child["id"] for child in running.values()]
-                # An unmerged subtask can be done: the Gateway may stop between its approval and its merge.
-                still_open = [c for c in children if c["status"] not in ("done", "cancelled") or (c["status"] == "done" and c["id"] not in merged and c.get("home_thread_id"))]
+                unmerged = {c["id"] for c in _unmerged(parent, children)}
+                still_open = [c for c in children if c["status"] not in ("done", "cancelled") or c["id"] in unmerged]
                 open_ids = {c["id"] for c in still_open}
                 for position, child in enumerate(still_open):
                     waits_for = {c["id"] for c in still_open[:position]} if child.get("depends_on") is None else open_ids.intersection(child["depends_on"])
@@ -1264,17 +1633,19 @@ class WorkBoardService:
                         blocked.append((child, _Blocked(f"The board step failed: {exc}")))
                     else:
                         continue
-                    await self._block(user_id, child["id"], blocked[-1][1].reason, blocked[-1][1].waiting_on)
+                    await self._block(user_id, child["id"], blocked[-1][1])
         except BaseException:
             for task in running:
                 task.cancel()
             await asyncio.gather(*running, return_exceptions=True)
             raise
         if not blocked:
+            if still_open:
+                raise _Blocked("The open subtasks wait for each other: " + ", ".join(item_key(c) for c in still_open))
             return None
         if may_replan and all(exc.replan for _, exc in blocked):
             return await self.items.get(blocked[0][0]["id"], user_id=user_id)
-        raise _Blocked("\n".join(f"Subtask {item_key(child)} is blocked: {exc.reason}" for child, exc in blocked), "subtask") from blocked[0][1]
+        raise _subtasks_blocked([(child, exc.reason) for child, exc in blocked]) from blocked[0][1]
 
     @staticmethod
     def _subtask_phase(running: list[dict[str, Any]]) -> str:
@@ -1291,7 +1662,38 @@ class WorkBoardService:
             if not conflicts:
                 return
             child = await self.items.get(child["id"], user_id=user_id)
-        raise _Blocked("Its changes kept clashing with other subtasks in: " + ", ".join(conflicts[:20]), replan=True)
+        raise _Blocked("Its changes kept clashing with other subtasks in: " + ", ".join(conflicts[:20]), replan=True, stop={"code": "clash", "files": conflicts[:20]})
+
+    async def _merge_finished(self, user_id: str, item_id: str) -> None:
+        """Merge what is done but not merged yet, so that the lead plans on it. A subtask that clashes is open again."""
+        parent = await self._own(user_id, item_id)
+        for child in _unmerged(parent, await self.items.list(user_id=user_id, parent_id=item_id)):
+            if await self._merge_subtask(user_id, child["id"], parent=parent, files=asyncio.Lock(), last=False):
+                await self._set(user_id, child["id"], status="todo", phase=None)
+
+    async def _catch_up(self, user_id: str, child: Mapping[str, Any], *, seed: Path, home: Path, parent_home: Path) -> None:
+        """Give a subtask that goes on the results that were merged since it stopped. The caller holds the parent's files."""
+        if _open_clash(child) and await asyncio.to_thread((home / _MERGE_UPLOADS).exists):
+            # Its own version of the files that clashed is only there, until the worker has put its change back.
+            return
+        ahead = await asyncio.to_thread(evidence.changed_files, seed, parent_home)
+        if not ahead:
+            return
+        changed = await asyncio.to_thread(evidence.changed_files, seed, home)
+        conflicts = await asyncio.to_thread(evidence.merge_conflicts, changed, ahead, home, parent_home)
+        await self._move(user_id, child["id"], seed=seed, home=home, parent_home=parent_home, changed=changed, ahead=ahead, conflicts=conflicts)
+
+    async def _move(self, user_id: str, child_id: str, *, seed: Path, home: Path, parent_home: Path, changed: list[str], ahead: list[str], conflicts: list[str]) -> None:
+        """Move a subtask's copy onto the parent's current files, and tell its worker what clashed."""
+        if conflicts:
+            # Written before the files move, so that the worker always hears of it. A Gateway
+            # that ends in between leaves the clash to the next start or the next merge.
+            notes = conflict_notes(conflicts, [rel for rel in conflicts if not (home / rel).is_file()])
+            await self._set(user_id, child_id, {"kind": "merge_conflict", "files": conflicts[:200], "notes": notes[:6000]}, status="in_progress", phase="working", review_round=0)
+        try:
+            await await_drained(asyncio.to_thread(rebase_subtask, seed, home, parent_home, changed=changed, ahead=ahead, conflicts=conflicts))
+        except evidence.SeedTooLargeError as exc:
+            raise _Blocked(f"The merged files are too large to copy: {exc}") from exc
 
     async def _merge_subtask(self, user_id: str, child_id: str, *, parent: dict[str, Any], files: asyncio.Lock, last: bool) -> list[str]:
         """Copy an approved subtask's changes into the parent, or return the files that clash.
@@ -1315,13 +1717,7 @@ class WorkBoardService:
                 return []
             if last:
                 return conflicts
-            # Reopen it first: a stop before the files move only repeats this step.
-            notes = conflict_notes(conflicts, [rel for rel in conflicts if not (home / rel).is_file()])
-            await self._set(user_id, child_id, {"kind": "merge_conflict", "files": conflicts[:200], "notes": notes[:6000]}, status="in_progress", phase="working", review_round=0)
-            try:
-                await await_drained(asyncio.to_thread(rebase_subtask, seed, home, parent_home, changed=changed, ahead=ahead, conflicts=conflicts))
-            except evidence.SeedTooLargeError as exc:
-                raise _Blocked(f"The merged files are too large to copy: {exc}") from exc
+            await self._move(user_id, child_id, seed=seed, home=home, parent_home=parent_home, changed=changed, ahead=ahead, conflicts=conflicts)
             return conflicts
 
     async def _review_combined(self, runs: Any, user_id: str, item_id: str, *, reviewer: str | None, seed: Path, home: Path) -> str | None:
@@ -1339,18 +1735,13 @@ class WorkBoardService:
         await self._set(user_id, item_id, status="in_review", phase="reviewing")
         view = RunView(label=item_key(item), thread_id=item["home_thread_id"], status="success")
         view.changed = await asyncio.to_thread(evidence.changed_files, seed, home)
-        replies, told = [], []
+        replies = []
         for child in await self.items.list(user_id=user_id, parent_id=item_id, statuses=("done",)):
-            work = next((h for h in reversed(child.get("history") or []) if h.get("kind") == "work"), {})
-            replies.append(f"### {item_key(child)} {child['title']} (`{child['assignee']}`)\n{work.get('reply') or '(no reply)'}")
-            told += [*(work.get("told") or []), *self._owner_notes(child)]
-        told += self._owner_notes(item)
+            replies.append(f"### {item_key(child)} {child['title']} (`{child['assignee']}`)\n{_last(child, 'work').get('reply') or '(no reply)'}")
         reply = "Several agents did this item in parallel, one subtask each. Check that their results work together.\n\n" + "\n\n".join(replies)
-        decision, notes, thread_id, run_id, extra = await self._review(runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, told=told, earlier=self._last_notes(item, "combined_review"))
-        await self._set(user_id, item_id, {"kind": "combined_review", "agent": reviewer, "thread_id": thread_id, "run_id": run_id, "decision": decision, "notes": notes, **extra})
-        if decision is None:
-            raise _Blocked(f"The reviewer {reviewer} gave no verdict on the combined result. Read its thread, then start the item again.")
-        return notes or "(no notes)" if decision == "CHANGES" else None
+        review = await self._review(runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, kind="combined_review")
+        await self._set(user_id, item_id, {"kind": "combined_review", **review})
+        return review_text(review) or "(no notes)" if review["decision"] == "CHANGES" else None
 
     @staticmethod
     def _open_question(item: Mapping[str, Any], subtasks: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None]:
@@ -1361,7 +1752,7 @@ class WorkBoardService:
         return next(((s, last["question"]) for s in subtasks if s["id"] == last.get("subtask") and s["status"] == "blocked"), (None, None))
 
     async def _plan(self, runs: Any, user_id: str, item: dict[str, Any], *, team: Mapping[str, Any], members: list[Mapping[str, str]], thread_id: str, message: str, stuck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """Runs the lead and stores its plan; with ``stuck`` it replaces every open subtask.
+        """Runs the lead and stores its plan; with ``stuck`` it changes the plan of everything unfinished.
 
         Returns all subtasks of the item in the order they run.
         """
@@ -1371,35 +1762,79 @@ class WorkBoardService:
         for attempt in (1, 2):
             status, stop_reason, run_id = await self._run(runs, thread_id=thread_id, message=message, recursion_limit=self.settings().reviewer_recursion_limit, step_role=READ_STEP, model=model)
             if status != "success":
-                raise _Blocked(await self._ended("The lead's planning run", status, stop_reason, user_id=user_id, run_id=run_id))
+                raise await self._ended("lead", status, stop_reason, user_id=user_id, run_id=run_id)
             reply = final_text(await self._messages(runs, thread_id))
             needs = _NEEDS_USER.findall(reply) if stuck and not _SUBTASKS.search(reply) else []
             if needs:
                 question = needs[-1].strip()[:2000]
                 await self._set(user_id, item["id"], {"kind": "needs_user", "run_id": run_id, "subtask": stuck["id"], "key": item_key(stuck), "question": question})
-                raise _Blocked(f"The lead needs you before it can plan again: {question}")
+                raise _Blocked(f"The lead needs you before it can plan again: {question}", stop={"code": "lead_asks", "question": question})
             try:
-                plan = parse_subtasks(reply, names, limit, parallel=parallel)
+                if stuck:
+                    children = await self.items.list(user_id=user_id, parent_id=item["id"])
+                    unfinished = [c for c in children if c["status"] not in ("done", "cancelled")]
+                    order, dropped = parse_replan(reply, names, limit, unfinished, parallel=parallel)
+                    if not order and not any(c["status"] == "done" for c in children):
+                        raise ValueError("it leaves nothing to do")
+                else:
+                    plan = parse_subtasks(reply, names, limit, parallel=parallel)
             except ValueError as exc:
                 error = str(exc)
                 await self._set(user_id, item["id"], {"kind": "plan_rejected", "attempt": attempt, "run_id": run_id, "error": error})
                 message = f"Your plan was rejected: {error}. Reply again with a valid ```subtasks block."
                 continue
-            replaced = [c for c in await self.items.list(user_id=user_id, parent_id=item["id"]) if c["status"] not in ("done", "cancelled")] if stuck else []
-            added = await self.items.write_plan(
-                item["id"],
-                user_id=user_id,
-                subtasks=[{**entry, "assignee_kind": "agent", "reviewer_agent": team.get("reviewer_agent")} for entry in plan],
-                replaces=[c["id"] for c in replaced],
-            )
+            by_team = {"assignee_kind": "agent", "reviewer_agent": team.get("reviewer_agent")}
+            if stuck:
+                added = await self._change_plan(user_id, item["id"], unfinished, order, dropped, by_team=by_team, stuck=stuck, run_id=run_id)
+            else:
+                added = await self.items.write_plan(item["id"], user_id=user_id, subtasks=[{**entry, **by_team} for entry in plan])
             if added is None:
                 raise _Blocked("The item was deleted.")
-            entry = {"kind": "planned", "run_id": run_id, "subtasks": [{"id": c["id"], "key": item_key(c), "title": c["title"], "assignee": c["assignee"]} for c in added]}
-            if stuck:
-                entry.update(kind="replanned", key=item_key(stuck), reason=(stuck.get("blocked_reason") or "")[:1000], replaced=[item_key(c) for c in replaced])
-            await self._set(user_id, item["id"], entry)
+            if not stuck:
+                await self._set(user_id, item["id"], {"kind": "planned", "run_id": run_id, "subtasks": _planned(added)})
             return await self.items.list(user_id=user_id, parent_id=item["id"])
-        raise _Blocked(f"The lead's plan was rejected twice: {error}")
+        raise _Blocked(f"The lead's plan was rejected twice: {error}", stop={"code": "plan_rejected", "error": error})
+
+    async def _change_plan(
+        self, user_id: str, item_id: str, unfinished: list[dict[str, Any]], order: list[dict[str, Any]], dropped: dict[str, str], *, by_team: Mapping[str, Any], stuck: Mapping[str, Any], run_id: str
+    ) -> list[dict[str, Any]] | None:
+        """Store what the lead changed: the unfinished subtasks go on as the ones they are."""
+        parts = {part["id"]: part for part in unfinished}
+        for entry in order:
+            if entry["id"] is None:
+                entry["fields"].update(by_team)
+            elif "assignee" in entry["fields"]:
+                # A thread belongs to one agent; ``_home`` makes a new one with the same files.
+                entry["fields"]["home_thread_id"] = None
+
+        def history(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+            added = {number: row for number, (row, entry) in enumerate(zip(rows, order, strict=True), 1) if entry["id"] is None}
+            entries = {}
+            for number, entry in enumerate(order, 1):
+                part = parts.get(entry["id"] or "")
+                if part is None or (part["status"] != "blocked" and not entry["fields"]):
+                    continue
+                waits = range(1, number) if entry["after"] is None else entry["after"]
+                note = {"kind": "continued", "files": len(_last(part, "work").get("changed") or []), "before": [item_key(added[n]) for n in waits if n in added]}
+                if "assignee" in entry["fields"]:
+                    note |= {"from": _last(part, "work").get("agent") or part["assignee"], **({"thread_id": part["home_thread_id"]} if part.get("home_thread_id") else {})}
+                entries[part["id"]] = note
+            entries[item_id] = {
+                "kind": "replanned",
+                "run_id": run_id,
+                "key": item_key(stuck),
+                "reason": (stuck.get("blocked_reason") or "")[:1000],
+                "kept": [item_key(parts[entry["id"]]) for entry in order if entry["id"] and (parts[entry["id"]].get("home_thread_id") or _worked_in(parts[entry["id"]]))],
+                "dropped": [{"key": item_key(parts[part_id]), "reason": reason} for part_id, reason in dropped.items()],
+                "subtasks": _planned(list(added.values())),
+            }
+            return entries
+
+        return await self.items.revise_plan(item_id, user_id=user_id, order=order, dropped=dropped, history=history)
+
+
+def _planned(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [{"id": c["id"], "key": item_key(c), "title": c["title"], "assignee": c["assignee"]} for c in rows]
 
 
 def get_work_board_service(app: Any) -> WorkBoardService:

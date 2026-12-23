@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from vassilflow.config.app_config import peek_loaded_app_config
+from vassilflow.constants import BROWSER_FRAMES_DIRNAME, MCP_INTERNAL_DIRNAME, TOOL_RESULTS_DIRNAME
 from vassilflow.harness_search import overlay, surface
 from vassilflow.harness_search.selection import RunView
 
@@ -36,6 +38,7 @@ MAX_DIFF_BYTES = 2 * 1024 * 1024
 MAX_DIFF_LINES = 4_000
 _MAX_CHANGES_MD = 120_000
 _SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv", "venv"})
+_INTERNAL_DIRS = frozenset({TOOL_RESULTS_DIRNAME, BROWSER_FRAMES_DIRNAME, MCP_INTERNAL_DIRNAME})
 
 
 class SeedTooLargeError(ValueError):
@@ -46,14 +49,25 @@ class UnsafeTargetError(ValueError):
     """A changed file cannot go where it belongs. Nothing was written."""
 
 
-def iter_files(root: Path) -> Iterable[Path]:
-    """Every regular file below ``root``. Links are left out: they may lead out of it."""
+def _internal_dirs() -> frozenset[str]:
+    """Folders directly below a section that the harness writes for itself, such as stored tool outputs."""
+    config = peek_loaded_app_config()
+    return _INTERNAL_DIRS | {config.tool_output.storage_subdir} if config else _INTERNAL_DIRS
+
+
+def iter_files(root: Path, *, internal: bool = False) -> Iterable[Path]:
+    """Every regular file below the section ``root``; the harness's own only with ``internal``.
+
+    Links are left out: they may lead out of it.
+    """
     if not root.is_dir():
         return
+    own = frozenset() if internal else _internal_dirs()
     found: list[Path] = []
     for folder, folders, names in os.walk(root):
         # An installed package tree can hold far more files than the work itself.
-        folders[:] = [name for name in folders if name not in _SKIP_DIRS and not os.path.isjunction(Path(folder, name))]
+        skip = _SKIP_DIRS | own if Path(folder) == root else _SKIP_DIRS
+        folders[:] = [name for name in folders if name not in skip and not os.path.isjunction(Path(folder, name))]
         found += [Path(folder, name) for name in names if name not in _SKIP_DIRS]
     yield from (path for path in sorted(found) if path.is_file() and not path.is_symlink())
 
@@ -64,7 +78,8 @@ def snapshot_seed(user_data_dir: Path, dest: Path) -> dict[str, int]:
     plan: list[tuple[Path, Path]] = []
     for section in SEED_SECTIONS:
         root = user_data_dir / section
-        for path in iter_files(root):
+        # A task may point at a tool output that was stored in the source thread.
+        for path in iter_files(root, internal=True):
             rel = path.relative_to(root)
             if section == "uploads" and rel.parts and rel.parts[0] == overlay.SKILLS_UPLOAD_SUBDIR:
                 continue
@@ -101,7 +116,10 @@ def _digest(path: Path) -> str:
 
 
 def changed_files(seed_dir: Path, user_data_dir: Path) -> list[str]:
-    """Paths (``workspace/...`` or ``outputs/...``) that differ from the freeze, deletions included."""
+    """Paths (``workspace/...`` or ``outputs/...``) that differ from the freeze, deletions included.
+
+    Files the harness keeps for itself are no work of the agent and never count.
+    """
     out: list[str] = []
     for section in ("workspace", "outputs"):
         before = {p.relative_to(seed_dir / section).as_posix(): p for p in iter_files(seed_dir / section)}

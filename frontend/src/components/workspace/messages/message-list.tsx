@@ -380,6 +380,7 @@ export function MessageList({
   onReloadApprovalMetadata,
   waitingForInputRunIds = new Set<string>(),
   onSubmitApproval,
+  onDoWorkHere,
   onBranchTurn,
   canRegenerate = false,
   activeRunId,
@@ -430,6 +431,8 @@ export function MessageList({
     request: HitlApprovalRequest,
     responses: HitlApprovalResponse[],
   ) => HumanInputSubmitResult | Promise<HumanInputSubmitResult>;
+  /** Asks the agent of this chat to do a dropped work proposal itself. */
+  onDoWorkHere?: (title: string) => void;
   onBranchTurn?: (
     messageId: string,
     messageIds: string[],
@@ -1723,6 +1726,7 @@ export function MessageList({
                       superseded={
                         workProposalGroups.get(group.proposal.id) !== groupIndex
                       }
+                      onDoHere={thread.isLoading ? undefined : onDoWorkHere}
                     />
                     {renderTokenUsage({
                       messages: group.messages,

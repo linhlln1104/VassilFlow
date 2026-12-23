@@ -11,6 +11,7 @@ import {
   fetchWorkItems,
   redoWorkItem,
   startWorkItem,
+  takeWorkPart,
   updateWorkItem,
   WorkFilesChangedError,
 } from "@/core/work-board/api";
@@ -62,11 +63,29 @@ describe("work board api", () => {
     );
   });
 
+  it("sends a start with a body only when it also sets the acceptance", async () => {
+    mockedFetch.mockImplementation(async () => jsonResponse({ id: "a" }));
+    await startWorkItem("a");
+    await startWorkItem("a", { acceptance: false });
+    expect(mockedFetch.mock.calls).toEqual([
+      ["/api/work/items/a/start", { method: "POST" }],
+      [
+        "/api/work/items/a/start",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: '{"acceptance":false}',
+        },
+      ],
+    ]);
+  });
+
   it("sends the user's decisions", async () => {
     mockedFetch.mockImplementation(async () => jsonResponse({ id: "a" }));
     await acceptWorkItem("a", { keepBoth: true });
     await redoWorkItem("a", "Shorter, please");
     await declineWorkItem("a");
+    await takeWorkPart("a/b");
     expect(
       mockedFetch.mock.calls.map(([url, init]) => [
         url,
@@ -77,6 +96,7 @@ describe("work board api", () => {
       ["/api/work/items/a/accept", "POST", { keep_both: true }],
       ["/api/work/items/a/redo", "POST", { notes: "Shorter, please" }],
       ["/api/work/items/a/decline", "POST", null],
+      ["/api/work/items/a%2Fb/take", "POST", null],
     ]);
   });
 

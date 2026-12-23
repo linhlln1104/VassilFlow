@@ -146,6 +146,22 @@ def test_ids_stay_anonymous_and_the_replies_are_parsed_strictly():
 # -- evidence --------------------------------------------------------------------
 
 
+def test_the_harness_own_files_are_no_changes_of_an_agent(tmp_path, monkeypatch):
+    seed, home = tmp_path / "seed", tmp_path / "home"
+    (seed / "outputs" / ".tool-results").mkdir(parents=True)
+    (seed / "outputs" / ".tool-results" / "old.txt").write_text("earlier output", encoding="utf-8")
+    own = ("outputs/.tool-results/grep-1.txt", "outputs/.browser-frames/1.png", "workspace/.mcp/tmp/x.log", "outputs/spill/bash-1.txt")
+    # The same name deeper in the tree is the agent's folder.
+    for rel in (*own, "outputs/report.md", "workspace/app/spill/a.txt"):
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / rel).write_text("x", encoding="utf-8")
+    assert evidence.changed_files(seed, home) == ["workspace/app/spill/a.txt", "outputs/report.md", "outputs/spill/bash-1.txt"]
+    monkeypatch.setattr(evidence, "peek_loaded_app_config", lambda: SimpleNamespace(tool_output=SimpleNamespace(storage_subdir="spill")))
+    assert evidence.changed_files(seed, home) == ["workspace/app/spill/a.txt", "outputs/report.md"]
+    # A task may point at a stored output, so the copy that agents start from keeps it.
+    assert evidence.snapshot_seed(home, tmp_path / "copy")["files"] == 6
+
+
 def test_rollouts_start_from_the_freeze_and_report_only_their_own_changes(tmp_path):
     source = tmp_path / "source"
     (source / "workspace" / "app").mkdir(parents=True)
@@ -779,6 +795,8 @@ async def test_an_accepted_result_enters_the_conversation_as_files_and_a_turn(st
     source = await runs.create_thread(thread_id="hs-accept")
     first = await runs.start(thread_id=source, input={"messages": [{"role": "user", "content": "hello"}]})
     assert (await runs.wait(thread_id=source, run_id=first.run_id, timeout=10)).status == "success"
+    # The run shows its status before it lets the thread go, and a delivery needs the thread.
+    await runs.settle(thread_id=source, run_id=first.run_id)
     data = _source_files(user_id, source)
     (data / "workspace" / "old.css").write_text("p{}", encoding="utf-8")
     service = HarnessSearchService()
@@ -802,6 +820,7 @@ async def test_an_accepted_result_enters_the_conversation_as_files_and_a_turn(st
     # The conversation goes on from there.
     after = await runs.start(thread_id=source, input={"messages": [{"role": "user", "content": "thanks"}]})
     assert (await runs.wait(thread_id=source, run_id=after.run_id, timeout=10)).status == "success"
+    await runs.settle(thread_id=source, run_id=after.run_id)
     # A second result gets a turn of its own, and may be an answer without files.
     second = await _finished(service, user_id, source, files={}, answer="Only words.")
     await service.deliver(request, user_id, second, "agg1")

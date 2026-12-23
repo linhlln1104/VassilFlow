@@ -18,6 +18,8 @@ import {
   formatTokens,
   isItemActive,
   usageModels,
+  waitOf,
+  workAttempts,
 } from "@/core/work-board/board";
 import type {
   WorkItem,
@@ -26,6 +28,7 @@ import type {
 } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
 
+import { latestAttemptSummary } from "./work-item-attempts";
 import { WorkStateBadge } from "./work-item-state";
 
 const PRIORITY_ICONS: Record<WorkItemPriority, LucideIcon> = {
@@ -169,6 +172,58 @@ export function WorkItemCardBody({
       <span className="text-muted-foreground text-xs">
         {card.updated(formatTimeAgo(item.updated_at, locale))}
       </span>
+    </div>
+  );
+}
+
+export interface WorkSubtaskCardProps {
+  item: WorkItem;
+  parent: Pick<WorkItem, "key" | "status" | "waiting_on">;
+  assigneeName: string | null;
+  /** The unfinished subtasks this one waits for. */
+  after: readonly Pick<WorkItem, "key">[];
+  agentNames: ReadonlyMap<string, string>;
+}
+
+/** The smaller body of a subtask's card: whose part it is and how far it got. */
+export function WorkSubtaskCardBody({
+  item,
+  parent,
+  assigneeName,
+  after,
+  agentNames,
+}: WorkSubtaskCardProps) {
+  const { t } = useI18n();
+  const w = t.workBoard;
+  // The badge already tells of a first attempt that is still running.
+  const latest =
+    workAttempts(item.history).length > 0
+      ? latestAttemptSummary(item, agentNames, t)
+      : null;
+  const next =
+    item.status !== "todo"
+      ? null
+      : waitOf(parent) === "approval"
+        ? w.card.afterApproval(parent.key)
+        : after.length > 0
+          ? w.card.waitsFor(after.map((other) => other.key).join(", "))
+          : null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-muted-foreground text-xs">
+        <span className="font-mono">{item.key}</span>
+        {" · "}
+        {w.card.partOf(parent.key)}
+      </span>
+      <p className="line-clamp-2 text-sm break-words">{item.title}</p>
+      {(item.status === "blocked" || isItemActive(item)) && (
+        <WorkStateBadge item={item} />
+      )}
+      <div className="text-muted-foreground flex min-w-0 flex-col gap-1 text-xs">
+        <AssigneeLabel item={item} name={assigneeName} />
+        {(next ?? latest) && <span>{next ?? latest}</span>}
+      </div>
+      <UsageLabel usage={item.usage} />
     </div>
   );
 }

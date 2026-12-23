@@ -1848,11 +1848,16 @@ harness_search:
 # database and the local sandbox. See backend/docs/WORK_BOARD.md.
 work_board:
   enabled: false
+  # Fixes a worker gets for one point of the reviewer before the work stops.
   max_review_rounds: 2
+  # Runs of a worker on one item or subtask before the work stops, also when
+  # every point so far was solved.
+  max_work_rounds: 6
   max_subtasks: 8
-  # Times per start the lead may re-split work after a subtask fails its review,
-  # its checks or its budget. 0 blocks the item for the user at once.
-  max_replans: 1
+  # Times per start the lead may change the plan after a subtask fails its
+  # review, its checks or its budget; the subtask keeps its files. 0 blocks the
+  # item for the user at once.
+  max_replans: 3
   # Subtasks of one team item that may run at the same time (1-8), each on its
   # own copy of the files. Results are merged one by one; a clash goes back to
   # the worker, and the reviewer checks the combined result. Every running

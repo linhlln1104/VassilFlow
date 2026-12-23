@@ -3679,7 +3679,7 @@ export const viVN: Translations = {
       success: "đạt",
       partial: "đạt một phần",
       failed: "không đạt",
-      unverified: "không có gì để kiểm tra",
+      unverified: "chưa chạy test nào",
       interrupted: "bị gián đoạn",
       waiting: "đang chờ",
     },
@@ -3702,6 +3702,7 @@ export const viVN: Translations = {
     agentsWorking: (count) => `${count} agent đang làm việc`,
     showCancelled: "Hiện mục đã hủy",
     hideCancelled: "Ẩn mục đã hủy",
+    showSubtasks: "Hiện tác vụ con",
     newItem: "Hạng mục mới",
     emptyColumn: "Chưa có gì ở đây",
     dropHere: "Thả vào đây",
@@ -3718,6 +3719,8 @@ export const viVN: Translations = {
     card: {
       updated: (time) => `Cập nhật ${time}`,
       subtasks: (done, total) => `${done}/${total} tác vụ con`,
+      subtaskCount: (count) => `${count} tác vụ con`,
+      subtasksOf: (key, count) => `${count} tác vụ con của ${key}`,
       tokens: (count) => `${count} token`,
       unknownModel: "Không rõ mô hình",
       unassigned: "Chưa giao",
@@ -3726,6 +3729,24 @@ export const viVN: Translations = {
       assignedToYou: "Bạn",
       priority: (priority) => `Mức ưu tiên: ${priority}`,
       open: (key, title) => `Mở ${key}: ${title}`,
+      partOf: (key) => `thuộc ${key}`,
+      waitsFor: (keys) => `Chờ ${keys}`,
+      afterApproval: (key) => `Bắt đầu sau khi bạn duyệt ${key}`,
+    },
+    quick: {
+      label: "Giao việc",
+      placeholder: "Thêm trang quản lý người dùng",
+      assign: "Giao và chạy",
+      assigning: "Đang giao…",
+      files: "Tệp từ",
+      noFiles: "Bắt đầu với thư mục trống",
+      hint: "Agent mặc định kiểm tra kết quả, rồi bạn nhận.",
+      hintChat:
+        "Agent làm trên bản sao tệp của cuộc trò chuyện. Khi bạn nhận kết quả, tệp được chép trở lại đó.",
+      assigned: (key) => `Đã giao ${key}`,
+      failed: "Không thể giao việc",
+      notStarted: (key) => `Đã tạo ${key} nhưng chưa chạy được`,
+      open: "Mở",
     },
     dialog: {
       title: "Hạng mục công việc mới",
@@ -3770,6 +3791,11 @@ export const viVN: Translations = {
       approve: "Duyệt và chạy",
       approving: "Đang bắt đầu…",
       approved: "Đã duyệt. Các agent bắt đầu làm.",
+      approveAndTake: "Duyệt, tự nhận khi đạt",
+      approveAndTakeHint:
+        "Kết quả vào cuộc trò chuyện ngay khi agent đánh giá duyệt. Nếu tệp bị trùng hoặc còn góp ý thì vẫn chờ bạn.",
+      doHere: "Làm luôn trong chat",
+      doHereHint: "Bỏ đề xuất này và nhờ agent của cuộc trò chuyện làm ngay.",
       approveFailed: "Không thể bắt đầu công việc",
       edit: "Sửa",
       drop: "Bỏ",
@@ -3791,6 +3817,66 @@ export const viVN: Translations = {
       sending: "Đang gửi…",
       redoStarted: "Đã gửi. Các agent làm tiếp theo ghi chú của bạn.",
       redoFailed: "Không thể chạy lại hạng mục",
+      fixPicked: (count) => `Sửa ${count} góp ý đã chọn`,
+      addNote: "Nói thêm cho agent",
+      notesTooLong:
+        "Nội dung quá dài cho một lần gửi. Hãy chọn ít góp ý hơn hoặc viết ngắn lại.",
+      take: "Nhận phần này như hiện tại",
+      taking: "Đang nhận…",
+      taken: "Đã nhận phần này như hiện tại",
+      takeFailed: "Không thể nhận phần này",
+      showFiles: (count) => `Xem ${count} tệp đã đổi`,
+      hideFiles: "Ẩn các tệp đã đổi",
+    },
+    points: {
+      kinds: {
+        request: "Trái yêu cầu",
+        broken: "Lỗi khi dùng",
+        contract: "Không khớp với phần khác",
+        elsewhere: "Cần sửa ở phần khác",
+        note: "Góp ý nhỏ",
+      },
+      youWrote: (words) => `Bạn đã viết: “${words}”`,
+      proof: "Bằng chứng",
+      file: "Tệp",
+      fix: "Cách sửa",
+    },
+    stops: {
+      who: {
+        worker: "Agent làm việc",
+        reviewer: "Agent đánh giá",
+        lead: "Trưởng nhóm",
+      },
+      fixed: (count) => `Đã sửa xong ${count} điểm.`,
+      samePoint: (open) =>
+        `Còn ${open} điểm chặn, đã sửa lại nhiều lần mà vẫn chưa đạt.`,
+      rounds: (open) => `Còn ${open} điểm chặn và đã hết số vòng.`,
+      elsewhere: (open) => `Còn ${open} điểm phải sửa ở ngoài phần này.`,
+      asks: (agent) => `${agent} hỏi bạn:`,
+      asksInThread: (agent) =>
+        `${agent} đang chờ bạn trả lời trong phiên làm việc.`,
+      runFailed: {
+        timeout: (who) => `${who} làm quá thời gian cho phép.`,
+        budget: (who) => `${who} đã dùng hết số bước hoặc token cho phép.`,
+        cancelled: (who) => `${who} bị dừng giữa chừng.`,
+        error: (who) => `${who} gặp lỗi nên chưa làm xong.`,
+      },
+      checks: "Kiểm tra tự động thấy lỗi trong các tệp này:",
+      noVerdict: (agent) =>
+        `${agent} đã xem kết quả nhưng không nói rõ đạt hay cần sửa.`,
+      clash: "Phần này và phần khác nhiều lần cùng sửa các tệp này:",
+      approvalOpen:
+        "Có một thao tác đang chờ bạn cho phép trong phiên làm việc. Hãy xử lý ở đó trước khi cho chạy tiếp.",
+      leadAsks: (key) =>
+        key
+          ? `Trưởng nhóm cần bạn trả lời trước khi sửa kế hoạch (đang dừng ở ${key}):`
+          : "Trưởng nhóm cần bạn trả lời trước khi sửa kế hoạch:",
+      planRejected:
+        "Trưởng nhóm đã lập kế hoạch hai lần nhưng đều không dùng được.",
+      subtasks: (keys) => `${keys} đang cần bạn. Lý do nằm ở từng tác vụ con.`,
+      interrupted:
+        "Hệ thống khởi động lại khi việc đang chạy. Bấm bắt đầu lại để làm tiếp.",
+      details: "Chi tiết lỗi",
     },
     filesChanged: {
       title: "Bạn đã sửa các tệp này trong lúc agent làm",
@@ -3810,6 +3896,7 @@ export const viVN: Translations = {
       noDecision: (agent) => `${agent} chưa đưa ra kết luận`,
       redo: "làm lại theo ý bạn",
       conflict: "làm lại vì tác vụ con khác đã sửa cùng tệp",
+      plan: "làm tiếp theo kế hoạch đã sửa",
       restarted: "chạy lại",
       working: "đang làm",
       reviewing: "đang được đánh giá",
@@ -3833,6 +3920,9 @@ export const viVN: Translations = {
       noFiles: "Không có tệp nào thay đổi.",
       deleted: "(đã xóa)",
       objection: "Agent đánh giá vẫn yêu cầu sửa",
+      points: (count) => `Góp ý không chặn (${count})`,
+      pointsHint: "Chọn những góp ý bạn muốn sửa trước khi nhận.",
+      notRun: "Kết quả này chỉ được đọc, chưa ai chạy test.",
       report: "Báo cáo của agent",
       moreFiles: (count) => `Xem thêm ${count} tệp`,
       review: (agent) => `Đánh giá gần nhất của ${agent}`,
@@ -3844,12 +3934,15 @@ export const viVN: Translations = {
     proposal: {
       label: (key, title) => `Công việc ${key}: ${title}`,
       approvalNote: "Chưa có gì chạy cho đến khi bạn duyệt.",
-      acceptanceOn: "Bạn nghiệm thu kết quả rồi mới tính là hoàn thành.",
+      acceptanceOn:
+        "Bạn nghiệm thu kết quả rồi mới tính là hoàn thành, trừ khi bạn chọn tự nhận.",
       acceptanceOff:
         "Các agent làm xong thì tính là hoàn thành và các tệp tự vào cuộc trò chuyện.",
       readyInChat:
         "Kết quả đã sẵn sàng. Khi bạn nhận, các tệp đã thay đổi được chép vào cuộc trò chuyện gốc.",
       ready: "Kết quả đã sẵn sàng.",
+      doHereMessage: (title) =>
+        `Việc này không cần task. Bạn làm luôn trong cuộc trò chuyện này: ${title}`,
       openOnBoard: "Mở trên bảng",
       newerBelow: "Trạng thái hiện tại nằm ở bên dưới.",
       deleted: "Công việc này đã bị xóa.",
@@ -3930,6 +4023,25 @@ export const viVN: Translations = {
       replanned: (key, count) =>
         `Đã lập lại kế hoạch sau ${key}: ${count} tác vụ con`,
       needsUser: "Trưởng nhóm hỏi bạn",
+      planChanged: (key) =>
+        key
+          ? `Trưởng nhóm sửa kế hoạch sau ${key}`
+          : "Trưởng nhóm sửa kế hoạch",
+      planAdded: (keys) => `Thêm ${keys}`,
+      planKept: (keys) => `Giữ ${keys}`,
+      planDropped: (key, reason) =>
+        reason ? `Bỏ ${key}: ${reason}` : `Bỏ ${key}`,
+      continued: (before, files, from) =>
+        `Trưởng nhóm sửa kế hoạch: ${[
+          before && `thêm ${before} làm trước`,
+          files > 0
+            ? `giữ nguyên ${files} tệp của phần này`
+            : "giữ lại phần này",
+          from && `giao cho agent khác thay ${from}`,
+        ]
+          .filter(Boolean)
+          .join(", ")}`,
+      taken: "Bạn đã nhận phần này như hiện tại",
       replaced: "Đã được thay bằng kế hoạch mới",
       merged: (key) => `Đã hợp nhất ${key}`,
       mergeConflict: "Hai tác vụ con sửa cùng một tệp",

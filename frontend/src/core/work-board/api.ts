@@ -104,9 +104,18 @@ export async function deleteWorkItem(itemId: string): Promise<void> {
   }
 }
 
-export async function startWorkItem(itemId: string): Promise<WorkItem> {
+/** Starts an item or approves a proposal; `acceptance` also sets whether its result waits for the user. */
+export async function startWorkItem(
+  itemId: string,
+  { acceptance }: { acceptance?: boolean } = {},
+): Promise<WorkItem> {
   return readJson<WorkItem>(
-    await fetch(itemUrl(itemId, "/start"), { method: "POST" }),
+    await fetch(itemUrl(itemId, "/start"), {
+      method: "POST",
+      ...(acceptance === undefined
+        ? {}
+        : { headers: JSON_HEADERS, body: JSON.stringify({ acceptance }) }),
+    }),
     "Failed to start the work item",
   );
 }
@@ -167,6 +176,14 @@ export async function redoWorkItem(
       body: JSON.stringify({ notes }),
     }),
     "Failed to run the item again",
+  );
+}
+
+/** Takes a blocked part as it is; answers with the item it belongs to. */
+export async function takeWorkPart(partId: string): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(itemUrl(partId, "/take"), { method: "POST" }),
+    "Failed to take the part as it is",
   );
 }
 

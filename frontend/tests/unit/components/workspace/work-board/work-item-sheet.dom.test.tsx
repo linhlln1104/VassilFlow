@@ -15,6 +15,7 @@ rs.mock("@/core/work-board/hooks", () => {
     useAcceptWorkItem: idle,
     useRedoWorkItem: idle,
     useDeclineWorkItem: idle,
+    useTakeWorkPart: idle,
     useUpdateWorkItem: () => ({ mutate: mocks.update, isPending: false }),
     useDeleteWorkItem: () => ({ mutate: mocks.remove, isPending: false }),
   };
@@ -335,4 +336,152 @@ test("asks before deleting and says that the sessions go too", () => {
   expect(screen.getByRole("dialog", { name: /./ }).textContent).toMatch(
     /session/i,
   );
+});
+
+const point = {
+  kind: "broken",
+  file: "app.py",
+  problem: "Saving twice makes two rows.",
+  proof: "Click Save twice",
+  fix: "Disable the button",
+};
+
+test("tells the history of a part that stopped, went on and was taken", () => {
+  const copy = enUS.workBoard;
+  mocks.item = {
+    ...base,
+    parent_id: "parent",
+    status: "blocked",
+    blocked_reason: "raw words",
+    can_take: true,
+    subtasks: [],
+    history: [
+      { at, kind: "work", status: "success", changed: ["app.py"] },
+      {
+        at,
+        kind: "review",
+        agent: "checker",
+        decision: "CHANGES",
+        notes: "raw notes",
+        points: [point],
+      },
+      {
+        at,
+        kind: "blocked",
+        reason: "raw words",
+        stop: {
+          code: "same_point",
+          agent: "checker",
+          fixed: 2,
+          points: [point],
+        },
+      },
+      {
+        at,
+        kind: "continued",
+        reason: "The API comes first.",
+        files: 1,
+        before: ["VF-80"],
+        from: "checker",
+      },
+      {
+        at,
+        kind: "blocked",
+        reason: "raw words",
+        stop: {
+          code: "run_failed",
+          who: "worker",
+          status: "timeout",
+          stop_reason: null,
+          model: "small",
+          error: "",
+        },
+      },
+    ],
+  } satisfies WorkItemDetail;
+  renderSheet();
+  const text = document.body.textContent ?? "";
+  // As the reason of the stop, and once more in the history.
+  expect(
+    screen.getAllByText(copy.stops.runFailed.timeout(copy.stops.who.worker)),
+  ).toHaveLength(2);
+  expect(screen.getAllByText(copy.parts.model("Small"))).toHaveLength(2);
+  expect(
+    screen.getByText(copy.history.continued("VF-80", 1, "Checker")),
+  ).toBeTruthy();
+  expect(screen.getByText("The API comes first.")).toBeTruthy();
+  // In the attempt and in the history's review, not again in its stop.
+  expect(screen.getAllByText(/Saving twice makes two rows/)).toHaveLength(2);
+  expect(text).toContain(`${copy.points.proof}: Click Save twice`);
+  expect(text).not.toContain("raw ");
+  expect(
+    screen.getByRole("button", { name: `${copy.actions.take} (VF-1)` }),
+  ).toBeTruthy();
+});
+
+test("tells what a new plan keeps and drops, and why a part was replaced or taken", () => {
+  const copy = enUS.workBoard.history;
+  const child = { ...base, parent_id: "p", waiting_on: null };
+  mocks.item = {
+    ...base,
+    history: [
+      {
+        at,
+        kind: "replanned",
+        key: "VF-77",
+        reason: "raw words",
+        subtasks: [{ key: "VF-80" }],
+        kept: ["VF-77"],
+        dropped: [{ key: "VF-79", reason: "VF-80 does it" }],
+      },
+      { at, kind: "interrupted" },
+    ],
+    subtasks: [
+      {
+        ...child,
+        id: "a",
+        key: "VF-79",
+        status: "cancelled",
+        history: [{ at, kind: "replaced", reason: "Not needed any more" }],
+      },
+      {
+        ...child,
+        id: "b",
+        key: "VF-81",
+        status: "done",
+        history: [{ at, kind: "taken", points: [point] }],
+      },
+    ],
+  } satisfies WorkItemDetail;
+  renderSheet();
+  expect(screen.getByText(copy.planChanged("VF-77"))).toBeTruthy();
+  expect(
+    screen.getByText(`${copy.planAdded("VF-80")} · ${copy.planKept("VF-77")}`),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(copy.planDropped("VF-79", "VF-80 does it")),
+  ).toBeTruthy();
+  expect(screen.getByText("Not needed any more")).toBeTruthy();
+  expect(screen.getByText(copy.taken)).toBeTruthy();
+  // The restart is why it waits.
+  expect(screen.getByText(enUS.workBoard.stops.interrupted)).toBeTruthy();
+  expect(document.body.textContent).not.toContain("raw words");
+});
+
+test("lists open objections as points instead of the text", () => {
+  mocks.item = {
+    ...base,
+    waiting_on: "acceptance",
+    blocked_reason: "raw words",
+    subtasks: [],
+    history: [
+      { at, kind: "ready", objection: "raw words", objection_points: [point] },
+    ],
+  } satisfies WorkItemDetail;
+  renderSheet();
+  const section = screen.getByTestId("work-objection");
+  expect(section.textContent).toContain(enUS.workBoard.points.kinds.broken);
+  expect(section.textContent).toContain(point.problem);
+  expect(document.body.textContent).not.toContain("raw words");
+  expect(screen.queryByTestId("work-result-points")).toBeNull();
 });

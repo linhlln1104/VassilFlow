@@ -1,6 +1,6 @@
 "use client";
 
-import { FileIcon } from "lucide-react";
+import { FileIcon, InfoIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -12,14 +12,18 @@ import {
   artifactPathOfWorkFile,
   excerpt,
   openObjection,
+  resultRemarks,
   workDelivery,
   workParts,
+  workPoints,
   workResult,
   type WorkResult,
 } from "@/core/work-board/board";
+import { usePickedPoints } from "@/core/work-board/picked-points";
 import type { WorkItemDetail } from "@/core/work-board/types";
 
 import type { WorkLookups } from "./use-work-lookups";
+import { WorkPointList, WorkPointText } from "./work-item-reason";
 import { verdictLabel } from "./work-item-state";
 
 const FILES_SHOWN = 8;
@@ -128,6 +132,41 @@ function WorkReports({
   );
 }
 
+/** The points that do not block; the redo button sends the picked ones back. */
+function WorkResultPoints({ item }: { item: WorkItemDetail }) {
+  const { t } = useI18n();
+  const r = t.workBoard.result;
+  const { points, isPicked, toggle } = usePickedPoints(item);
+  if (points.length === 0) return null;
+  return (
+    <fieldset
+      data-testid="work-result-points"
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <legend className="mb-1 font-medium">{r.points(points.length)}</legend>
+      <p className="text-muted-foreground text-xs">{r.pointsHint}</p>
+      {points.map((point, index) => (
+        <label key={index} className="flex min-w-0 items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-1 shrink-0"
+            checked={isPicked(index)}
+            onChange={() => toggle(index)}
+          />
+          <span className="min-w-0 flex-1">
+            <WorkPointText point={point} withKind={point.kind !== "note"} />
+            {point.key && point.key !== item.key && (
+              <span className="text-muted-foreground block font-mono text-xs">
+                {point.key}
+              </span>
+            )}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /**
  * What a finished item offers: its files or else the agents' report, the last
  * review, the checks, and what speaks against accepting it.
@@ -143,7 +182,11 @@ export function WorkItemResult({
   const r = t.workBoard.result;
   const p = t.workBoard.proposal;
   const { files, deleted, reports, review, checks } = workResult(item);
+  const remarks = resultRemarks(item);
+  const objections = remarks?.objections ?? [];
   const objection = openObjection(item);
+  const objected = objections.length > 0 || Boolean(objection);
+  const reviewPoints = workPoints(review?.points);
   const several = workParts(item).length > 1;
   const reviewer = review?.agent
     ? (lookups.agentNames.get(review.agent) ?? review.agent)
@@ -166,7 +209,13 @@ export function WorkItemResult({
       {reports.length > 0 && (
         <WorkReports reports={reports} threadId={item.home_thread_id} />
       )}
-      {review?.notes && !objection && (
+      {reviewPoints.length > 0 && !objected && !remarks?.points.length && (
+        <div className="flex min-w-0 flex-col gap-1 text-xs">
+          <p className="font-medium">{r.review(reviewer)}:</p>
+          <WorkPointList points={reviewPoints} />
+        </div>
+      )}
+      {review?.notes && reviewPoints.length === 0 && !objected && (
         <p className="text-muted-foreground text-xs break-words whitespace-pre-wrap">
           <span className="text-foreground font-medium">
             {r.review(reviewer)}:{" "}
@@ -186,7 +235,7 @@ export function WorkItemResult({
             .join(" · ")}
         </p>
       )}
-      {objection && (
+      {objected && (
         <section
           aria-label={r.objection}
           tabIndex={0}
@@ -194,12 +243,26 @@ export function WorkItemResult({
           className="border-run-attention max-h-60 overflow-auto border-l-2 pl-3"
         >
           <p className="font-medium">{r.objection}</p>
-          <p className="break-words whitespace-pre-wrap">{objection}</p>
+          {objections.length > 0 ? (
+            <WorkPointList points={objections} />
+          ) : (
+            <p className="break-words whitespace-pre-wrap">{objection}</p>
+          )}
         </section>
+      )}
+      <WorkResultPoints item={item} />
+      {remarks?.notRun && (
+        <p className="flex items-start gap-1.5">
+          <InfoIcon
+            aria-hidden
+            className="text-muted-foreground mt-0.5 size-4 shrink-0"
+          />
+          {r.notRun}
+        </p>
       )}
       {/* The objection comes a second time as the reason; any other reason is
           why the result did not go into the chat by itself. */}
-      {item.blocked_reason && !objection && (
+      {item.blocked_reason && !objected && (
         <p className="break-words whitespace-pre-wrap">{item.blocked_reason}</p>
       )}
     </div>
@@ -213,7 +276,7 @@ export function WorkItemDelivery({ item }: { item: WorkItemDetail }) {
   const delivery = workDelivery(item);
   const result = workResult(item);
   const files = delivery?.files ?? result.files;
-  const chat = delivery?.delivered ? item.source_thread_id : null;
+  const chat = delivery ? item.source_thread_id : null;
   if (files.length === 0 && !delivery?.aside.length) {
     return (
       <div className="flex min-w-0 flex-col gap-2 text-sm">

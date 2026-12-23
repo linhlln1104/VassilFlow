@@ -2,7 +2,7 @@
 
 import { PlusIcon } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -20,8 +20,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/core/i18n/hooks";
+import { useLocalSettings } from "@/core/settings/hooks";
 import {
   ALL_COLUMNS,
   BOARD_COLUMNS,
@@ -38,6 +40,7 @@ import { WorkBoardColumns } from "./work-board-columns";
 import { WorkItemDialog } from "./work-item-dialog";
 import { WorkItemSheet } from "./work-item-sheet";
 import { WorkPageFrame } from "./work-page-frame";
+import { WorkQuickAdd } from "./work-quick-add";
 
 const FILTERS: BoardFilter[] = ["all", "agents", "teams", "mine"];
 
@@ -57,12 +60,16 @@ function BoardContent({
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [projectId, setProjectId] = useState<string>(NONE_VALUE);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [settings, setSettings] = useLocalSettings();
+  const showSubtasks = settings.workSubtasks;
+  const subtasksId = useId();
   const lookups = useWorkLookups();
   const query = useWorkItems(projectId === NONE_VALUE ? null : projectId);
   const items = useMemo(() => query.data?.items ?? [], [query.data]);
   const columns = useMemo(
-    () => groupItemsIntoColumns(items, filter),
-    [filter, items],
+    () => groupItemsIntoColumns(items, filter, { showSubtasks, opened }),
+    [filter, items, opened, showSubtasks],
   );
   const statuses = showCancelled ? ALL_COLUMNS : BOARD_COLUMNS;
   const agentsWorking = query.data?.agents_working ?? 0;
@@ -83,8 +90,23 @@ function BoardContent({
     [setOpenItem],
   );
 
+  const onToggleSubtasks = useCallback(
+    ({ id }: WorkItem) =>
+      setOpened((current) => {
+        const next = new Set(current);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    [],
+  );
+
   return (
     <>
+      <WorkQuickAdd
+        projectId={projectId === NONE_VALUE ? null : projectId}
+        lookups={lookups}
+        onOpen={onOpen}
+      />
       <div className="flex flex-wrap items-center gap-3">
         <ToggleGroup
           type="single"
@@ -124,6 +146,16 @@ function BoardContent({
             ))}
           </SelectContent>
         </Select>
+        <div className="flex items-center gap-2">
+          <Switch
+            id={subtasksId}
+            checked={showSubtasks}
+            onCheckedChange={(checked) => setSettings("workSubtasks", checked)}
+          />
+          <label htmlFor={subtasksId} className="text-sm">
+            {w.showSubtasks}
+          </label>
+        </div>
         <Button
           variant="ghost"
           size="sm"
@@ -188,6 +220,8 @@ function BoardContent({
           statuses={statuses}
           allItems={items}
           lookups={lookups}
+          opened={opened}
+          onToggleSubtasks={onToggleSubtasks}
           onOpen={onOpen}
         />
       )}

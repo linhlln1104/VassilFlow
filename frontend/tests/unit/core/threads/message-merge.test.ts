@@ -377,6 +377,25 @@ test("getSummarizationMiddlewareMessages ignores unrelated suffix-sharing update
   ).toBeUndefined();
 });
 
+test("a hidden note in the middle of a run does not take the user's message away", () => {
+  const optimisticHuman = {
+    id: "local-human-1",
+    type: "human",
+    content: "read the files",
+  } as Message;
+  const note = {
+    id: "note",
+    type: "human",
+    content: "<durable_context_update>",
+    additional_kwargs: { hide_from_ui: true },
+  } as Message;
+  const seen = countHumanMessagesExcludingSuperseded([note], []);
+  expect(seen).toBe(0);
+  expect(getVisibleOptimisticMessages([optimisticHuman], 0, seen)).toEqual([
+    optimisticHuman,
+  ]);
+});
+
 test("getVisibleOptimisticMessages hides optimistic user input after server human arrives", () => {
   const optimisticHuman = {
     id: "opt-human-1",

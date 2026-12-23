@@ -1,12 +1,32 @@
 "use client";
 
-import { Loader2Icon } from "lucide-react";
+import { ExternalLinkIcon, Loader2Icon } from "lucide-react";
+import Link from "next/link";
 
 import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
+import { pathOfThread } from "@/core/threads/utils";
 import { isItemActive, waitOf } from "@/core/work-board/board";
 import type { WorkItem } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
+
+export function SessionLink({
+  threadId,
+  label,
+}: {
+  threadId: string;
+  label: string;
+}) {
+  return (
+    <Link
+      href={pathOfThread(threadId)}
+      className="text-foreground inline-flex items-center gap-1 text-xs underline-offset-2 hover:underline"
+    >
+      <ExternalLinkIcon aria-hidden className="size-3.5" />
+      {label}
+    </Link>
+  );
+}
 
 /** The server's own words for a failed request. */
 export function errorDescription(error: unknown): string | undefined {

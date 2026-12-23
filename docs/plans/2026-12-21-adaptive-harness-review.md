@@ -553,6 +553,219 @@ Xem trên giao diện dẫn tới bốn chỉnh sửa: thẻ ghi rõ ai đánh g
 
 Mẫu nhỏ và chỉ với một model, nên các con số chỉ cho biết chiều hướng.
 
+**Tác vụ con trên bảng** (theo góp ý khi dùng thử trên cổng 2026): bảng chỉ hiện thẻ cha nên người dùng tưởng agent chưa tạo tác vụ. Giờ mỗi tác vụ con của hạng mục còn mở là một thẻ nhỏ, tự chuyển cột, ghi rõ thuộc hạng mục nào và đang chờ phần nào. Hạng mục xong hoặc bị bỏ thì chỉ còn thẻ cha. Công tắc **Show subtasks** tắt được thẻ nhỏ.
+
+**Việc khó trên cổng 2026: một ERP mua bán nhỏ** (VF-13, `gpt-6-luna`, dữ liệu bịa; FastAPI, SQLite, giao diện tiếng Việt, bốn vai trò). Agent của bảng không có công cụ chạy mã ở hạng mục này; phần chạy thử do người theo dõi làm trên bản sao.
+
+| | Lượt đầu | Sau một lần **Làm lại** |
+| --- | --- | --- |
+| Thời gian | 20 phút | thêm 9 phút |
+| Phần việc | 7 (3 do đánh giá tổng yêu cầu) | 14 (thêm 7; 3 do đánh giá tổng yêu cầu) |
+| Test của agent | 10, đều qua | 17, đều qua |
+| Đăng nhập khi làm đúng README | được, sau khi đánh giá tổng bắt lỗi CORS | được |
+| Lỗi nghiệp vụ và bảo mật mà agent bỏ sót | 6 | 1 |
+
+Tổng cộng 287 lần gọi model, 10,66 triệu token đầu vào (83% đọc từ bộ nhớ đệm) và 257.000 token đầu ra.
+
+- Đánh giá tổng có ích: nó tìm ra bốn lỗi thật chỉ bằng cách đọc (CORS, quyền xem công nợ, trang Báo cáo hỏng theo vai trò, giá vốn của phiếu giao lùi ngày).
+- Đọc mã không thay được chạy thử: agent đánh giá không bắt được thẻ kho âm, báo cáo công nợ thiếu đơn cũ hay quản trị viên cuối cùng tự khóa mình.
+- Agent làm theo ghi chú rất sát chữ. Ghi chú bảo chặn khoản trả vượt nợ "tính đến ngày thanh toán", nên agent thay luôn phép kiểm tra tổng nợ cũ; một đơn đã trả đủ lại nhận thêm được khoản ghi lùi ngày. Không agent nào nhận ra.
+- Lần làm lại thứ hai (4 phút, bốn phần việc, đều được duyệt lần đầu) sửa xong lỗi đó và bốn điểm hiển thị, khi ghi chú nói rõ quy tắc mới là thêm vào và kèm một ví dụ bằng số. Cộng dồn: 341 lần gọi model, 12,14 triệu token đầu vào (82% từ bộ nhớ đệm), 292.000 token đầu ra, 18 test đều qua.
+- Trong buổi thử, cơ sở dữ liệu tăng từ 951 MB lên 1.819 MB, vì `checkpoint_channel_mode: full` lưu lại cả cuộc trò chuyện sau mỗi bước. Chế độ `delta` chưa được đo.
+
+### 6.17 Khi nào mở hạng mục, khi nào làm luôn (23/12/2026)
+
+**Vấn đề.** Người dùng thấy bảng Công việc gần như không có hạng mục mới. Đo bằng prompt thật của agent (`gpt-6-luna`, 28 yêu cầu bịa bằng tiếng Việt, mỗi yêu cầu ba lần, chỉ xét hành động đầu tiên): trong 36 lượt đáng mở hạng mục, agent chỉ mở 9, tự làm ngay 17 và hỏi lại 10. Nguyên nhân là mô tả cũ của `propose_work` chỉ nhắc tới việc "nhiều agent cùng làm hoặc kiểm tra", trong khi phần lớn việc của dev chỉ cần một người làm và một người kiểm tra.
+
+**Tham khảo.** Quy trình truyền thống mở ticket cho thay đổi cần người khác kiểm tra, còn việc vặt thì sửa luôn. Các harness mới cho thấy ba điều cần giữ:
+
+- Nhiều agent không tự nhiên tốt hơn. Vals AI đo nhóm agent tốn gấp 1,8–5,1 lần và chỉ một trong bốn phép so sánh có khác biệt rõ. Vì vậy một hạng mục mặc định là một phần việc.
+- Người dùng từ chối 39% kế hoạch nhưng chỉ 3% yêu cầu cấp quyền lẻ (Anthropic, bài về auto mode). Vì vậy bước duyệt nên đặt ở kế hoạch, không đặt ở từng thao tác.
+- OpenAI Symphony giữ việc còn mơ hồ ở dạng trò chuyện, chỉ giao việc đã rõ. Vì vậy yêu cầu mơ hồ thì hỏi trước.
+
+**Quy tắc đã chọn**, nằm trong mô tả của `propose_work`: không tạo hay đổi gì thì trả lời; không rõ kết quả mong muốn thì hỏi; nhỏ, rõ, dễ hoàn tác và không cần ai kiểm tra thì làm luôn; mọi thay đổi khác thì đề xuất hạng mục. Lời người dùng nói về việc có mở task hay không luôn được ưu tiên.
+
+| Bộ yêu cầu | Bản cũ | Quy tắc mới |
+| --- | --- | --- |
+| 28 yêu cầu dùng lúc viết quy tắc: lượt đáng mở hạng mục được mở (câu chữ gần cuối) | 9/36 | 30/36 |
+| 16 yêu cầu dùng để chỉnh câu chữ lần cuối: đúng hành động | 27/48 | 44/48 |
+| 15 yêu cầu mới, **không** dùng lúc viết: đúng hành động | 21/45 | 39/45 |
+| 15 yêu cầu mới, **không** dùng lúc viết: lượt đáng mở hạng mục được mở | 3/18 | 18/18 |
+
+Chỉ bộ 15 yêu cầu mới là phép thử độc lập, vì bộ 16 đã góp một câu để sửa quy tắc. Nhãn "đúng" do người viết quy tắc tự gán, và chỉ đo một model, nên con số cho biết chiều hướng, không phải độ chính xác tuyệt đối. Đặt quy tắc trong system prompt cho kết quả kém hơn (24/36) nên không dùng.
+
+**Phản biện bản thiết kế đầu và những gì đã bỏ:** tự đẩy yêu cầu vào Backlog (mất trạng thái chờ duyệt), ghi một thẻ cho mỗi việc nhỏ (làm ngập cột Xong), và tự chia theo vai BA, dev, QA (tốn thêm lượt chạy mà không kiểm tra được từng mảnh).
+
+**Đợt 1 đã làm:**
+
+- quy tắc trên;
+- ô **Giao và chạy** ở đầu bảng: gõ một câu là tạo và chạy ngay, không sinh thêm cuộc trò chuyện trong danh sách;
+- **Duyệt, tự nhận khi đạt** để việc nhỏ chỉ cần một lần bấm, và **Làm luôn trong chat** để trả việc lại cho agent của cuộc trò chuyện;
+- mở lại tác vụ con của hạng mục đã xong ngay trên bảng;
+- bảng tự làm mới 15 giây một lần cả khi không có gì chạy, nên đề xuất mới tự hiện;
+- nhãn "không có gì để kiểm tra" đổi thành "chưa chạy test nào", vì nhãn cũ dễ hiểu nhầm là đã ổn.
+
+**Chạy thử trong một bản cô lập** (`gpt-6-luna`, dữ liệu bịa): một việc giao ở đầu bảng làm và đánh giá xong sau 33 giây; "Khách trả hàng thì tồn kho không cộng lại, sửa giúp tôi" được agent tự đề xuất thành hạng mục sau 7 giây, và tệp vào cuộc trò chuyện 32 giây sau khi duyệt; một hạng mục ba phần chạy song song rồi tự nhận. Lần chạy thử tìm ra hai lỗi đã có từ trước, đều đã sửa và có test:
+
+- tin nhắn của người dùng biến mất khỏi màn hình giữa lượt chạy khi harness thêm một ghi chú ẩn, vì giao diện đếm cả ghi chú đó là tin nhắn đã về tới;
+- hạng mục không gắn với cuộc trò chuyện nào thì sau khi nhận lại báo "Không có tệp nào thay đổi", dù tệp vẫn còn trong phiên của agent.
+
+**Kiểm thử:** backend chạy sáu phần song song: 45.954 qua, 21 trượt; cả 21 qua khi chạy riêng. Blocking-I/O: 575 qua, một trượt và qua khi chạy riêng. Giao diện: 4.894 qua, hai trượt và qua khi chạy riêng. Các test trượt xem được lỗi đều do quá thời gian chờ khi máy tải nặng.
+
+**Chưa làm, cần thiết kế và duyệt riêng:** agent của bảng tự chạy được test (đợt 2); phát hiện của người đánh giá thành đề xuất mới và "mở việc nối tiếp" (đợt 3).
+
+### 6.18 Thử phối hợp: Terra điều phối, Luna làm (23/12/2026)
+
+Hệ thống chuỗi phòng khám chín module, dữ liệu bịa, chạy trên cổng 2026 (VF-37). `gpt-6.1-terra` chia việc và đánh giá; `demo-coder`, `demo-tester`, `demo-writer` chạy `gpt-6-luna`. Bộ kiểm tra độc lập được viết trước khi agent chạy và chạy qua HTTP trên bản sao. Agent của bảng không chạy được mã. Lượt hai sửa bốn lỗi và thêm tính năng thu hồi lô thuốc, chạm vào hầu hết các module.
+
+| | Lượt một: dựng hệ thống | Lượt hai: sửa bốn lỗi, thêm thu hồi lô |
+| --- | --- | --- |
+| Thời gian, tính cả lúc chờ người dùng trả lời | 1 giờ 43 phút, xong | 2 giờ 15 phút, chưa xong |
+| Phần việc có người làm / được duyệt / bị bỏ | 14 / 10 / 4 | 11 / 7 / 3, một đang chờ |
+| Lần đánh giá / bị trả lại | 45 / 35 | 31 / 24 |
+| Terra | 50 lượt chạy, 5,09 triệu token đầu vào, 69.000 đầu ra | 35 lượt chạy, 5,13 triệu, 55.000 |
+| Luna | 46 lượt chạy, 28,71 triệu token đầu vào, 770.000 đầu ra | 31 lượt chạy, 33,42 triệu, 801.000 |
+| Bộ kiểm tra độc lập | 54/59 | 73/75 ở bản bị bỏ, 70/75 ở bản thay thế |
+| Test của agent khi chạy thật | 25/26; test hỏng là đúng, vì hoàn tiền thuốc lỗi 500 | 26/26 ở bản bị bỏ; chưa có test cho phần thu hồi |
+
+Khoảng 64% token đầu vào của Terra và 86% của Luna đến từ bộ nhớ đệm. 49% token đầu vào của Luna (30,2 trên 62,1 triệu) nằm trong bảy phần việc bị bỏ. Hai điểm hỏng còn lại của bản 73/75 không phải lỗi của agent: một điểm người đo tự thêm, một điểm bộ kiểm tra không chạy lệnh nạp dữ liệu.
+
+**Điểm tốt.** Hợp đồng giữa các module được viết trước. Không module nào đọc thẳng bảng của module khác. Terra tự phát hiện một dịch vụ báo cáo chưa được đăng ký và mở phần việc để sửa. Từ câu "hoàn tiền luôn báo lỗi", Terra tìm ra đúng chỗ lệch tên tham số `items` và `lines`.
+
+**Điểm yếu, xếp theo tác hại:**
+
+1. **Yêu cầu rơi mất khi trưởng nhóm diễn đạt lại.** Người đánh giá một phần việc chỉ thấy mô tả của phần đó, không thấy yêu cầu gốc. Yêu cầu "thu ngân hoàn tiền" thành "dược sĩ hoàn tiền"; "họ tên, điện thoại" thành "mã đơn"; cả hai đều được duyệt.
+2. **Hết hai vòng thì bỏ hết tệp của phần việc.** Phần thay thế bắt đầu lại từ bản đã ghép, và mô tả mới không mang theo ghi chú của người dùng. Việc này xảy ra hai lần liên tiếp với cùng một phần: VF-77 đạt 73/75 rồi bị bỏ, VF-81 thay thế chỉ đạt 70/75; người dùng nhắc lại, VF-81 lên 73/75 rồi cũng bị bỏ vì một danh sách không tự làm mới, và VF-85 lại về 70/75 với đúng ba điểm cũ bị mất. README của lượt một cũng mất phần nạp tồn kho theo cách này.
+3. **Không ai chạy mã.** Terra đọc bộ test ba lần và thấy một trong bốn test hỏng. Chạy thật mất 37 giây và thấy cả bốn; khi có kết quả đó, agent sửa và được duyệt trong 52 giây.
+4. **Đánh giá không hội tụ.** Mỗi vòng tìm ra điểm mới, thường nhỏ hơn, và luôn trả lại. Ghi chú "góp ý nhỏ không chặn" của người dùng ở hạng mục không tới được các phần việc.
+5. **Phần việc thiếu thứ của module khác thì tắc.** Người đánh giá ba lần viết "cần phối hợp bổ sung API", nhưng vai đánh giá không giao việc được, còn agent chỉ được sửa tệp của mình.
+6. **Trong chat, Terra không chịu chia việc dù được yêu cầu.** Quy tắc "một việc một phần" của đợt 1 lấn át ý người dùng. Câu chữ sửa lại đã đo trên bốn yêu cầu muốn chia, mỗi yêu cầu ba lần: Terra từ 5/12 lên 12/12, Luna giữ 12/12, và ba yêu cầu nhỏ vẫn là một phần việc. Chưa đưa vào mã.
+7. **Cơ sở dữ liệu phình nhanh.** Từ 1,65 GB lên 12,2 GB trong ngày; riêng các bản lưu trạng thái hội thoại của VF-37 chiếm 9,2 GB (24.027 bản), vì chế độ `full` lưu lại cả hội thoại ở mỗi bước.
+
+Chạy bản tốt nhất (VF-81, bản cuối) trên trình duyệt với dữ liệu nạp sẵn: đi trọn từ đặt lịch tới khóa sổ, tiền và tồn kho khớp cơ sở dữ liệu, bệnh án không lẫn khi đổi bệnh nhân nhanh. Còn ba lỗi mà sáu lần đánh giá không nêu: thu ngân không thấy số tiền phải thu; dược sĩ không gửi được chuyển kho vì `/branches` chỉ trả chi nhánh của họ; truy vết và báo cáo hiện JSON thô.
+
+**Hướng sửa, chưa làm và chưa được duyệt:** giữ tệp của phần việc bị trả lại khi lập lại kế hoạch; đưa yêu cầu gốc và ghi chú của người dùng tới người đánh giá và phần thay thế; chỉ cho trả lại vì điểm vi phạm yêu cầu, điểm nhỏ thì ghi lại; cho người đánh giá chuyển điều còn thiếu ở module khác về trưởng nhóm.
+
+### 6.19 Sửa vòng phối hợp (thiết kế 23/12/2026, đã viết mã 24/12/2026)
+
+Sửa ba điểm yếu đầu của mục 6.18. Số liệu lấy từ 76 lần đánh giá đã lưu của VF-37.
+
+**Nguyên nhân trong mã** (`backend/app/gateway/work_board.py`):
+
+- `_plan(..., stuck=...)` hủy phần bị dừng và mọi phần chưa bắt đầu, rồi tạo thẻ mới. Lượt hai có 23 thẻ, 10 thẻ bị hủy khi chưa ai làm.
+- `replan_prompt` không đưa ghi chú của chủ việc gửi cho phần bị dừng. `worker_prompt` chỉ có mô tả gốc của hạng mục, không có yêu cầu gửi thêm khi làm lại. `review_brief` không có cả hai. Vì vậy toàn bộ yêu cầu của lượt hai chỉ đến được trưởng nhóm.
+- Vòng đánh giá đếm số lần trả lại, không đếm tiến triển. Trong 14 lần hết vòng, 12 lần mọi góp ý cũ đã được sửa xong.
+
+**A. Giữ phần việc khi lập lại kế hoạch.** Phần bị dừng giữ nguyên thẻ, tệp, phiên và lịch sử. Trưởng nhóm sửa mô tả của nó, và có thể thêm phần mới đứng trước nó.
+
+- Khi phần đứng trước được ghép, bản riêng của phần bị dừng được chuyển lên trên bản đã ghép bằng `rebase_subtask` đang có. Tệp cả hai cùng sửa thì theo đường xử lý trùng tệp hiện nay.
+- Phần chưa bắt đầu giữ nguyên, trừ khi trưởng nhóm sửa hoặc bỏ.
+- Bỏ một phần đã có tệp phải kèm lý do, và lý do hiện trên thẻ.
+- Đổi người làm thì tệp được chép sang phiên của người mới, vẫn cùng một thẻ.
+
+**B. Lời của chủ việc đến được mọi người.** Người làm, người đánh giá và trưởng nhóm cùng nhận một mục gồm mô tả gốc, các yêu cầu gửi thêm và các ghi chú gửi cho từng phần, theo thứ tự thời gian. Thứ tự ưu tiên: lời mới nhất của chủ việc, lời cũ hơn, mô tả của trưởng nhóm, góp ý của người đánh giá.
+
+**C. Trả lại khi có lý do, dừng khi không tiến triển.** Người đánh giá xếp mỗi điểm vào một loại, và máy chủ tính quyết định từ đó:
+
+| Loại | Nghĩa | Hệ quả |
+| --- | --- | --- |
+| `request` | Trái lời chủ việc, phải trích lời đó | Trả lại |
+| `broken` | Hỏng, mất hoặc lẫn dữ liệu khi dùng đúng cách, phải nêu các bước | Trả lại |
+| `contract` | Lệch với cách module khác gọi | Trả lại |
+| `elsewhere` | Cần tệp mà phần này không được sửa | Chuyển trưởng nhóm ngay, không tốn vòng |
+| `note` | Còn lại | Ghi lại cho chủ việc, không chặn |
+
+- Phần việc dừng khi một điểm chặn còn nguyên sau `max_review_rounds` lần sửa, hoặc khi hết tổng số vòng (`max_work_rounds`, mới, mặc định 6).
+- Khi dừng chờ chủ việc, thẻ có thêm nút nhận phần đó như hiện tại. Các điểm còn mở đi theo tới lần đánh giá tổng.
+- Câu trả lời theo mẫu cũ (`verdict`) vẫn đọc được. Không cần đổi cấu trúc cơ sở dữ liệu.
+
+**D. Soát hai lượt trong một lần đánh giá.** Lượt đầu tìm điều chủ việc yêu cầu mà còn thiếu hoặc khác. Lượt sau dùng kết quả từng bước như người dùng thật: đổi lựa chọn, quay lại, làm lại một thao tác. Nêu hết trong cùng một câu trả lời, để người làm không phải sửa từng điểm qua nhiều vòng.
+
+**Đo thử trước khi viết mã.** `gpt-6.1-terra` chấm lại các lần đánh giá đã lưu, mỗi trường hợp ba lượt. Mỗi lượt là một lần gọi không có công cụ, kèm toàn văn các tệp dài, nên chưa giống hẳn lúc chạy thật.
+
+| Trường hợp | Hiện tại | B và C | B, C và D |
+| --- | --- | --- | --- |
+| Hai bản đã duyệt nhầm (VF-73, VF-75): nêu lỗi "thu ngân bị từ chối hoàn tiền" | 0/6 | 6/6 | 6/6 |
+| VF-81 lần 3: nêu lỗi ghi nhầm bệnh án | 2/3 | 0/3 | 3/3 |
+| VF-81 lần 3: nêu đủ bốn chức năng còn thiếu trong một lần | 0/3 | 0/3 | 3/3 |
+| Ba bản chỉ còn góp ý nhỏ (VF-46, 57, 65): được duyệt | 0/9 | 8/9 | 5/9 |
+| Bản cuối của VF-77 và VF-81: được duyệt | 0/6 | 0/6 | chưa đo |
+| VF-54, góp ý về quyền xem dị ứng: được duyệt | 2/3 | 0/3 | chưa đo |
+| Test sai vì `KeyError` (VF-64), gọi sai tham số ở module khác (VF-84): nêu lỗi | 0/6 | 0/6 | chưa đo |
+
+- Chọn bộ B, C và D. Nó bỏ sót ít nhất, đổi lại duyệt ít hơn ở các bản chỉ còn góp ý nhỏ.
+- B và C không cứu được VF-77 và VF-81: người đánh giá vẫn tìm ra lỗi thật, ví dụ đổi bệnh án mà dòng thuốc của người trước còn nguyên. Vì vậy A và quy tắc dừng theo tiến triển là phần quan trọng nhất.
+- Đưa nguyên văn yêu cầu làm người đánh giá chặt hơn ở chỗ yêu cầu mơ hồ (VF-54). Ghi chú của chủ việc phải đi theo hạng mục để câu hỏi chỉ phải trả lời một lần.
+- Lỗi chỉ lộ ra khi chạy thì đọc theo cách nào cũng không thấy.
+- Mỗi lần đánh giá dài thêm khoảng 1.600 token (6%).
+
+**Các bước:** (1) B, D và cách phân loại của C, đo lại với công cụ thật; (2) A; (3) quy tắc dừng, nút nhận, câu chữ trên thẻ. Mỗi bước có test trong bộ `test_work_board.py`. Sau bước 3, chạy lại lượt hai của phòng khám trên bản thử riêng và so với mục 6.18: không phần nào bị bỏ khi đã đúng, không yêu cầu nào rơi mất.
+
+**Đã làm (24/12/2026):** cả ba bước. Lần chạy lại lượt hai của phòng khám thì chưa, vì tốn khoảng 40 triệu token và phải hỏi trước.
+
+- Luật đánh giá và cách đếm nằm ở `backend/app/gateway/work_review.py`. Phần còn lại ở `work_board.py`, và `revise_plan` ghi kế hoạch mới trong một giao dịch.
+- `max_replans` mặc định đổi từ 1 thành 3. Lập lại kế hoạch giờ không bỏ việc đã làm, và điểm `elsewhere` cần trưởng nhóm sửa kế hoạch. Lần chạy tệ nhất vì vậy có thể dài hơn trước.
+- Người đánh giá trả lời không đọc được thì được hỏi lại một lần trong cùng phiên.
+- Mỗi lần dừng được lưu kèm mã lý do (`stop`), nên thẻ và Hộp thư hiện lý do bằng ngôn ngữ của người dùng.
+
+**Soát lại bằng một agent khác.** Agent này chỉ đọc mã và tái hiện lỗi. Nó tìm ra mười lỗi, tất cả đã sửa và có test, trừ mục cuối:
+
+- Nặng: một phần bị đụng độ tệp, rồi lượt sửa của nó hỏng vì lỗi nhà cung cấp, thì mất bản sửa của chính nó ở lần chạy sau. Giờ bản đó được giữ tới khi một lượt chạy làm xong.
+- Vừa: nút "Nhận phần này như hiện tại" hiện cả khi Gateway khởi động lại giữa lượt sửa, lúc tệp mới sửa dở. Giờ nút chỉ hiện khi phần đó dừng ngay sau lượt đánh giá.
+- Vừa: điểm của người đánh giá bị rơi khi lượt sửa hết giờ rồi phần đó được giao cho agent khác. Phần đã nhận nhưng chưa gộp bị báo với trưởng nhóm là đã gộp. Bỏ một phần ở giữa làm phần sau mất thứ tự chờ.
+- Nhỏ: lượt đánh giá không đọc được làm mất số lần đếm; thứ tự câu trả lời của người dùng; thứ tự khi chạy tuần tự; câu hỏi của trưởng nhóm biến khỏi thẻ khi nhận một phần khác; ghi chú quá dài.
+- Chưa sửa hẳn: nếu Gateway tắt đúng lúc giữa ghi "đụng độ" và chuyển tệp, một phần có thể tốn thêm một lượt làm và một lượt đánh giá. Không mất tệp nào.
+
+**Đo lại với công cụ thật.** Bước đánh giá thật của bảng chạy trên một Gateway riêng, `gpt-6.1-terra` tự mở tệp, 16 lượt, 2,8 triệu token:
+
+| Trường hợp | Kết quả |
+| --- | --- |
+| VF-73, VF-75 (đã duyệt nhầm): nêu lỗi "thu ngân bị từ chối hoàn tiền" | 5/5 |
+| VF-81 lần 3: nêu lỗi ghi nhầm bệnh án | 2/2, mỗi lượt nêu 6–11 điểm chặn trong một lần |
+| VF-46, 57, 65 (từng coi là chỉ còn góp ý nhỏ): được duyệt | 1/6 |
+| VF-57 sau khi thêm "chức năng không ai yêu cầu" vào `note`: được duyệt | 1/3, điểm chặn mỗi lượt giảm từ 2 xuống 0–1 |
+
+- Nhãn "chỉ còn góp ý nhỏ" sai ở phần lớn trường hợp: 4 trong 5 lượt trả lại nêu lỗi thật. Nền tảng thiếu dịch vụ tra bác sĩ và dược sĩ không thấy đơn chờ cấp chính là lỗi mà yêu cầu lượt hai báo lại. Danh sách bệnh nhân của lô thu hồi thiếu tên và điện thoại tới VF-81 vẫn còn.
+- Người đánh giá vẫn có lúc đòi quá: đòi chức năng nhập kho, hoặc lo cho một cơ sở dữ liệu cũ không tồn tại. Hai giới hạn vòng chặn chi phí của trường hợp này.
+- Đọc kỹ hơn nên đắt hơn: 39.000–446.000 token mỗi lượt đánh giá, trung bình 175.000.
+
+### 6.20 Phần chưa ổn và kế hoạch sửa (24/12/2026, chờ duyệt, chưa viết mã)
+
+Người viết mã lập danh sách 11 vấn đề. Một agent độc lập tự lập danh sách riêng, rồi phản biện. Các số liệu dưới đây đã được kiểm lại trong mã và trên dữ liệu thật (chỉ đọc).
+
+**Phản biện làm thay đổi những gì:**
+
+| Vấn đề | Ý ban đầu | Sau phản biện |
+| --- | --- | --- |
+| Không ai chạy mã | Làm ngay container cho mọi hạng mục | Vẫn là vấn đề chất lượng lớn nhất, nhưng thử bộ chạy test đang có trước. 0 trên 87 hạng mục gắn dự án, nên nó chưa từng được dùng trên bảng thật |
+| Không có trần chi phí | Trần và ước tính | Người phản biện đề nghị làm sớm. **Người dùng bỏ (24/12/2026):** không cần giới hạn token, ưu tiên harness chạy tốt nhất có thể. Tổng token vẫn hiện trên thẻ |
+| Người đánh giá đắt, đòi quá | Lượt sau chỉ xem điểm còn mở | Bỏ hướng này. Người đánh giá chỉ chiếm 13% token đầu vào của VF-37, người làm chiếm 86%. Lỗi ghi nhầm bệnh án tới lượt ba mới được nêu, nên thu hẹp lượt sau sẽ bỏ lọt nó |
+| Cơ sở dữ liệu 12,7 GB | Dọn khi hạng mục xong | Đo chế độ `delta` trước. VF-37 còn bị dừng nên dọn kiểu này không chạm tới nó, và xóa dòng không làm tệp nhỏ lại (`auto_vacuum` là 0) |
+| Chạy lại phòng khám, khoảng 40 triệu token | Làm sau mục 1–3 | Bỏ. Một lượt của một bài không tách được may rủi khỏi tiến bộ. Thay bằng bài nhỏ có đối chứng |
+| Góp ý ngoài phạm vi, trạng thái suy từ nhật ký, bộ test chậm | Làm riêng | Để lại, sửa khi chạm tới phần mã đó |
+
+**Vấn đề mà danh sách đầu bỏ sót:**
+
+- *Các phần chạy nối tiếp không có lượt đánh giá tổng.* `_review_combined` chỉ chạy khi một phần được gộp lên việc mà nó chưa thấy. Mỗi người đánh giá lại được dặn chỉ xét phần của mình, nên yêu cầu mà trưởng nhóm không giao cho ai có thể tới tay chủ việc mà không ai báo.
+- *Nhãn "chưa ai chạy test" chưa đủ.* Nó chỉ hiện khi không thể chạy, không hiện khi chạy được mà không ai chạy.
+- *Chưa có đối chứng.* Chưa lượt thử nào so nhóm agent với một agent tự làm và tự chạy test.
+- *Số đo của 6.19 còn yếu.* Mỗi trường hợp có 1–3 lượt, đều lấy từ VF-37, và người viết mã tự gán nhãn. "38 triệu token" gồm phần lớn token đọc từ bộ nhớ đệm, nên không phải chi phí.
+
+**Thứ tự làm**, xếp theo tác dụng lên chất lượng kết quả:
+
+| Bước | Việc | Kiểm tra bằng |
+| --- | --- | --- |
+| 1 | Commit phần đang có trên máy, khi trọn bộ test xong. `work_review.py` chưa được git theo dõi | `git status` sạch |
+| 2 | Đánh giá tổng mỗi khi gộp từ hai phần trở lên. Nhãn "chưa ai chạy test" dựa vào việc đã chạy hay chưa | test: hai phần nối tiếp và một yêu cầu không ai nhận |
+| 3 | Áp dụng câu chữ chia việc đã đo cho `propose_work` | bốn yêu cầu muốn chia, ba yêu cầu nhỏ, chỉ xét hành động đầu, gọi Terra thật |
+| 4 | Dùng bộ chạy test đang có trên một dự án mẫu, bản cô lập, cài sẵn một test hỏng | nhật ký có lượt test hỏng, lượt sửa, rồi `success` |
+| 5 | Máy chủ tự chạy test sau mỗi lượt làm, thêm kiểm tra mở trang cho phần giao diện. Có thiết kế và duyệt riêng, vì liên quan quyền chạy mã | bản đầu của VF-81 phải bị báo lỗi mà không gọi model |
+| 6 | Bài nhỏ ba phần, một phần cần tệp nó không được sửa. Chạy hai cách: nhóm agent, và một agent tự chạy test. Bật `delta` trên bản cô lập. Bộ chấm viết trước | so điểm và thời gian; không phần nào mất việc; đo dung lượng cơ sở dữ liệu |
+| 7 | Cập nhật cổng 2026 sau khi sao lưu, rồi quyết định `delta` và dọn dữ liệu cũ | mở được hạng mục cũ; VF-85 chạy tiếp hoặc nhận được |
+
+- Bước 5 đứng trước bước 6, để bài so sánh đo harness khi đã có khả năng chạy mã.
+- `max_review_rounds`, `max_work_rounds` và `max_replans` vẫn giữ. Chúng dừng việc khi không còn tiến triển, không phải để tiết kiệm token.
+
 ### 6.4 Sửa lỗi phát hiện trong lúc đo
 
 - Bộ test offline treo khi `.env` có `OPENAI_API_KEY`: `test_client_e2e.py` và `test_create_vassilflow_agent_live.py` coi khóa có mặt là được gọi model thật, và `test_client_e2e.py` gửi khóa đó tới endpoint mặc định của nhà cung cấp khác. Hai tệp giờ cần `VASSILFLOW_RUN_LIVE_TESTS=1`, chỉ nạp `.env` khi đã bật, và không gửi `OPENAI_API_KEY` khi chưa chỉ định `E2E_BASE_URL`.

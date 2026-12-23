@@ -32,6 +32,8 @@ export type WorkHistoryKind =
   | "plan_rejected"
   | "replanned"
   | "needs_user"
+  | "continued"
+  | "taken"
   | "replaced"
   | "merged"
   | "merge_conflict"
@@ -44,6 +46,63 @@ export type WorkHistoryKind =
   | "accepted"
   | "declined"
   | "feedback";
+
+export type WorkPointKind =
+  /** Breaks something the owner asked for; `proof` quotes the owner. */
+  | "request"
+  /** Fails or loses data in normal use; `proof` says how to see it. */
+  | "broken"
+  /** Does not fit how another part calls it. */
+  | "contract"
+  /** Needs a change in files this part may not touch. */
+  | "elsewhere"
+  /** Never sends work back; kept for the owner. */
+  | "note";
+
+/** One thing a reviewer raised. Every text can be empty. */
+export interface WorkPoint {
+  kind: WorkPointKind | (string & {});
+  file: string;
+  problem: string;
+  proof: string;
+  fix: string;
+}
+
+/** A point of a finished result; `key` names the part or item it belongs to. */
+export interface WorkResultPoint extends WorkPoint {
+  key: string;
+}
+
+interface OpenPoints {
+  /** How many earlier points are solved. */
+  fixed: number;
+  /** The points that still hold the part up. */
+  points: WorkPoint[];
+}
+
+/** Why an item stopped, for the interface to tell in the user's language. */
+export type WorkStop =
+  | ({ code: "same_point" } & OpenPoints)
+  | ({ code: "rounds" } & OpenPoints)
+  | ({ code: "elsewhere" } & OpenPoints)
+  | { code: "asks"; agent: string; question: string }
+  | { code: "asks_in_thread"; agent: string }
+  | {
+      code: "run_failed";
+      who: "worker" | "reviewer" | "lead";
+      cause: "timeout" | "budget" | "cancelled" | "error";
+      model: string;
+      error: string;
+    }
+  | { code: "checks"; files: { path: string; error: string }[] }
+  | { code: "no_verdict"; agent: string }
+  | { code: "clash"; files: string[] }
+  | { code: "approval_open" }
+  | { code: "lead_asks"; question: string; key: string }
+  | { code: "plan_rejected"; error: string }
+  | { code: "subtasks"; keys: string[] }
+  /** Not from the board: the Gateway restarted while the item ran. */
+  | { code: "interrupted" };
 
 /**
  * One step of an item's history. The board writes several shapes; every field
@@ -71,7 +130,21 @@ export interface WorkHistoryEntry {
   by_itself?: boolean;
   /** On `ready`: what the reviewer still asked for when the rounds were used up. */
   objection?: string | null;
+  /** On `ready`: the same as points, instead of the `objection` text. */
+  objection_points?: unknown;
+  /** On `ready`: nobody could run code, so the result was only read. */
+  not_run?: unknown;
+  /** What a review raised, or what `ready` and `taken` leave open. */
+  points?: unknown;
+  /** On `blocked`: the structured form of `reason`; read it with `readStop`. */
+  stop?: unknown;
   reason?: string | null;
+  /** On `replanned`: the open parts that stay, and those the lead dropped. */
+  kept?: unknown;
+  dropped?: unknown;
+  /** On `continued`: the new parts that run first, and the agent before. */
+  before?: unknown;
+  from?: unknown;
   resume?: boolean;
   key?: string;
   files?: unknown;
@@ -137,6 +210,8 @@ export interface WorkItem {
   active?: unknown;
   review_round?: number | null;
   history: WorkHistoryEntry[] | null;
+  /** On a blocked subtask: the user may take it as it is. */
+  can_take?: boolean;
   /** Null for subtasks: only a top-level item owns a running task. */
   running: boolean | null;
   /** Present when the item was read, not in the answer to a change. */
@@ -249,6 +324,8 @@ export interface InboxEntry {
   key?: string;
   title: string;
   reason: string | null;
+  /** The same as the reason in fields, when the board knows it. */
+  stop?: Record<string, unknown> | null;
   waiting_on?: string | null;
   thread_id?: string | null;
   /** The chat a work item came from. */

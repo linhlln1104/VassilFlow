@@ -17,17 +17,20 @@ import {
   redoWorkItem,
   startWorkItem,
   stopWorkItem,
+  takeWorkPart,
   updateAgentTeam,
   updateWorkItem,
 } from "./api";
 import {
   mergeSubtaskEntries,
+  WORK_BOARD_IDLE_POLL_MS,
   WORK_INBOX_POLL_MS,
   workItemsRefetchInterval,
 } from "./board";
 import type {
   AgentTeamPayload,
   InboxEntry,
+  WorkItem,
   WorkItemCreatePayload,
   WorkItemUpdatePayload,
 } from "./types";
@@ -38,7 +41,7 @@ const TEAMS_KEY = [...WORK_BOARD_QUERY_KEY, "teams"] as const;
 const ROSTER_KEY = [...WORK_BOARD_QUERY_KEY, "agents"] as const;
 const INBOX_KEY = [...WORK_BOARD_QUERY_KEY, "inbox"] as const;
 
-/** The board's items; polls every few seconds while any item has a phase. */
+/** The board's items; polls fast while any item has a phase, calmly otherwise. */
 export function useWorkItems(
   projectId: string | null,
   { enabled = true }: { enabled?: boolean } = {},
@@ -47,7 +50,9 @@ export function useWorkItems(
     queryKey: [...ITEMS_KEY, "list", { projectId }],
     queryFn: () => fetchWorkItems(projectId),
     enabled,
-    refetchInterval: ({ state }) => workItemsRefetchInterval(state.data?.items),
+    // A chat elsewhere can propose work at any time.
+    refetchInterval: ({ state }) =>
+      workItemsRefetchInterval(state.data?.items) || WORK_BOARD_IDLE_POLL_MS,
     refetchIntervalInBackground: false,
   });
 }
@@ -110,7 +115,40 @@ export function useDeleteWorkItem() {
 export function useStartWorkItem() {
   const invalidate = useInvalidateBoard();
   return useMutation({
-    mutationFn: (itemId: string) => startWorkItem(itemId),
+    mutationFn: ({
+      itemId,
+      acceptance,
+    }: {
+      itemId: string;
+      acceptance?: boolean;
+    }) => startWorkItem(itemId, { acceptance }),
+    onSettled: () => invalidate(),
+  });
+}
+
+/** The item exists, but nothing runs for it. */
+export class WorkNotStartedError extends Error {
+  readonly item: WorkItem;
+
+  constructor(item: WorkItem, cause: unknown) {
+    super(cause instanceof Error ? cause.message : "", { cause });
+    this.name = "WorkNotStartedError";
+    this.item = item;
+  }
+}
+
+/** Creates an item and runs it at once: the user's own words are the approval. */
+export function useAssignWork() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: async (payload: WorkItemCreatePayload) => {
+      const item = await createWorkItem(payload);
+      try {
+        return await startWorkItem(item.id);
+      } catch (error) {
+        throw new WorkNotStartedError(item, error);
+      }
+    },
     onSettled: () => invalidate(),
   });
 }
@@ -149,6 +187,14 @@ export function useRedoWorkItem() {
   return useMutation({
     mutationFn: ({ itemId, notes }: { itemId: string; notes: string }) =>
       redoWorkItem(itemId, notes),
+    onSettled: () => invalidate(),
+  });
+}
+
+export function useTakeWorkPart() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: (partId: string) => takeWorkPart(partId),
     onSettled: () => invalidate(),
   });
 }

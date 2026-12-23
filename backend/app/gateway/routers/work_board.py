@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from app.gateway.authz import require_permission
 from app.gateway.conversation_delivery import DeliveryConflictError
 from app.gateway.deps import get_config
-from app.gateway.work_board import ACCEPTANCE, APPROVAL, DEFAULT_AGENT, THREAD_ROLE_KEY, BoardError, get_work_board_service, item_key
+from app.gateway.work_board import ACCEPTANCE, APPROVAL, DEFAULT_AGENT, THREAD_ROLE_KEY, BoardError, can_take, get_work_board_service, item_key
 from vassilflow.config.app_config import AppConfig
 
 router = APIRouter(prefix="/api/work", tags=["work-board"])
@@ -59,6 +59,10 @@ class ItemUpdateRequest(BaseModel):
     source_thread_id: str | None = Field(default=None, max_length=128)
     acceptance: bool | None = None
     model_name: str | None = Field(default=None, max_length=128)
+
+
+class StartRequest(BaseModel):
+    acceptance: bool | None = Field(default=None, description="Set in the same step whether the result waits for the owner; false lets it in once the reviewer approves")
 
 
 class AcceptRequest(BaseModel):
@@ -110,7 +114,8 @@ def _repo(request: Request, name: str) -> Any:
 
 
 def _view(item: dict[str, Any], service: Any) -> dict[str, Any]:
-    return {**item, "key": item_key(item), "acceptance": item.get("acceptance") is not False, "running": service.is_running(item["id"]) if item.get("parent_id") is None else None}
+    own = {"running": service.is_running(item["id"])} if item.get("parent_id") is None else {"running": None, "can_take": can_take(item) and not service.is_running(item["parent_id"])}
+    return {**item, "key": item_key(item), "acceptance": item.get("acceptance") is not False, **own}
 
 
 def _threads(item: dict[str, Any]) -> set[str]:
@@ -308,14 +313,19 @@ async def delete_item(item_id: str, request: Request, config: AppConfig = Depend
         raise _board_error(exc) from exc
 
 
-async def _start(request: Request, item_id: str, notes: str | None = None) -> dict[str, Any]:
+def _runs(request: Request) -> Any:
     _repo(request, "work_item_repo")
     runs = request.app.state.agent_runs_host.bind(request)
     if runs is None:
         raise HTTPException(status_code=403, detail="Starting work needs a signed-in browser session")
+    return runs
+
+
+async def _start(request: Request, item_id: str, notes: str | None = None, acceptance: bool | None = None) -> dict[str, Any]:
+    runs = _runs(request)
     service = get_work_board_service(request.app)
     try:
-        item = await service.start(runs, user_id=_user_id(request), item_id=item_id, notes=notes)
+        item = await service.start(runs, user_id=_user_id(request), item_id=item_id, notes=notes, acceptance=acceptance)
     except BoardError as exc:
         raise _board_error(exc) from exc
     return _view(item, service)
@@ -323,9 +333,9 @@ async def _start(request: Request, item_id: str, notes: str | None = None) -> di
 
 @router.post("/items/{item_id}/start", status_code=202, summary="Run the assigned agent or team on the item; this also approves a proposal")
 @require_permission("runs", "create")
-async def start_item(item_id: str, request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
+async def start_item(item_id: str, request: Request, body: StartRequest | None = None, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
     _enabled(config)
-    return await _start(request, item_id)
+    return await _start(request, item_id, acceptance=body.acceptance if body else None)
 
 
 @router.post("/items/{item_id}/redo", status_code=202, summary="Send a result back, or answer a stopped item, with notes for its agents")
@@ -335,6 +345,18 @@ async def redo_item(item_id: str, body: RedoRequest, request: Request, config: A
     if not (notes := body.notes.strip()):
         raise HTTPException(status_code=422, detail="Say what should change")
     return await _start(request, item_id, notes)
+
+
+@router.post("/items/{item_id}/take", status_code=202, summary="Take a blocked subtask as it is; the item it belongs to goes on and is returned")
+@require_permission("runs", "create")
+async def take_item(item_id: str, request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
+    _enabled(config)
+    runs = _runs(request)
+    service = get_work_board_service(request.app)
+    try:
+        return _view(await service.take(runs, user_id=_user_id(request), item_id=item_id), service)
+    except BoardError as exc:
+        raise _board_error(exc) from exc
 
 
 @router.post("/items/{item_id}/accept", summary="Accept the result: its files go into the conversation the item came from")
@@ -517,8 +539,9 @@ async def inbox(request: Request, config: AppConfig = Depends(get_config)) -> di
     blocked = await _repo(request, "work_item_repo").list(user_id=user_id, statuses=("blocked",))
     linked = {i["id"]: next((h.get("thread_id") for h in reversed(i.get("history") or []) if h.get("thread_id")), i.get("home_thread_id")) for i in blocked}
     for item in blocked:
-        # What a parent waits for happens in the thread of its blocked subtask.
-        source = next((i["id"] for i in blocked if i["parent_id"] == item["id"]), item["id"]) if item.get("waiting_on") == "subtask" else item["id"]
+        # What a parent waits for happens in the thread of its blocked subtask, and one alone says why.
+        parts = [i for i in blocked if i["parent_id"] == item["id"]] if item.get("waiting_on") == "subtask" else []
+        why = parts[0] if len(parts) == 1 else item
         entries.append(
             {
                 "kind": "work_item",
@@ -526,8 +549,9 @@ async def inbox(request: Request, config: AppConfig = Depends(get_config)) -> di
                 "key": item_key(item),
                 "title": item["title"],
                 "reason": item.get("blocked_reason"),
+                "stop": next((h.get("stop") for h in reversed(why.get("history") or []) if h.get("kind") in ("blocked", "ready", "interrupted")), None),
                 "waiting_on": item.get("waiting_on"),
-                "thread_id": linked[source],
+                "thread_id": linked[(parts or [item])[0]["id"]],
                 "source_thread_id": item.get("source_thread_id"),
                 "updated_at": item["updated_at"],
             }

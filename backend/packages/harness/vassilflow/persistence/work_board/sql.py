@@ -8,7 +8,7 @@ A foreign row is indistinguishable from a missing one.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -165,6 +165,63 @@ class WorkItemRepository:
                     await session.commit()
                 except IntegrityError:
                     # Another creator took one of the numbers (PostgreSQL); number the plan again.
+                    if attempt == _NUMBER_RETRIES - 1:
+                        raise
+                    continue
+                for row in rows:
+                    await session.refresh(row)
+                return [_to_dict(row) for row in rows]
+        raise RuntimeError("unreachable")
+
+    async def revise_plan(self, parent_id: str, *, user_id: str, order: Sequence[Mapping[str, Any]], dropped: Mapping[str, str], history: Callable[[list[dict[str, Any]]], Mapping[str, dict[str, Any]]]) -> list[dict[str, Any]] | None:
+        """Change what is still to be done of an item, all or none; finished subtasks stay as they are.
+
+        ``order`` lists every subtask that remains. One with the ``id`` of an open
+        subtask keeps that row and gets its ``fields``; one with the ``id`` None is
+        added. ``after`` holds the 1-based numbers of the entries it waits for, or
+        None for all before it. ``dropped`` maps the open subtasks to cancel to the
+        reason. ``history`` gets the rows in their order, once new ones have their
+        numbers, and returns the entries to append by item ID, the parent included.
+        Returns the rows, or None when the parent or a kept subtask is gone.
+        """
+        self._check_plan([entry["fields"] for entry in order])
+        for attempt in range(_NUMBER_RETRIES):
+            async with self._sf() as session:
+                await _begin_immediate_if_sqlite(session)
+                parent = await session.get(WorkItemRow, parent_id, with_for_update=True)
+                if parent is None or parent.user_id != user_id:
+                    return None
+                now = datetime.now(UTC)
+                number = (await session.execute(select(func.max(WorkItemRow.number)).where(WorkItemRow.user_id == user_id))).scalar() or 0
+                siblings = {row.id: row for row in (await session.execute(select(WorkItemRow).where(WorkItemRow.parent_id == parent_id, WorkItemRow.user_id == user_id))).scalars()}
+                last = max((row.position for row in siblings.values()), default=0.0)
+                kept = [siblings.get(entry["id"]) for entry in order if entry["id"] is not None]
+                if any(row is None or row.status in ("done", "cancelled") for row in kept):
+                    return None
+                new = iter(self._plan_rows(parent, [entry["fields"] for entry in order if entry["id"] is None], number=number, position=last, now=now))
+                rows = [next(new) if entry["id"] is None else siblings[entry["id"]] for entry in order]
+                for place, (row, entry) in enumerate(zip(rows, order, strict=True), 1):
+                    row.position, row.updated_at = last + place, now
+                    row.depends_on = None if entry["after"] is None else [rows[n - 1].id for n in entry["after"]]
+                    if entry["id"] is None:
+                        session.add(row)
+                        continue
+                    row.status, row.phase, row.waiting_on, row.blocked_reason = "todo", None, None, None
+                    for key, value in entry["fields"].items():
+                        setattr(row, key, value)
+                for part_id, reason in dropped.items():
+                    row = siblings.get(part_id)
+                    if row is not None and row.status not in ("done", "cancelled"):
+                        row.status, row.phase, row.waiting_on, row.updated_at = "cancelled", None, None, now
+                        row.history = [*(row.history or []), {"at": coerce_iso(now), "kind": "replaced", "reason": reason}]
+                for item_id, entry in history([_to_dict(row) for row in rows]).items():
+                    row = parent if item_id == parent_id else next(row for row in rows if row.id == item_id)
+                    row.history = [*(row.history or []), {"at": coerce_iso(now), **entry}]
+                parent.updated_at = now
+                try:
+                    await session.commit()
+                except IntegrityError:
+                    # Another creator took one of the numbers (PostgreSQL); number the new ones again.
                     if attempt == _NUMBER_RETRIES - 1:
                         raise
                     continue

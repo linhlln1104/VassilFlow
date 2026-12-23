@@ -12,7 +12,9 @@ import {
 import { WorkProposalCard } from "@/components/workspace/messages/work-proposal-card";
 import { GatewayApiError } from "@/core/api/errors";
 import { I18nProvider } from "@/core/i18n/context";
+import { setLocaleInCookie } from "@/core/i18n/cookies";
 import { enUS } from "@/core/i18n/locales/en-US";
+import { viVN } from "@/core/i18n/locales/vi-VN";
 import type { WorkItem, WorkItemDetail } from "@/core/work-board/types";
 
 import { expectNoRawIdentifiers } from "../../../helpers/readable";
@@ -34,6 +36,7 @@ const api = rs.hoisted(() => {
     acceptWorkItem: rs.fn(),
     redoWorkItem: rs.fn(),
     declineWorkItem: rs.fn(),
+    takeWorkPart: rs.fn(),
     updateWorkItem: rs.fn(),
   };
 });
@@ -137,6 +140,8 @@ async function show(item: WorkItemDetail) {
   await screen.findByTestId("work-item-actions");
 }
 
+const doHere = rs.fn();
+
 function renderCard(superseded = false) {
   render(
     <QueryClientProvider
@@ -145,7 +150,11 @@ function renderCard(superseded = false) {
       }
     >
       <I18nProvider initialLocale="en-US">
-        <WorkProposalCard proposal={proposal} superseded={superseded} />
+        <WorkProposalCard
+          proposal={proposal}
+          superseded={superseded}
+          onDoHere={doHere}
+        />
       </I18nProvider>
     </QueryClientProvider>,
   );
@@ -157,11 +166,15 @@ const cardState = () =>
 
 beforeEach(() => {
   board.enabled = true;
+  doHere.mockReset();
   for (const mock of Object.values(api)) {
     if ("mockReset" in mock) mock.mockReset();
   }
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLocaleInCookie("en-US");
+});
 
 describe("WorkProposalCard", () => {
   it("lists the parts with agent, model, reviewer and order, and approves with one click", async () => {
@@ -182,10 +195,44 @@ describe("WorkProposalCard", () => {
 
     api.startWorkItem.mockResolvedValue(detail());
     fireEvent.click(button(copy.actions.approve)!);
-    await waitFor(() => expect(api.startWorkItem).toHaveBeenCalledWith("item"));
+    await waitFor(() =>
+      expect(api.startWorkItem).toHaveBeenCalledWith("item", {}),
+    );
     expect(button(copy.actions.edit)).toBeTruthy();
     expect(button(copy.actions.drop)).toBeTruthy();
     expect(button(copy.actions.accept)).toBeNull();
+  });
+
+  it("approves a proposal whose result comes in by itself", async () => {
+    await show(detail());
+    api.startWorkItem.mockResolvedValue(detail());
+    fireEvent.click(button(copy.actions.approveAndTake)!);
+    await waitFor(() =>
+      expect(api.startWorkItem).toHaveBeenCalledWith("item", {
+        acceptance: false,
+      }),
+    );
+    cleanup();
+    // The user has already said so in the editor.
+    await show(detail({ acceptance: false }));
+    expect(button(copy.actions.approve)).toBeTruthy();
+    expect(button(copy.actions.approveAndTake)).toBeNull();
+  });
+
+  it("hands a proposal back to the chat only after it is dropped", async () => {
+    await show(detail());
+    api.declineWorkItem.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(button(copy.actions.doHere)!);
+    await waitFor(() => expect(api.declineWorkItem).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect((button(copy.actions.doHere) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    expect(doHere).not.toHaveBeenCalled();
+    api.declineWorkItem.mockResolvedValue(detail({ status: "cancelled" }));
+    fireEvent.click(button(copy.actions.doHere)!);
+    await waitFor(() => expect(doHere).toHaveBeenCalledWith("Weekly report"));
   });
 
   it("drops a proposal", async () => {
@@ -374,6 +421,11 @@ describe("WorkProposalCard", () => {
       copy.actions.redoLabel,
     );
     expect(box.value).toBe(copy.actions.redoObjection);
+    // What the user types goes after the sentence that is already there.
+    box.blur();
+    box.setSelectionRange(0, 0);
+    box.focus();
+    expect(box.selectionStart).toBe(box.value.length);
     fireEvent.change(box, { target: { value: "Only fix the total" } });
     api.redoWorkItem.mockResolvedValue(detail());
     fireEvent.click(button(copy.actions.sendRedo)!);
@@ -401,6 +453,205 @@ describe("WorkProposalCard", () => {
     fireEvent.click(send);
     await waitFor(() =>
       expect(api.redoWorkItem).toHaveBeenCalledWith("item", "Shorter"),
+    );
+  });
+
+  const openPoint = {
+    kind: "request",
+    file: "web/picker.tsx",
+    problem: "The picker shows ids.",
+    proof: "Pick from a list, no pasting",
+    fix: "",
+  };
+
+  it("says in the user's language why a part stopped, and only names it on the item", async () => {
+    api.fetchWorkItem.mockResolvedValue(
+      detail({
+        waiting_on: "subtask",
+        blocked_reason: "Subtask VF-2 is blocked: raw words",
+        history: [
+          { at, kind: "blocked", stop: { code: "subtasks", keys: ["VF-2"] } },
+        ],
+        subtasks: [
+          part({
+            status: "blocked",
+            waiting_on: "user",
+            blocked_reason: "raw words",
+            history: [
+              { at, kind: "continued", files: 9, before: ["VF-80"] },
+              {
+                at,
+                kind: "blocked",
+                reason: "raw words",
+                stop: {
+                  code: "rounds",
+                  agent: "checker",
+                  rounds: 6,
+                  fixed: 9,
+                  points: [openPoint],
+                },
+              },
+            ],
+          }),
+          part({
+            id: "b",
+            key: "VF-3",
+            status: "blocked",
+            waiting_on: "user",
+            blocked_reason: "Stored by an earlier version",
+          }),
+        ],
+      }),
+    );
+    setLocaleInCookie("vi-VN");
+    renderCard();
+    await screen.findByText(viVN.workBoard.stops.subtasks("VF-2", 1));
+    const [row, old] = within(screen.getByTestId("work-parts"))
+      .getAllByText(/^VF-[23]$/)
+      .map((key) => key.closest("li")!.textContent);
+    expect(row).toContain(
+      "Đã sửa xong 9 điểm. Còn 1 điểm chặn và đã hết số vòng.",
+    );
+    expect(row).toContain("Trái yêu cầu");
+    expect(row).toContain("The picker shows ids.");
+    expect(row).toContain("web/picker.tsx");
+    expect(row).toContain("Bạn đã viết: “Pick from a list, no pasting”");
+    expect(row).toContain(
+      "Trưởng nhóm sửa kế hoạch: thêm VF-80 làm trước, giữ nguyên 9 tệp của phần này",
+    );
+    expect(old).toContain("Stored by an earlier version");
+    expect(document.body.textContent).not.toContain("raw words");
+  });
+
+  it("takes a blocked part as it is and reads the item again", async () => {
+    const stuck = part({
+      status: "blocked",
+      waiting_on: "user",
+      blocked_reason: "Failed",
+      home_thread_id: "session",
+      can_take: true,
+      history: [{ at, kind: "work", changed: ["workspace/app.py"] }],
+    });
+    await show(
+      detail({
+        waiting_on: "subtask",
+        subtasks: [stuck, part({ id: "b", key: "VF-3" })],
+      }),
+    );
+    expect(screen.getAllByTestId("work-part-take")).toHaveLength(1);
+    fireEvent.click(button(copy.actions.showFiles(1))!);
+    expect(
+      screen
+        .getByRole("link", { name: "workspace/app.py" })
+        .getAttribute("href"),
+    ).toContain("/threads/session/artifacts/");
+    expect(button(copy.actions.hideFiles)?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+
+    const take = () =>
+      button(`${copy.actions.take} (VF-2)`) as HTMLButtonElement;
+    api.takeWorkPart.mockRejectedValueOnce(new Error("Still running"));
+    fireEvent.click(take());
+    await waitFor(() => expect(api.takeWorkPart).toHaveBeenCalledWith("a"));
+    await waitFor(() => expect(take().disabled).toBe(false));
+    const reads = api.fetchWorkItem.mock.calls.length;
+    api.takeWorkPart.mockResolvedValue(detail());
+    fireEvent.click(take());
+    await waitFor(() =>
+      expect(api.fetchWorkItem.mock.calls.length).toBeGreaterThan(reads),
+    );
+  });
+
+  const remarks = (readyAt: string) =>
+    detail({
+      waiting_on: "acceptance",
+      home_thread_id: "home",
+      history: [
+        {
+          at: readyAt,
+          kind: "ready",
+          changed: ["outputs/report.md"],
+          not_run: true,
+          points: [
+            {
+              kind: "note",
+              key: "VF-3",
+              file: "web/queue.tsx",
+              problem: "The queue has no refresh button.",
+              proof: "",
+              fix: "Add one",
+            },
+            { ...openPoint, key: "VF-2" },
+          ],
+        },
+      ],
+    });
+
+  it("sends the picked points back with what the user typed", async () => {
+    await show(remarks("2026-12-24T10:00:00Z"));
+    expect(screen.getByText(copy.result.notRun)).toBeTruthy();
+    const group = screen.getByRole("group", { name: copy.result.points(2) });
+    const [queue, picker] =
+      within(group).getAllByRole<HTMLInputElement>("checkbox");
+    expect([queue!.checked, picker!.checked]).toEqual([false, false]);
+    expect(button(copy.actions.redo)).toBeTruthy();
+    fireEvent.click(queue!);
+    fireEvent.click(picker!);
+    fireEvent.click(picker!);
+    expect(button(copy.actions.redo)).toBeNull();
+    expect(button(copy.actions.fixPicked(1))).toBeTruthy();
+
+    // The choice survives a card that scrolls away.
+    cleanup();
+    renderCard();
+    await screen.findByTestId("work-item-actions");
+    expect(
+      screen.getAllByRole<HTMLInputElement>("checkbox").map((b) => b.checked),
+    ).toEqual([true, false]);
+
+    fireEvent.click(button(copy.actions.addNote)!);
+    // One button sends both, so there is no second one in the form.
+    expect(button(copy.actions.sendRedo)).toBeNull();
+    fireEvent.change(screen.getByLabelText(copy.actions.addNote), {
+      target: { value: "Same style as the list" },
+    });
+    api.redoWorkItem.mockResolvedValue(detail());
+    fireEvent.click(button(copy.actions.fixPicked(1))!);
+    await waitFor(() =>
+      expect(api.redoWorkItem).toHaveBeenCalledWith(
+        "item",
+        "- The queue has no refresh button.\n  File: web/queue.tsx\n  Fix: Add one\n\nSame style as the list",
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole<HTMLInputElement>("checkbox").map((b) => b.checked),
+      ).toEqual([false, false]),
+    );
+  });
+
+  it("does not send words from a closed box, nor more than the server takes", async () => {
+    await show(remarks("2026-12-24T11:00:00Z"));
+    fireEvent.click(button(copy.actions.redo)!);
+    fireEvent.change(screen.getByLabelText(copy.actions.redoLabel), {
+      target: { value: "x".repeat(8000) },
+    });
+    fireEvent.click(screen.getAllByRole("checkbox")[1]!);
+    const send = () => button(copy.actions.fixPicked(1)) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe(
+      copy.actions.notesTooLong,
+    );
+    fireEvent.click(button(enUS.common.cancel)!);
+    expect(send().disabled).toBe(false);
+    api.redoWorkItem.mockResolvedValue(detail());
+    fireEvent.click(send());
+    await waitFor(() =>
+      expect(api.redoWorkItem).toHaveBeenCalledWith(
+        "item",
+        "- The picker shows ids.\n  File: web/picker.tsx",
+      ),
     );
   });
 

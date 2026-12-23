@@ -34,9 +34,12 @@ import {
   historyNewestFirst,
   isItemActive,
   pathOfWorkItem,
+  planChange,
+  readStop,
   stringList,
   waitOf,
   workAttempts,
+  workPoints,
 } from "@/core/work-board/board";
 import {
   useDeleteWorkItem,
@@ -51,20 +54,30 @@ import type {
 } from "@/core/work-board/types";
 
 import type { WorkLookups } from "./use-work-lookups";
-import { WorkItemActions } from "./work-item-actions";
-import { SessionLink, WorkAttemptList } from "./work-item-attempts";
+import { WorkItemActions, WorkPartTake } from "./work-item-actions";
+import { decisionTitle, WorkAttemptList } from "./work-item-attempts";
 import { AssigneeLabel, PriorityIcon } from "./work-item-card";
 import { WorkItemEditDialog } from "./work-item-edit-dialog";
 import { WorkPartList } from "./work-item-parts";
+import {
+  WorkBlockedReason,
+  WorkPointList,
+  WorkStopText,
+} from "./work-item-reason";
 import { WorkItemDelivery, WorkItemResult } from "./work-item-result";
 import {
   errorDescription,
+  SessionLink,
   verdictLabel,
   WorkStateBadge,
 } from "./work-item-state";
 import { ModelSelect } from "./work-pickers";
 
-function historyTitle(entry: WorkHistoryEntry, t: Translations): string {
+function historyTitle(
+  entry: WorkHistoryEntry,
+  names: WorkLookups["agentNames"],
+  t: Translations,
+): string {
   const h = t.workBoard.history;
   const round = typeof entry.round === "number" ? entry.round : 1;
   switch (entry.kind) {
@@ -87,14 +100,15 @@ function historyTitle(entry: WorkHistoryEntry, t: Translations): string {
         typeof entry.attempt === "number" ? entry.attempt : 1,
       );
     case "replanned":
+      if (planChange(entry)) {
+        return h.planChanged(typeof entry.key === "string" ? entry.key : "");
+      }
       return h.replanned(
         typeof entry.key === "string" ? entry.key : "",
         Array.isArray(entry.subtasks) ? entry.subtasks.length : 0,
       );
     case "needs_user":
       return h.needsUser;
-    case "replaced":
-      return h.replaced;
     case "merged":
       return h.merged(typeof entry.key === "string" ? entry.key : "");
     case "merge_conflict":
@@ -118,7 +132,7 @@ function historyTitle(entry: WorkHistoryEntry, t: Translations): string {
     case "feedback":
       return h.feedback;
     default:
-      return h.unknown(String(entry.kind));
+      return decisionTitle(entry, names, t) ?? h.unknown(String(entry.kind));
   }
 }
 
@@ -171,6 +185,16 @@ function HistoryEntryView({
       card.tokens(formatTokens(entry.total_tokens, locale)),
     );
   }
+  const plan = entry.kind === "replanned" ? planChange(entry) : null;
+  if (plan && plan.added.length > 0) {
+    meta.push(h.planAdded(plan.added.join(", ")));
+  }
+  if (plan && plan.kept.length > 0) {
+    meta.push(h.planKept(plan.kept.join(", ")));
+  }
+  const stop = entry.kind === "blocked" ? readStop(entry.stop) : null;
+  const points =
+    isReview || entry.kind === "taken" ? workPoints(entry.points) : [];
   const refused = Array.isArray(entry.refused_tools)
     ? entry.refused_tools.map(String).join(", ")
     : "";
@@ -178,8 +202,14 @@ function HistoryEntryView({
     entry.kind === "work"
       ? entry.reply
       : isReview || entry.kind === "merge_conflict" || entry.kind === "feedback"
-        ? entry.notes
-        : entry.kind === "blocked" || entry.kind === "replanned"
+        ? points.length > 0
+          ? null
+          : entry.notes
+        : // A stop has words of its own, and the part of a changed plan too.
+          (entry.kind === "blocked" && !stop) ||
+            (entry.kind === "replanned" && !plan) ||
+            entry.kind === "continued" ||
+            entry.kind === "replaced"
           ? entry.reason
           : entry.kind === "plan_rejected"
             ? entry.error
@@ -194,7 +224,9 @@ function HistoryEntryView({
         className="bg-border absolute top-1.5 -left-[5px] size-2.5 rounded-full"
       />
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-sm font-medium">{historyTitle(entry, t)}</span>
+        <span className="text-sm font-medium">
+          {historyTitle(entry, lookups.agentNames, t)}
+        </span>
         {isReview && (
           <span
             className={
@@ -219,6 +251,22 @@ function HistoryEntryView({
         <p className="text-foreground text-xs break-words">
           {h.refusedTools(refused)}
         </p>
+      )}
+      {plan?.dropped.map(({ key, reason }) => (
+        <p
+          key={key}
+          className="text-muted-foreground text-xs break-words whitespace-pre-wrap"
+        >
+          {h.planDropped(key, excerpt(reason, 400))}
+        </p>
+      ))}
+      {stop && (
+        <div className="text-muted-foreground text-xs">
+          <WorkStopText stop={stop} lookups={lookups} withPoints={false} />
+        </div>
+      )}
+      {points.length > 0 && (
+        <WorkPointList points={points} className="text-xs" />
       )}
       {text && (
         <p className="text-muted-foreground text-xs break-words whitespace-pre-wrap">
@@ -333,8 +381,8 @@ function WaitNotice({
       {wait === "acceptance" && (
         <WorkItemResult item={item} lookups={lookups} />
       )}
-      {(wait === "user" || wait === "subtask") && item.blocked_reason && (
-        <p className="break-words whitespace-pre-wrap">{item.blocked_reason}</p>
+      {(wait === "user" || wait === "subtask") && (
+        <WorkBlockedReason item={item} lookups={lookups} />
       )}
     </div>
   );
@@ -377,15 +425,18 @@ function ItemDetail({
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-6">
       <WaitNotice item={item} lookups={lookups} />
       {item.parent_id ? (
-        <p className="text-sm">
-          {/* A subtask is started, answered and accepted with its item. */}
-          <Link
-            href={pathOfWorkItem(item.parent_id)}
-            className="font-medium underline-offset-2 hover:underline"
-          >
-            {s.openParent}
-          </Link>
-        </p>
+        <>
+          <WorkPartTake part={item} />
+          <p className="text-sm">
+            {/* A subtask is started, answered and accepted with its item. */}
+            <Link
+              href={pathOfWorkItem(item.parent_id)}
+              className="font-medium underline-offset-2 hover:underline"
+            >
+              {s.openParent}
+            </Link>
+          </p>
+        </>
       ) : (
         <WorkItemActions
           key={item.id}
@@ -520,7 +571,7 @@ function ItemDetail({
       {workAttempts(item.history).length > 0 && (
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">{t.workBoard.attempts.title}</h3>
-          <WorkAttemptList item={item} names={lookups.agentNames} />
+          <WorkAttemptList item={item} lookups={lookups} />
         </section>
       )}
 

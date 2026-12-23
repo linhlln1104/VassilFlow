@@ -8,6 +8,8 @@ import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
 import {
   assigneeName,
+  excerpt,
+  partDecisions,
   partOrder,
   waitOf,
   workAttempts,
@@ -16,14 +18,16 @@ import type { WorkItem } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
 
 import type { WorkLookups } from "./use-work-lookups";
+import { WorkPartTake } from "./work-item-actions";
 import {
+  decisionTitle,
   latestAttemptSummary,
   openAttemptSummary,
-  SessionLink,
   WorkAttemptList,
 } from "./work-item-attempts";
 import { AssigneeLabel, UsageLabel } from "./work-item-card";
-import { WorkStateBadge } from "./work-item-state";
+import { WorkBlockedReason } from "./work-item-reason";
+import { SessionLink, WorkStateBadge } from "./work-item-state";
 
 /** "Model: …" for work an agent does; null when no agent is assigned. */
 function modelText(
@@ -80,6 +84,7 @@ function WorkPartRow({
   const reviewer = reviewerText(part, lookups, t);
   const { after, together } = partOrder(part, siblings);
   const own = part.id === item.id;
+  const decisions = partDecisions(part);
   return (
     <li className="flex min-w-0 flex-col gap-1.5 px-4 py-2.5">
       {!own && (
@@ -109,11 +114,31 @@ function WorkPartRow({
         )}
         <UsageLabel usage={part.usage} />
       </div>
-      {!own && waitOf(part) === "user" && part.blocked_reason && (
-        <p className="text-xs break-words whitespace-pre-wrap">
-          {part.blocked_reason}
-        </p>
+      {!own && waitOf(part) === "user" && (
+        <div className="text-xs">
+          <WorkBlockedReason
+            item={part}
+            lookups={lookups}
+            // Without attempts the row ends with the same link.
+            threadId={hasAttempts ? part.home_thread_id : null}
+          />
+        </div>
       )}
+      {decisions.length > 0 && (
+        <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
+          {decisions.map((entry, index) => (
+            <li key={index} className="break-words">
+              {decisionTitle(entry, lookups.agentNames, t)}
+              {entry.reason && (
+                <span className="block whitespace-pre-wrap">
+                  {excerpt(entry.reason, 400)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <WorkPartTake part={part} />
       {hasAttempts ? (
         <>
           <Button
@@ -140,7 +165,7 @@ function WorkPartRow({
             {open ? w.attempts.title : latest}
           </Button>
           <div id={listId} hidden={!open}>
-            {open && <WorkAttemptList item={part} names={lookups.agentNames} />}
+            {open && <WorkAttemptList item={part} lookups={lookups} />}
           </div>
         </>
       ) : (

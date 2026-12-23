@@ -1704,6 +1704,9 @@ function getMessagesAfterBaseline(
  * and the optimistic copy is never recognised as confirmed. That matters for
  * the first turn of a thread, where the runtime re-keys the replacement message
  * so identity comparison cannot stand in for the count either.
+ *
+ * Hidden messages do not count. The harness adds some in the middle of a run,
+ * and the user's own message would leave the screen when one of them arrived.
  */
 export function countHumanMessagesExcludingSuperseded(
   messages: Message[],
@@ -1712,7 +1715,9 @@ export function countHumanMessagesExcludingSuperseded(
   const superseded = new Set(supersededMessageIds);
   return messages.filter(
     (message) =>
-      message.type === "human" && (!message.id || !superseded.has(message.id)),
+      message.type === "human" &&
+      !isHiddenFromUIMessage(message) &&
+      (!message.id || !superseded.has(message.id)),
   ).length;
 }
 
@@ -3181,9 +3186,10 @@ export function useThreadStream({
     persistedMessages,
     thread.isLoading,
   );
-  const humanMessageCount = renderMessages.filter(
-    (m) => m.type === "human",
-  ).length;
+  const humanMessageCount = countHumanMessagesExcludingSuperseded(
+    renderMessages,
+    [],
+  );
   const latestMessageCountsRef = useRef({ humanMessageCount });
   const sendInFlightRef = useRef(false);
   const messagesRef = useRef<Message[]>([]);

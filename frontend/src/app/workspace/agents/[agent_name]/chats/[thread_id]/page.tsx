@@ -459,6 +459,16 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
     ],
   );
 
+  const handleDoWorkHere = useCallback(
+    (title: string) => {
+      // A failed submission is reported by the submission itself.
+      void handleSubmit({
+        text: t.workBoard.proposal.doHereMessage(title),
+        files: [],
+      }).catch(() => undefined);
+    },
+    [handleSubmit, t],
+  );
   const handleSubmitHumanInput = useCallback(
     async (request: HumanInputRequest, response: HumanInputResponse) => {
       let sent = false;
@@ -699,6 +709,11 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
                   onReloadApprovalMetadata={() => threadMetadata.refetch()}
                   waitingForInputRunIds={waitingForInputRunIds}
                   onSubmitApproval={handleSubmitApproval}
+                  onDoWorkHere={
+                    canCreateRuns && !agentUnavailable
+                      ? handleDoWorkHere
+                      : undefined
+                  }
                   canRegenerate={
                     !agentUnavailable &&
                     !isNewThread &&

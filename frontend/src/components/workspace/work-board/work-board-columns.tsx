@@ -13,31 +13,42 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { useState } from "react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   assigneeName,
   canDrag,
   canDropOn,
+  isFinished,
   isManualStatus,
+  partOrder,
   positionAfter,
   subtaskProgress,
+  subtasksOf,
 } from "@/core/work-board/board";
 import { useUpdateWorkItem } from "@/core/work-board/hooks";
 import type { WorkItem, WorkItemStatus } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
 
 import type { WorkLookups } from "./use-work-lookups";
-import { WorkItemCardBody } from "./work-item-card";
+import { WorkItemCardBody, WorkSubtaskCardBody } from "./work-item-card";
 
 interface CardContext {
   allItems: readonly WorkItem[];
   lookups: WorkLookups;
+  /** Finished items whose subtasks the user opened. */
+  opened: ReadonlySet<string>;
+  onToggleSubtasks: (item: WorkItem) => void;
 }
 
-function cardProps(item: WorkItem, { allItems, lookups }: CardContext) {
+function cardProps(
+  item: WorkItem,
+  { allItems, lookups }: Pick<CardContext, "allItems" | "lookups">,
+) {
   return {
     item,
     assigneeName: assigneeName(item, lookups.agentNames, lookups.teamNames),
@@ -46,6 +57,27 @@ function cardProps(item: WorkItem, { allItems, lookups }: CardContext) {
       : null,
     progress: subtaskProgress(item.id, allItems),
   };
+}
+
+function CardBody({ item, context }: { item: WorkItem; context: CardContext }) {
+  const { allItems, lookups } = context;
+  const parent = item.parent_id
+    ? allItems.find((other) => other.id === item.parent_id)
+    : undefined;
+  const card = cardProps(item, context);
+  if (!parent) return <WorkItemCardBody {...card} />;
+  const siblings = subtasksOf(parent.id, allItems).filter(
+    (other) => other.status !== "cancelled",
+  );
+  return (
+    <WorkSubtaskCardBody
+      item={item}
+      parent={parent}
+      assigneeName={card.assigneeName}
+      after={partOrder(item, siblings).after}
+      agentNames={lookups.agentNames}
+    />
+  );
 }
 
 function DraggableCard({
@@ -86,12 +118,43 @@ function DraggableCard({
       }}
       className={cn(
         "bg-card hover:bg-accent/60 focus-visible:ring-ring/50 rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-[3px]",
+        item.parent_id && "border-dashed",
         draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
         isDragging && "opacity-40",
       )}
     >
-      <WorkItemCardBody {...cardProps(item, context)} />
+      <CardBody item={item} context={context} />
     </div>
+  );
+}
+
+/** Under a finished item, which otherwise stands for all of its subtasks. */
+function SubtasksToggle({
+  item,
+  context,
+}: {
+  item: WorkItem;
+  context: CardContext;
+}) {
+  const { t } = useI18n();
+  if (item.parent_id || !isFinished(item)) return null;
+  const progress = subtaskProgress(item.id, context.allItems);
+  if (!progress) return null;
+  const open = context.opened.has(item.id);
+  const Icon = open ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-expanded={open}
+      aria-label={t.workBoard.card.subtasksOf(item.key, progress.total)}
+      className="text-muted-foreground -mt-1 h-7 justify-start px-2 text-xs"
+      onClick={() => context.onToggleSubtasks(item)}
+    >
+      <Icon aria-hidden />
+      {t.workBoard.card.subtaskCount(progress.total)}
+    </Button>
   );
 }
 
@@ -133,12 +196,10 @@ function BoardColumn({
       </header>
       <div className="flex min-h-24 flex-col gap-2 overflow-y-auto px-2 pb-2">
         {items.map((item) => (
-          <DraggableCard
-            key={item.id}
-            item={item}
-            context={context}
-            onOpen={onOpen}
-          />
+          <Fragment key={item.id}>
+            <DraggableCard item={item} context={context} onOpen={onOpen} />
+            <SubtasksToggle item={item} context={context} />
+          </Fragment>
         ))}
         {items.length === 0 && (
           <p className="text-muted-foreground px-1 py-4 text-center text-xs">
@@ -160,14 +221,11 @@ function BoardColumn({
 export function WorkBoardColumns({
   columns,
   statuses,
-  allItems,
-  lookups,
   onOpen,
-}: {
+  ...context
+}: CardContext & {
   columns: Record<WorkItemStatus, WorkItem[]>;
   statuses: readonly WorkItemStatus[];
-  allItems: readonly WorkItem[];
-  lookups: WorkLookups;
   onOpen: (item: WorkItem) => void;
 }) {
   const { t } = useI18n();
@@ -177,7 +235,6 @@ export function WorkBoardColumns({
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
   );
-  const context: CardContext = { allItems, lookups };
 
   const onDragStart = (event: DragStartEvent) => {
     const item = (event.active.data.current as { item?: WorkItem } | undefined)

@@ -12,8 +12,8 @@ An item from a chat goes this way:
    runs.
 2. The user approves, edits or drops it.
 3. Each part is done by its agent and checked by the reviewer, on a private copy
-   of the chat's files. The reviewer sends a part back at most
-   `work_board.max_review_rounds` times.
+   of the chat's files. The reviewer sends a part back for as long as its points
+   get solved ([when the work stops](#when-the-work-stops)).
 4. The user accepts the result, sends it back with notes, or drops it. Only an
    accepted result changes the files of the chat.
 
@@ -38,6 +38,13 @@ A card shows its key (`VF-<n>`, numbered per user), the assignee, the phase
 the models and tokens it has used so far, and for a team item the done count of
 its subtasks. Subtasks that a new plan replaced are not counted.
 
+While an item is open, each of its subtasks is also a smaller card, in the column
+of its own state. It names its item and what it waits for. The board moves these
+cards; the user opens them but cannot drag them. When the item is done or
+cancelled only the item's card stays, with a button under it that opens its
+subtasks in the same column. **Show subtasks** turns the smaller cards of open
+items off, and the browser remembers the choice.
+
 ## Proposals from a chat
 
 While the board is on, the agent of a chat has two more tools:
@@ -49,6 +56,32 @@ While the board is on, the agent of a chat has two more tools:
   agent changes a proposal of the same chat that still waits; its new parts
   replace all old ones.
 - `check_work` reads the state of the items that came from this chat.
+
+### Which work becomes an item
+
+The description of `propose_work` tells the agent to decide by the kind of work:
+
+| The request | What the agent does |
+| --- | --- |
+| A question, an explanation, advice, a look at something | answers |
+| Does not say what will be different afterwards ("make it better") | asks |
+| A clear, small change that is easy to undo and that nobody else needs to check | does it in the chat |
+| Any other change: new behaviour, a bug to investigate, a change in how a program handles money, stock, permissions or stored data, or in several of its parts | proposes an item, also when one agent can do it |
+
+What the user says comes first: they can ask for an item for something small, or
+tell the agent to do something large itself. One item has one part unless its
+parts can be done and checked without each other, because every part costs a work
+run and a review, and a feature split into code, tests and documentation is
+checked in pieces that do not work alone.
+
+The rule is in the tool and not in the system prompt, so a chat without the
+board does not pay for it. It is text for a model, so it holds most of the time
+and not always. Before you change it, measure the first action of your model on
+requests of each kind, including some that you did not use to write the text.
+With `gpt-6-luna` and 15 requests in Vietnamese that nobody used to write the
+text, three runs each, the first action was right in 39 of 45 runs, against 21
+with the earlier text that asked for work "that several agents should do or
+check".
 
 There is no tool to approve, start, accept or delete. The user does that on the
 card, so text in a file or a web page cannot make agents run. For the same
@@ -73,8 +106,9 @@ item, the first model in `config.yaml`. A proposal gets the model of its chat.
 A finished item waits for `acceptance`. The user can:
 
 - **accept** it. The changed files go into the chat the item came from, and the
-  chat's agent gets a note with these files and the agents' reports. An item
-  without a chat, or whose chat was deleted, only becomes `done`.
+  chat's agent gets a note with these files and the agents' reports. Files that
+  VassilFlow keeps for itself, such as stored tool outputs, are not part of a
+  result. An item without a chat, or whose chat was deleted, only becomes `done`.
 - **send it back with notes**. The notes reach the agent and the reviewer, and
   the review rounds start from zero. For an item with subtasks the lead plans
   subtasks for the notes; the finished ones stay. If a subtask is what waits, the
@@ -87,13 +121,20 @@ of files. With `keep_both` the user's files stay and the agents' versions go to
 `outputs/<key>/` of the chat. A chat that is working on an answer refuses the
 delivery until it has finished.
 
-When the review rounds are used up and the reviewer still asks for changes, the
-result waits for the user as well, with the reviewer's points on the card. The
-user can take it as it is.
+When the work stops and the reviewer still asks for changes, the result waits
+for the user as well, with the reviewer's points on the card. The user can take
+it as it is.
+
+Under a result the card lists the small points that did not send it back, and
+says when nobody could run the code. The user picks the points to be fixed and
+sends them back with one click; the others stay on the list. The list comes from
+the last review of each subtask and of the combined result.
 
 `acceptance: false` on an item skips this step: the result is delivered as soon
 as the reviewer approves it. It still waits for the user when files clash or the
-reviewer has open points.
+reviewer has open points. **Approve, accept when it passes** on a proposal sets
+it together with the approval (`POST /api/work/items/{id}/start` with
+`{"acceptance": false}`), so small work needs one click instead of two.
 
 ## Sessions
 
@@ -117,15 +158,60 @@ item:
 3. copies the result to a new thread bound to the reviewer, with a brief that
    holds the task, the worker's final reply, the host's own `run.verification`
    checks, and every changed file with its diff;
-4. reads the reviewer's decision: `APPROVE` ends the work; `CHANGES` sends the
-   reviewer's notes to the worker as a new run on the same thread.
+4. reads the reviewer's points. Without one that blocks, the work ends;
+   otherwise the worker gets the blocking ones as a new run on the same thread.
 
 When a run pauses for the user, ends in error, or the reviewer gives no
 decision, the item goes to `blocked` with the reason. Answer on the card or in
 the item's panel. The item then continues on the same home thread with your
-answer and the last review's notes. Without a
+answer, the last review's notes and anything else that a run which failed or
+asked something left undone. Without a
 reviewer the work ends when the worker run succeeds, unless the host's syntax
 checks failed.
+
+### What a review can say
+
+The reviewer sorts every point into a kind, and the host decides from the kinds:
+
+| Kind | Meaning | What happens |
+| --- | --- | --- |
+| `request` | breaks something the owner asked for, quoted | goes back to the worker |
+| `broken` | fails, loses, mixes up or exposes data in normal use | goes back to the worker |
+| `contract` | does not fit how another part of the program calls it | goes back to the worker |
+| `elsewhere` | a subtask needs a change in files it may not touch | goes to the lead at once |
+| `note` | everything else, such as a function nobody asked for | is kept for the owner |
+
+The prompt asks for two looks in one review: at what the owner asked for, and at
+the result in use, step by step. A reply whose points cannot be read gets one
+retry. The older form, notes with an `APPROVE` or `CHANGES` verdict, is still
+understood and counts as one point.
+
+The text is in `app/gateway/work_review.py`. Before you change it, measure it on
+saved reviews: how often it names a known fault, and how often it passes a
+result that has only small ones.
+
+### When the work stops
+
+A point that still holds is raised again with its number, so the board can tell
+work that gets on from work that is stuck. It stops when
+
+- one point still holds after `work_board.max_review_rounds` fixes (default 2), or
+- the worker has run `work_board.max_work_rounds` times (default 6), also when
+  every point so far was solved.
+
+Notes of the owner, a new plan of the lead and a merge clash start both counts
+again.
+
+### Whose words count
+
+Every worker, reviewer and lead gets the owner's request in full: the item's
+description, and after it everything the owner said since, with the time, the
+subtask it was about and the question it answers. That includes notes for another
+subtask and answers written in a worker's session. The order when they differ is
+the owner's latest word, the owner's earlier words, the lead's description, the
+reviewer's points. The lead can therefore leave something out without it being
+lost: the reviewer checks against the request itself. The newest 24,000
+characters of the later words are given.
 
 ## Teams
 
@@ -152,7 +238,8 @@ A subtask for which the lead gives no answer waits for all earlier ones.
 - Results are merged one at a time. If another subtask changed one of the same
   files in the meantime, nothing is merged: the subtask's copy moves onto the
   current files, and its worker gets its own version back with the request to
-  combine both. If it clashes again after two such rounds, it is blocked.
+  combine both. If it clashes again after two such rounds, it is blocked. The
+  worker's own version stays in its session until a run has finished with it.
 - When a result was merged onto work it had not seen, the reviewer checks the
   combined result before the item is done. If it asks for changes the lead plans
   subtasks for them, which counts as a new plan (`max_replans`).
@@ -166,19 +253,41 @@ below the number of requests your server handles at once.
 
 The lead plans the rest of the item again when the subtask itself failed:
 
-- the reviewer still asks for changes after `max_review_rounds`;
+- the work stopped at the review, as above;
+- the reviewer found something the subtask may not change itself (`elsewhere`);
 - there is no reviewer and the host's checks failed on the written files;
-- the run used up its step or token budget, or `step_timeout_seconds`.
+- the run used up its step or token budget, or `step_timeout_seconds`;
+- its changes kept clashing with those of other subtasks.
 
-The lead sees why the subtask stopped, the worker's last reply, what is finished
-and what has not started. Its new plan replaces the stopped subtask and every
-subtask not started: those move to `cancelled`, the finished ones stay. The
-stopped subtask's files are not merged, so the new subtasks start from the
-finished work only; its thread stays readable.
+The lead sees why the subtask stopped, the points still open before that, the
+worker's last reply, the files it changed, what is finished and what has not
+started. Everything finished is merged into the lead's files first. The lead then
+changes the plan instead of starting over:
 
-The lead does this at most `work_board.max_replans` times per start (default 1).
-After that, or with `0`, the subtask blocks the parent. Starting the parent
-again resumes at that subtask.
+- The stopped subtask stays the same card with its files, its session and its
+  history. The lead can change its description, title or agent. Another agent
+  gets the files in a session of its own, with the last reply of the first.
+- A new subtask can go before it, for example for a file that the stopped one may
+  not change. When the stopped one goes on, its copy first moves onto the files
+  merged in the meantime. A file that both changed is handled like a clash of
+  parallel subtasks.
+- Subtasks that have not started stay unless the lead changes them.
+- A subtask is given up only with a reason, which its card shows. What waited for
+  it then waits for the new subtasks, and for what it waited for itself.
+
+A plan that does not say what happens to the stopped subtask, or in which
+subtasks wait for each other, is refused with one retry.
+
+The lead does this at most `work_board.max_replans` times per start (default 3).
+After that, or with `0`, the subtask blocks the parent. The user can then
+
+- write what to do: the subtask goes on with these notes and all its files;
+- **take the part as it is** (`POST /api/work/items/{id}/take` on the subtask):
+  it is merged with its open points noted, the item goes on, and later reviews are
+  told that these points are settled. This is possible right after the work was
+  judged, not for a part that asks something, whose run failed, or that a restart
+  of the Gateway interrupted: its files may be half changed;
+- start the item again without notes, for one more run and review.
 
 If only the user can help, the lead asks instead of planning. The item is then
 blocked with the question. Answer it on the card: the lead plans first, with the
@@ -229,7 +338,7 @@ cost. The board therefore runs its agents in a reduced form:
   back. The review of the last open subtask, or of the combined result, sees
   everything together.
 - A test that failed before the work, and that the task does not ask to fix, does
-  not send the work back either. The reviewer names it in its notes.
+  not send the work back either. The reviewer names it as a small point.
 
 ### What the agents can run
 
@@ -249,9 +358,10 @@ notes name what was not run, and running it is up to you before you accept it.
 
 ### Reviews see the last review
 
-Every review is a new thread. Its brief holds the notes of the last review when
-that one asked for changes, and the reviewer checks those points first. This
-also holds when you start a blocked item again without changing anything.
+Every review is a new thread. Its brief holds the open points of the last review
+with their numbers, and its small ones. The reviewer checks the open ones first
+and raises again what still holds. This also holds when you start a blocked item
+again without changing anything.
 
 A chat that you open on a board thread has the agent's normal tools.
 
@@ -273,16 +383,21 @@ roles. `GET /api/work/inbox` lists what waits on the user:
 
 A proposal is a card in the chat. It shows each part with its agent, model,
 reviewer, order and state, and has the buttons for the current step: **Approve
-and run**, **Edit** and **Drop** for a proposal, **Stop** while it runs, an answer
-box for a question, and **Accept result**, **Redo** and **Drop** for a result.
+and run**, **Approve, accept when it passes**, **Edit**, **Do it in this chat** and
+**Drop** for a proposal, **Stop** while it runs, an answer box for a question, and **Accept result**, **Redo** and **Drop** for a result.
+A part that stopped says why in the user's language, how many points are solved
+and which are open. The history entry `blocked` holds the same facts in `stop`,
+with a `code`; an unknown code falls back to the text in `blocked_reason`.
 Every attempt can be opened to read the reviewer's notes and to go to the
 session. The card reads its state from the board, so it stays current without a
-model call. A board session has a link back to its item.
+model call. A board session has a link back to its item. **Do it in this chat**
+drops the proposal and sends the chat's agent a message to do the work itself.
 
 When `features.work_board` is true the sidebar shows **Work** and **Inbox**.
 The work pages share four tabs:
 
-- **Board** (`/workspace/work`): the columns above for top-level items, with
+- **Board** (`/workspace/work`): a line to give work without a chat, and the
+  columns above for top-level items, with
   filters for agents, teams and your own items, a project filter, the number of
   agents working, and **New item**. A card can be dragged only into Backlog,
   To do, Done or Cancelled, and not while it runs. Clicking a card opens its
@@ -295,7 +410,18 @@ The work pages share four tabs:
 - **Inbox** (`/workspace/work/inbox`): the entries from `GET /api/work/inbox`,
   each linked to its card, its thread, or both.
 
-The board refreshes every five seconds while any item is running.
+**Assign and run** creates an item from the text and starts it at once: the
+user's own words are the approval, so there is no second click. The default agent
+does the work and the default agent reviews it, unless the user picks another
+agent or a team, which brings its own reviewer. Without a chat under **Files
+from** the agent starts with an empty folder and the result stays in the item's
+panel; with one it works on a copy of that chat's files and delivers there. The
+work runs on the model that the user chats with until they pick another one here,
+which the browser remembers. When the item is created but cannot start, it stays
+in To do and the message names it, so the text is not sent twice.
+
+The board refreshes every five seconds while any item is running, and otherwise
+every 15 seconds, so an item that a chat proposes shows up by itself.
 
 ## Limits
 
@@ -326,5 +452,4 @@ The board refreshes every five seconds while any item is running.
 - Every step is an ordinary run of the owner with the owner's permissions and
   the deployment's `model_policy`. A review round costs one more run of the
   reviewer, and a new plan costs one more run of the lead plus the new subtasks.
-- Work that a stopped subtask did is not carried over to the subtasks that
-  replace it.
+- A review by reading misses faults that only show when the code runs.

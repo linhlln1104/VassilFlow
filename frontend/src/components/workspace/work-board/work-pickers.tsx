@@ -45,7 +45,8 @@ export function Field({
 
 /**
  * One picker for "me", an agent or a team. Values come from
- * `encodeAssignee`; `NONE_VALUE` means nobody.
+ * `encodeAssignee`; `NONE_VALUE` means nobody. `runnableOnly` leaves out the
+ * two choices that cannot run.
  */
 export function AssigneeSelect({
   id,
@@ -53,12 +54,14 @@ export function AssigneeSelect({
   onChange,
   agents,
   teams,
+  runnableOnly = false,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   agents: readonly AgentOption[];
   teams: readonly AgentTeam[];
+  runnableOnly?: boolean;
 }) {
   const { t } = useI18n();
   const d = t.workBoard.dialog;
@@ -68,11 +71,15 @@ export function AssigneeSelect({
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={NONE_VALUE}>{d.assigneeNone}</SelectItem>
-        <SelectItem value="user">{d.assigneeMe}</SelectItem>
+        {!runnableOnly && (
+          <>
+            <SelectItem value={NONE_VALUE}>{d.assigneeNone}</SelectItem>
+            <SelectItem value="user">{d.assigneeMe}</SelectItem>
+          </>
+        )}
         {agents.length > 0 && (
           <>
-            <SelectSeparator />
+            {!runnableOnly && <SelectSeparator />}
             <SelectGroup>
               <SelectLabel>{d.agentsGroup}</SelectLabel>
               {agents.map((agent) => (

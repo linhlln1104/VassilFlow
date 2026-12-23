@@ -5,6 +5,9 @@ const mocks = rs.hoisted(() => ({ entries: [] as unknown[] }));
 rs.mock("@/core/work-board/hooks", () => ({
   useWorkInbox: () => ({ data: { entries: mocks.entries }, isError: false }),
 }));
+rs.mock("@/components/workspace/work-board/use-work-lookups", () => ({
+  useWorkLookups: () => ({ agentNames: new Map([["writer", "Writer"]]) }),
+}));
 rs.mock("@/components/workspace/work-board/work-page-frame", () => ({
   WorkPageFrame: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -23,7 +26,8 @@ test("says what each item needs and leads there", () => {
       id: "item-1",
       key: "VF-1",
       title: "Set the contact",
-      reason: "writer asks: Which address?",
+      reason: "writer asks: Which address?\nAnswer in its thread",
+      stop: { code: "asks", agent: "writer", question: "Which address?" },
       waiting_on: "user",
       thread_id: "worker-chat",
       source_thread_id: "source-chat",
@@ -35,6 +39,7 @@ test("says what each item needs and leads there", () => {
       key: "VF-2",
       title: "Write the report",
       reason: null,
+      stop: null,
       waiting_on: "approval",
       thread_id: null,
       source_thread_id: null,
@@ -66,6 +71,10 @@ test("says what each item needs and leads there", () => {
   expect(href(copy.openSession)).toBe("/workspace/chats/worker-chat");
   expect(href(copy.open.approval)).toBe("/workspace/work?item=item-2");
   expect(href(copy.open.acceptance)).toBe("/workspace/work?item=item-3");
+  // The structured stop takes the place of the board's English text.
+  const asks = enUS.workBoard.stops.asks("Writer");
+  expect(screen.getByText(`${asks} Which address?`)).toBeTruthy();
+  expect(screen.queryByText(/Answer in its thread/)).toBeNull();
   for (const need of ["user", "approval", "acceptance"] as const) {
     expect(screen.getByText(copy.needs[need])).toBeTruthy();
   }

@@ -60,22 +60,34 @@ class WorkPart(BaseModel):
 async def propose_work(runtime: Runtime, title: str, goal: str, parts: list[WorkPart], reviewer: str | None = None, revises: str | None = None) -> dict[str, Any]:
     """Propose work for the user's agents. The user sees it as a card and approves, edits or drops it.
 
-    Use it when the user asks for something that several agents should do or
-    check, such as a program with tests and a guide, a feature over several
-    files, or a report with separate parts; and whenever the user asks to put
-    something on the work board, to split work into tasks, or to hand it to
-    their agents. Do not start such work yourself, neither with your own tools
-    nor with subagents. Do not use it for a question, a small edit, or
-    something you can finish well in this reply, or when the user tells you to do
-    it yourself.
+    Decide by the kind of work, in this order:
+
+    1. Nothing is created or changed (a question, an explanation, advice, a look
+       at something): answer. No task.
+    2. The request does not say what will be different afterwards, such as "make
+       it better": ask, do not guess.
+    3. A change that is clear, small and easy to undo, and that nobody else needs
+       to check (wording, a colour, a value, a line in a document, one simple
+       file): do it yourself now. No task.
+    4. Every other change: propose a task before you edit anything, also when one
+       agent can do it. That is new behaviour, a bug that needs investigation, a
+       change in how a program handles money, stock, permissions or stored data,
+       and a change in several of its parts. Do not start it yourself, neither
+       with your own tools nor with subagents. When a detail is open, choose what
+       makes sense and write it into the task: the user can edit it on the card.
+
+    What the user says about tasks comes first. They may ask for a task for
+    something small, or tell you to do something large yourself; then do it now.
 
     After the approval the agents work outside this conversation, on a copy of
     its files. A reviewer checks every part and sends it back until it is
     right. The user then accepts the result, and only then are its files here.
 
-    Propose the fewest parts that make sense; one is fine. Say in the
-    descriptions what the user asked for, including limits and file names. Do
-    not add a part for reviewing: that happens by itself.
+    One task has one part: one agent does it, tests included. Use several parts
+    only when each can be done and checked without the others, such as separate
+    reports. Never split one feature into code, tests and documentation. Say in
+    the descriptions what the user asked for, including limits and file names.
+    Do not add a part for reviewing: that happens by itself.
 
     Then end your turn with one short sentence in the user's language that asks
     them to look at the card. Do not repeat the plan, do not say that work has

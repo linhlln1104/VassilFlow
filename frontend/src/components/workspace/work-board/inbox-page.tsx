@@ -24,12 +24,15 @@ import { pathOfThread } from "@/core/threads/utils";
 import { formatTimeAgo } from "@/core/utils/datetime";
 import {
   pathOfWorkItem,
+  readStop,
   sortInboxEntries,
   waitOf,
 } from "@/core/work-board/board";
 import { useWorkInbox } from "@/core/work-board/hooks";
 import type { InboxEntry, InboxEntryKind } from "@/core/work-board/types";
 
+import { useWorkLookups, type WorkLookups } from "./use-work-lookups";
+import { stopSummary } from "./work-item-reason";
 import { WorkPageFrame } from "./work-page-frame";
 
 const KIND_ICONS: Record<InboxEntryKind, LucideIcon> = {
@@ -48,21 +51,34 @@ function needOf(entry: InboxEntry) {
     : null;
 }
 
-/** Thread and result reasons are codes; a work item's reason is the board's own text. */
-function reasonText(entry: InboxEntry, t: Translations): string | null {
+/** Thread and result reasons are codes; a work item has a stop, or else the board's own text. */
+function reasonText(
+  entry: InboxEntry,
+  names: WorkLookups["agentNames"],
+  t: Translations,
+): string | null {
   const inbox = t.workBoard.inbox;
-  if (entry.kind === "work_item") return entry.reason;
+  if (entry.kind === "work_item") {
+    const stop = readStop(entry.stop);
+    return stop ? stopSummary(stop, names, t) : entry.reason;
+  }
   if (entry.reason === "waiting_for_input") return inbox.waitingForInput;
   if (entry.reason === "approval") return inbox.approval;
   if (entry.reason === "review_result") return inbox.reviewResult;
   return entry.reason;
 }
 
-function InboxRow({ entry }: { entry: InboxEntry }) {
+function InboxRow({
+  entry,
+  names,
+}: {
+  entry: InboxEntry;
+  names: WorkLookups["agentNames"];
+}) {
   const { t, locale } = useI18n();
   const inbox = t.workBoard.inbox;
   const Icon = KIND_ICONS[entry.kind] ?? SquareKanbanIcon;
-  const reason = reasonText(entry, t);
+  const reason = reasonText(entry, names, t);
   const need = needOf(entry);
   return (
     <li className="flex min-w-0 flex-wrap items-start gap-3 px-4 py-3 sm:flex-nowrap">
@@ -141,6 +157,7 @@ function InboxContent() {
   const { t } = useI18n();
   const inbox = t.workBoard.inbox;
   const query = useWorkInbox();
+  const { agentNames } = useWorkLookups({ namesOnly: true });
   const entries = useMemo(
     () => sortInboxEntries(query.data?.entries ?? []),
     [query.data],
@@ -179,7 +196,11 @@ function InboxContent() {
       aria-label={t.sidebar.inbox}
     >
       {entries.map((entry) => (
-        <InboxRow key={`${entry.kind}:${entry.id}`} entry={entry} />
+        <InboxRow
+          key={`${entry.kind}:${entry.id}`}
+          entry={entry}
+          names={agentNames}
+        />
       ))}
     </ul>
   );

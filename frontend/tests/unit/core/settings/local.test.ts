@@ -86,6 +86,7 @@ test("fills a missing nav layout from an older saved settings blob", () => {
 
   expect(settings.projectsDisplayMode).toBe("grouped");
   expect(settings.navLayout).toEqual(DEFAULT_NAV_LAYOUT);
+  expect(settings.workSubtasks).toBe(true);
 });
 
 test("recovers from a corrupt stored nav layout", () => {

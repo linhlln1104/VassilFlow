@@ -8,8 +8,10 @@ import {
   canStart,
   canStop,
   changedFiles,
+  continuedPart,
   decodeAssignee,
   encodeAssignee,
+  draftOfWork,
   excerpt,
   formatTokens,
   groupItemsIntoColumns,
@@ -19,10 +21,16 @@ import {
   mergeSubtaskEntries,
   NONE_VALUE,
   openAttempt,
+  partDecisions,
+  partFiles,
   partOrder,
+  planChange,
+  pointNotes,
   positionAfter,
   proposalDraft,
   proposalPatches,
+  readStop,
+  resultRemarks,
   sortInboxEntries,
   sortRoster,
   subtaskProgress,
@@ -33,7 +41,9 @@ import {
   workAttempts,
   workDelivery,
   workParts,
+  workPoints,
   workResult,
+  workStop,
   WORK_BOARD_ACTIVE_POLL_MS,
   workItemsRefetchInterval,
 } from "@/core/work-board/board";
@@ -73,6 +83,23 @@ function item(overrides: Partial<WorkItem> = {}): WorkItem {
   };
 }
 
+describe("draftOfWork", () => {
+  it("takes a short sentence as the title and keeps every word of a longer text", () => {
+    expect(draftOfWork("  Add an export button ")).toEqual({
+      title: "Add an export button",
+      description: "",
+    });
+    expect(draftOfWork("Add an export\nto the debt report")).toEqual({
+      title: "Add an export",
+      description: "Add an export\nto the debt report",
+    });
+    const long = "Add an export ".repeat(20).trim();
+    const draft = draftOfWork(long);
+    expect(draft.title.length).toBeLessThanOrEqual(120);
+    expect(draft.description).toBe(long);
+  });
+});
+
 describe("groupItemsIntoColumns", () => {
   it("puts top-level items in their status column and leaves subtasks off", () => {
     const columns = groupItemsIntoColumns([
@@ -109,6 +136,75 @@ describe("groupItemsIntoColumns", () => {
     expect(ids("agents")).toEqual(["agent"]);
     expect(ids("teams")).toEqual(["team"]);
     expect(ids("mine")).toEqual(["me"]);
+  });
+
+  it("shows the subtasks of open items in their own columns when asked to", () => {
+    const part = (id: string, parent_id: string, more: Partial<WorkItem>) =>
+      item({ id, parent_id, assignee_kind: "agent", ...more });
+    const items = [
+      item({ id: "p", status: "in_progress", assignee_kind: "team" }),
+      item({ id: "q", status: "in_progress", position: 2 }),
+      item({ id: "own", status: "todo" }),
+      item({ id: "finished", status: "done" }),
+      item({ id: "dropped", status: "cancelled" }),
+      part("p3", "p", { status: "in_progress", number: 5 }),
+      part("p2", "p", { status: "in_progress", number: 4 }),
+      part("p4", "p", { status: "todo", position: 2 }),
+      part("p1", "p", { status: "done" }),
+      part("p0", "p", { status: "cancelled" }),
+      part("q1", "q", { status: "todo" }),
+      part("f1", "finished", { status: "done" }),
+      part("d1", "dropped", { status: "todo" }),
+      part("lost", "gone", { status: "todo" }),
+    ];
+    const ids = (filter: Parameters<typeof groupItemsIntoColumns>[1]) => {
+      const columns = groupItemsIntoColumns(items, filter, {
+        showSubtasks: true,
+      });
+      return Object.fromEntries(
+        Object.entries(columns).map(([status, cards]) => [
+          status,
+          cards.map((card) => card.id),
+        ]),
+      );
+    };
+    expect(ids("all")).toEqual({
+      backlog: [],
+      todo: ["p4", "q1", "own"],
+      in_progress: ["p", "p2", "p3", "q"],
+      in_review: [],
+      blocked: [],
+      done: ["p1", "finished"],
+      cancelled: ["p0", "dropped"],
+    });
+    // The parent decides, although an agent does the subtasks.
+    expect(ids("agents")).toMatchObject({ todo: [], in_progress: [] });
+    expect(ids("teams")).toMatchObject({
+      todo: ["p4"],
+      in_progress: ["p", "p2", "p3"],
+    });
+  });
+
+  it("shows the subtasks of a finished item only once it is opened", () => {
+    const part = (id: string, parent_id: string, more: Partial<WorkItem>) =>
+      item({ id, parent_id, status: "done", ...more });
+    const items = [
+      item({ id: "a", status: "done", position: 1 }),
+      item({ id: "b", status: "done", position: 2 }),
+      part("a2", "a", { number: 3 }),
+      part("a1", "a", { number: 2 }),
+      part("a0", "a", { status: "cancelled" }),
+      part("b1", "b", { number: 4 }),
+    ];
+    const ids = (opened: string[], showSubtasks: boolean) =>
+      groupItemsIntoColumns(items, "all", {
+        showSubtasks,
+        opened: new Set(opened),
+      }).done.map((i) => i.id);
+    expect(ids([], true)).toEqual(["a", "b"]);
+    // Opening one is a choice of its own, whatever the switch for open items says.
+    expect(ids(["a"], false)).toEqual(["a", "a1", "a2", "b"]);
+    expect(ids(["a", "b"], true)).toEqual(["a", "a1", "a2", "b", "b1"]);
   });
 
   it("shows the six board columns in order, cancelled apart", () => {
@@ -545,6 +641,12 @@ describe("attempts", () => {
     expect(workResult(detail).deleted).toEqual(["outputs/old.md"]);
     expect(workResult(detail).review?.decision).toBe("APPROVE");
     expect(workDelivery(detail)).toBeNull();
+    // Without a chat the files stay where the agents made them.
+    expect(
+      workDelivery({
+        history: [entry("accepted", { files: [], delivered: false })],
+      }),
+    ).toBeNull();
     expect(
       workDelivery({
         history: [
@@ -557,7 +659,6 @@ describe("attempts", () => {
         ],
       }),
     ).toEqual({
-      delivered: true,
       files: ["outputs/report.md"],
       deleted: ["outputs/old.md"],
       aside: ["outputs/VF-1/app.py"],
@@ -715,5 +816,232 @@ describe("the inbox", () => {
         entry({ kind: "thread", source_thread_id: "thread" }),
       ]),
     ).toEqual(["chat"]);
+  });
+});
+
+describe("the review and replan loop", () => {
+  const at = "2026-12-24T00:00:00Z";
+  const entry = (kind: string, more: Partial<WorkHistoryEntry> = {}) =>
+    ({ at, kind, ...more }) as WorkHistoryEntry;
+  const point = {
+    kind: "request",
+    file: "web/app.py",
+    problem: "The picker shows ids.",
+    proof: "Pick from a list",
+    fix: "Show names",
+  };
+  const blocked = (history: WorkHistoryEntry[], more: Partial<WorkItem> = {}) =>
+    item({ status: "blocked", waiting_on: "user", history, ...more });
+
+  it("reads points defensively", () => {
+    expect(
+      workPoints([point, { kind: 3, proof: "Seen twice" }, { file: "a" }, 7]),
+    ).toEqual([
+      point,
+      { kind: "", file: "", problem: "", proof: "Seen twice", fix: "" },
+    ]);
+    expect(workPoints("none")).toEqual([]);
+  });
+
+  it("reads every known stop", () => {
+    const open = { agent: "checker", fixed: 9, points: [point] };
+    for (const code of ["same_point", "rounds", "elsewhere"]) {
+      expect(readStop({ code, rounds: 6, ...open })).toEqual({
+        code,
+        fixed: 9,
+        points: [point],
+      });
+    }
+    for (const stop of [
+      { code: "asks", agent: "a", question: "Which week?" },
+      { code: "asks_in_thread", agent: "a" },
+      { code: "checks", files: [{ path: "a.py", error: "line 3" }] },
+      { code: "no_verdict", agent: "a" },
+      { code: "clash", files: ["a.py"] },
+      { code: "approval_open" },
+      { code: "lead_asks", question: "Which footer?", key: "VF-3" },
+      { code: "plan_rejected", error: "no block" },
+      { code: "subtasks", keys: ["VF-3"] },
+    ]) {
+      expect(readStop(stop)).toEqual(stop);
+    }
+  });
+
+  it("says why a run failed", () => {
+    const cause = (status: string, stop_reason: string | null = null) => {
+      const stop = readStop({
+        code: "run_failed",
+        who: "lead",
+        status,
+        stop_reason,
+        model: null,
+        error: "",
+      });
+      return stop?.code === "run_failed" ? `${stop.who} ${stop.cause}` : null;
+    };
+    expect(cause("timeout")).toBe("lead timeout");
+    expect(cause("success", "step_budget_capped")).toBe("lead budget");
+    expect(cause("interrupted")).toBe("lead cancelled");
+    expect(cause("error")).toBe("lead error");
+  });
+
+  it("leaves a stop that it cannot tell to the server's own words", () => {
+    for (const stop of [
+      undefined,
+      null,
+      "rounds",
+      { code: "something_new" },
+      { code: "rounds", fixed: 1, points: [] },
+      { code: "asks", agent: "a" },
+      { code: "checks", files: "a.py" },
+      { code: "subtasks", keys: [] },
+    ]) {
+      expect(readStop(stop)).toBeNull();
+    }
+  });
+
+  it("takes the newest reason of a blocked item only", () => {
+    const old = entry("blocked", { stop: { code: "approval_open" } });
+    expect(workStop(blocked([old]))).toEqual({ code: "approval_open" });
+    expect(workStop(blocked([old, entry("interrupted")]))).toEqual({
+      code: "interrupted",
+    });
+    // Stored by a version without `stop`.
+    expect(
+      workStop(blocked([old, entry("blocked", { reason: "Failed" })])),
+    ).toBeNull();
+    expect(workStop(item({ status: "todo", history: [old] }))).toBeNull();
+    expect(workStop(blocked([old], { waiting_on: "acceptance" }))).toBeNull();
+    expect(workStop(blocked([], { history: null }))).toBeNull();
+  });
+
+  it("names only the subtasks that still need the user", () => {
+    const parent = blocked(
+      [
+        entry("blocked", {
+          stop: { code: "subtasks", keys: ["VF-2", "VF-3"] },
+        }),
+      ],
+      { waiting_on: "subtask" },
+    );
+    const parts = (status: WorkItem["status"]) => [
+      item({ key: "VF-2", status }),
+      item({ key: "VF-3", status: "blocked" }),
+    ];
+    const keys = (value: Parameters<typeof workStop>[0]) => {
+      const stop = workStop(value);
+      return stop?.code === "subtasks" ? stop.keys : null;
+    };
+    expect(keys(parent)).toEqual(["VF-2", "VF-3"]);
+    expect(keys({ ...parent, subtasks: parts("blocked") })).toEqual([
+      "VF-2",
+      "VF-3",
+    ]);
+    expect(keys({ ...parent, subtasks: parts("done") })).toEqual(["VF-3"]);
+  });
+
+  it("tells what the lead and the user decided about a part", () => {
+    const continued = entry("continued", {
+      files: 9,
+      before: ["VF-80"],
+      from: "coder",
+    });
+    const history = [
+      entry("work", { changed: ["a.py"] }),
+      entry("work", { changed: ["a.py", "b.py"] }),
+      continued,
+      entry("replaced"),
+      entry("taken", { points: [point] }),
+    ];
+    expect(partFiles({ history })).toEqual(["a.py", "b.py"]);
+    expect(partFiles({ history: null })).toEqual([]);
+    // A `replaced` without a reason is from before, and adds nothing.
+    expect(partDecisions({ history }).map(({ kind }) => kind)).toEqual([
+      "continued",
+      "taken",
+    ]);
+    expect(continuedPart(continued)).toEqual({
+      before: ["VF-80"],
+      files: 9,
+      from: "coder",
+    });
+    expect(continuedPart(entry("continued", { files: "many" }))).toEqual({
+      before: [],
+      files: 0,
+      from: "",
+    });
+  });
+
+  it("names the changed plan as the reason for the next attempt", () => {
+    const cause = (...more: WorkHistoryEntry[]) =>
+      workAttempts([
+        entry("work"),
+        entry("review", { decision: "CHANGES" }),
+        entry("blocked"),
+        ...more,
+        entry("work"),
+      ]).at(-1)?.cause;
+    expect(cause(entry("continued"))).toBe("plan");
+    expect(cause(entry("feedback"), entry("continued"))).toBe("feedback");
+    // A part that had not started yet simply starts.
+    expect(workAttempts([entry("continued"), entry("work")]).at(0)?.cause).toBe(
+      "first",
+    );
+  });
+
+  it("tells the changes of a new plan from an old entry", () => {
+    expect(
+      planChange(entry("replanned", { subtasks: [{ key: "VF-2" }] })),
+    ).toBeNull();
+    expect(
+      planChange(
+        entry("replanned", {
+          subtasks: [{ key: "VF-80" }, {}],
+          kept: ["VF-77"],
+          dropped: [{ key: "VF-79", reason: "Not needed" }, { reason: "x" }],
+        }),
+      ),
+    ).toEqual({
+      added: ["VF-80"],
+      kept: ["VF-77"],
+      dropped: [{ key: "VF-79", reason: "Not needed" }],
+    });
+  });
+
+  it("reads what a waiting result leaves open", () => {
+    const ready = entry("ready", {
+      points: [{ ...point, key: "VF-7" }, { kind: "note" }],
+      objection_points: [point],
+      not_run: true,
+    });
+    const waiting = blocked([ready], { waiting_on: "acceptance" });
+    expect(resultRemarks(waiting)).toEqual({
+      id: `a ${at}`,
+      points: [{ ...point, key: "VF-7" }],
+      objections: [point],
+      notRun: true,
+    });
+    expect(
+      resultRemarks({ ...waiting, history: [entry("ready")] }),
+    ).toMatchObject({ points: [], objections: [], notRun: false });
+    expect(resultRemarks({ ...waiting, status: "done" })).toBeNull();
+  });
+
+  it("sends the picked points word for word with the user's own text", () => {
+    const labels = { file: "File", fix: "Fix" };
+    const spaced = {
+      ...point,
+      problem: "  Two  spaces\nand a line ",
+      file: "",
+    };
+    expect(pointNotes([point, spaced], " Keep it short ", labels)).toBe(
+      "- The picker shows ids.\n  File: web/app.py\n  Fix: Show names\n" +
+        "-   Two  spaces\nand a line \n  Fix: Show names\n\nKeep it short",
+    );
+    expect(pointNotes([], " Shorter ", labels)).toBe("Shorter");
+    expect(pointNotes([], "  ", labels)).toBe("");
+    expect(
+      pointNotes([{ ...point, problem: "", proof: "", file: "" }], "", labels),
+    ).toBe("- Show names");
   });
 });

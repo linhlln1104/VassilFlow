@@ -146,25 +146,43 @@ requests.
 ## Work items
 
 When the operator turns on the [work board](../../backend/docs/WORK_BOARD.md),
-you can hand larger tasks to your agents and decide at two points.
+you can hand work to your agents and decide at two points.
 
-1. **Ask in a chat.** For a task with several parts the agent shows a card with
-   the parts, who does each, on which model, and in which order. Nothing runs
-   yet. Approve it, edit it, drop it, or tell the agent what to change.
+1. **Ask in a chat.** Questions and small edits are done right there. For a
+   change that someone should check, such as a new feature or a bug that needs
+   investigation, the agent shows a card with the work, who does it, on which
+   model, and in which order. Nothing runs yet. Approve it, edit it, drop it, or
+   tell the agent what to change. **Approve, accept when it passes** saves you
+   the second decision, and **Do it in this chat** drops the card and lets the
+   chat's agent do the work now. You can always say "make a task for this" or
+   "do it yourself, no task".
 2. **Watch or leave.** Agents work on their own copy of the chat's files, and a
    reviewer agent checks every part. The card shows each attempt and why a
    reviewer sent it back. Their sessions stay inside the work item and do not
-   appear in your chat list.
+   appear in your chat list. All agents read what you asked for in your own
+   words, also what you add later.
 3. **Decide on the result.** Accept it to put the files into the chat, send it
-   back with a note, or drop it. If you changed one of the files meanwhile, you
-   are told first: your version stays, and you can save the agents' version next
-   to it.
+   back with a note, or drop it. Small points that the reviewer noticed are
+   listed under the result; tick the ones you want fixed. If you changed one of
+   the files meanwhile, you are told first: your version stays, and you can save
+   the agents' version next to it.
 
-**Work** in the sidebar shows all items as a board. Everything that needs you is
-in the column **Waiting for you** and in **Inbox**: proposals, results, questions
-and errors. Deleting an item also deletes its agents' sessions; the chat stays.
+When a part gets stuck, its card says why, what is solved and what is still open.
+Write what the agent should do and it goes on with everything it has, or press
+**Take as it is**: the part is used with its open points, and the rest goes on.
 
-You can also create an item yourself with **New item**. Turn off **Wait for me to
+**Work** in the sidebar shows all items as a board. The parts of an open item are
+smaller cards that move through the columns on their own; **Show subtasks** hides
+them. The parts of a finished item open with the button under its card. Everything that needs you is in the column **Waiting for you** and in
+**Inbox**: proposals, results, questions and errors. Deleting an item also
+deletes its agents' sessions; the chat stays.
+
+To give work without a chat, type it at the top of the board and press **Assign
+and run**. It starts at once. Choose a chat under **Files from** when the agent
+needs that chat's files; otherwise it starts with an empty folder and you read
+the result in the item's panel.
+
+For more choices create an item with **New item**. Turn off **Wait for me to
 accept the result** there if it may go into the chat without your approval.
 
 ## Customize the sidebar menu

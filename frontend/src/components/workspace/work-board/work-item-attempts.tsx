@@ -1,48 +1,31 @@
 "use client";
 
-import { ExternalLinkIcon } from "lucide-react";
-import Link from "next/link";
-
 import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
-import { pathOfThread } from "@/core/threads/utils";
 import {
+  continuedPart,
   excerpt,
   openAttempt,
+  readStop,
   workAttempts,
+  workPoints,
   type WorkAttempt,
   type WorkAttemptCause,
 } from "@/core/work-board/board";
 import type { WorkHistoryEntry, WorkItem } from "@/core/work-board/types";
 
 import type { WorkLookups } from "./use-work-lookups";
-import { verdictLabel } from "./work-item-state";
+import { WorkPointList, WorkStopText } from "./work-item-reason";
+import { SessionLink, verdictLabel } from "./work-item-state";
 
 type AgentNames = WorkLookups["agentNames"];
-
-export function SessionLink({
-  threadId,
-  label,
-}: {
-  threadId: string;
-  label: string;
-}) {
-  return (
-    <Link
-      href={pathOfThread(threadId)}
-      className="text-foreground inline-flex items-center gap-1 text-xs underline-offset-2 hover:underline"
-    >
-      <ExternalLinkIcon aria-hidden className="size-3.5" />
-      {label}
-    </Link>
-  );
-}
 
 /** Why the attempt was made, unless the attempt before already says it. */
 function causePhrases(cause: WorkAttemptCause | null, t: Translations) {
   const a = t.workBoard.attempts;
   if (cause === "feedback") return [a.redo];
   if (cause === "conflict") return [a.conflict];
+  if (cause === "plan") return [a.plan];
   if (cause === "restart") return [a.restarted];
   return [];
 }
@@ -107,6 +90,20 @@ export function latestAttemptSummary(
   );
 }
 
+/** What the lead or the user decided about a part; null for other entries. */
+export function decisionTitle(
+  entry: WorkHistoryEntry,
+  names: AgentNames,
+  t: Translations,
+): string | null {
+  const h = t.workBoard.history;
+  if (entry.kind === "taken") return h.taken;
+  if (entry.kind === "replaced") return h.replaced;
+  if (entry.kind !== "continued") return null;
+  const { before, files, from } = continuedPart(entry);
+  return h.continued(before.join(", "), files, names.get(from) ?? from);
+}
+
 function Notes({ label, text }: { label?: string; text: string }) {
   return (
     <p className="text-muted-foreground text-xs break-words whitespace-pre-wrap">
@@ -118,24 +115,35 @@ function Notes({ label, text }: { label?: string; text: string }) {
 
 function AttemptView({
   attempt,
-  names,
+  lookups,
 }: {
   attempt: WorkAttempt;
-  names: AgentNames;
+  lookups: WorkLookups;
 }) {
   const { t } = useI18n();
   const a = t.workBoard.attempts;
   const { work, review, ended, causeNotes, cause } = attempt;
+  const points = workPoints(review?.points);
+  const stop = readStop(ended?.stop);
   return (
     <li className="flex flex-col gap-1">
-      <p className="text-sm break-words">{attemptSummary(attempt, names, t)}</p>
+      <p className="text-sm break-words">
+        {attemptSummary(attempt, lookups.agentNames, t)}
+      </p>
       {cause === "feedback" && causeNotes && (
         <Notes label={a.yourNotes} text={causeNotes} />
       )}
-      {review?.notes && (
+      {points.length > 0 ? (
+        <WorkPointList points={points} className="text-xs" />
+      ) : review?.notes ? (
         <Notes label={t.workBoard.history.notes} text={review.notes} />
+      ) : stop ? (
+        <div className="text-muted-foreground text-xs">
+          <WorkStopText stop={stop} lookups={lookups} />
+        </div>
+      ) : (
+        ended?.reason && <Notes text={ended.reason} />
       )}
-      {!review?.notes && ended?.reason && <Notes text={ended.reason} />}
       {work.verdict && (
         <p className="text-muted-foreground text-xs">
           {t.workBoard.history.verdict(verdictLabel(work.verdict, t))}
@@ -156,10 +164,10 @@ function AttemptView({
 /** The numbered attempts of one item, oldest first, with their reviews. */
 export function WorkAttemptList({
   item,
-  names,
+  lookups,
 }: {
   item: WorkItem;
-  names: AgentNames;
+  lookups: WorkLookups;
 }) {
   const { t } = useI18n();
   const a = t.workBoard.attempts;
@@ -172,7 +180,7 @@ export function WorkAttemptList({
   return (
     <ol className="flex flex-col gap-3 border-l pl-3">
       {attempts.map((attempt) => (
-        <AttemptView key={attempt.number} attempt={attempt} names={names} />
+        <AttemptView key={attempt.number} attempt={attempt} lookups={lookups} />
       ))}
       {running && open && (
         <li className="flex flex-col gap-1">

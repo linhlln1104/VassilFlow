@@ -1971,6 +1971,7 @@ without a database. Details are in [WORK_BOARD.md](WORK_BOARD.md).
 | `DELETE /api/work/items/{id}` | `runs:create`, `threads:delete` | Delete it, its subtasks, and the threads and files of their agents |
 | `POST /api/work/items/{id}/start` | `runs:create` | Run the assigned agent or team, or approve a proposal; `202`, `409` when running or not startable |
 | `POST /api/work/items/{id}/redo` | `runs:create` | Send a result back, or answer a stopped item: `{"notes"}`; `202` |
+| `POST /api/work/items/{id}/take` | `runs:create` | Take a blocked subtask as it is; the item it belongs to goes on and is returned; `202`, `409` unless the subtask has `can_take: true` |
 | `POST /api/work/items/{id}/accept` | `runs:create` | Accept the result and put its files into the source thread: `{"keep_both"}`; `409` with `detail.code` `files_changed` and `detail.files` when the owner changed the same files |
 | `POST /api/work/items/{id}/decline` | `runs:create` | Drop a proposal or a result; the item is `cancelled` |
 | `POST /api/work/items/{id}/stop` | `runs:create` | Cancel the current run; the item returns to `todo` |

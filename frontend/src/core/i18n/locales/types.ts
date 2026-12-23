@@ -2956,6 +2956,7 @@ export interface WorkBoardTranslations {
   agentsWorking: (count: number) => string;
   showCancelled: string;
   hideCancelled: string;
+  showSubtasks: string;
   newItem: string;
   emptyColumn: string;
   dropHere: string;
@@ -2969,6 +2970,8 @@ export interface WorkBoardTranslations {
   card: {
     updated: (time: string) => string;
     subtasks: (done: number, total: number) => string;
+    subtaskCount: (count: number) => string;
+    subtasksOf: (key: string, count: number) => string;
     tokens: (count: string) => string;
     unknownModel: string;
     unassigned: string;
@@ -2977,6 +2980,23 @@ export interface WorkBoardTranslations {
     assignedToYou: string;
     priority: (priority: string) => string;
     open: (key: string, title: string) => string;
+    partOf: (key: string) => string;
+    waitsFor: (keys: string) => string;
+    afterApproval: (key: string) => string;
+  };
+  quick: {
+    label: string;
+    placeholder: string;
+    assign: string;
+    assigning: string;
+    files: string;
+    noFiles: string;
+    hint: string;
+    hintChat: string;
+    failed: string;
+    open: string;
+    assigned: (key: string) => string;
+    notStarted: (key: string) => string;
   };
   dialog: {
     title: string;
@@ -3017,6 +3037,10 @@ export interface WorkBoardTranslations {
     approve: string;
     approving: string;
     approved: string;
+    approveAndTake: string;
+    approveAndTakeHint: string;
+    doHere: string;
+    doHereHint: string;
     approveFailed: string;
     edit: string;
     drop: string;
@@ -3038,6 +3062,50 @@ export interface WorkBoardTranslations {
     sending: string;
     redoStarted: string;
     redoFailed: string;
+    fixPicked: (count: number) => string;
+    addNote: string;
+    notesTooLong: string;
+    take: string;
+    taking: string;
+    taken: string;
+    takeFailed: string;
+    showFiles: (count: number) => string;
+    hideFiles: string;
+  };
+  /** What a reviewer raised. */
+  points: {
+    kinds: Record<
+      "request" | "broken" | "contract" | "elsewhere" | "note",
+      string
+    >;
+    /** The user's own words, for a point that breaks a request. */
+    youWrote: (words: string) => string;
+    proof: string;
+    file: string;
+    fix: string;
+  };
+  /** Why an item stopped. */
+  stops: {
+    who: Record<"worker" | "reviewer" | "lead", string>;
+    fixed: (count: number) => string;
+    samePoint: (open: number) => string;
+    rounds: (open: number) => string;
+    elsewhere: (open: number) => string;
+    asks: (agent: string) => string;
+    asksInThread: (agent: string) => string;
+    runFailed: Record<
+      "timeout" | "budget" | "cancelled" | "error",
+      (who: string) => string
+    >;
+    checks: string;
+    noVerdict: (agent: string) => string;
+    clash: string;
+    approvalOpen: string;
+    leadAsks: (key: string) => string;
+    planRejected: string;
+    subtasks: (keys: string, count: number) => string;
+    interrupted: string;
+    details: string;
   };
   /** Accepting would overwrite files the user changed in the chat. */
   filesChanged: {
@@ -3058,6 +3126,7 @@ export interface WorkBoardTranslations {
     noDecision: (agent: string) => string;
     redo: string;
     conflict: string;
+    plan: string;
     restarted: string;
     working: string;
     reviewing: string;
@@ -3081,6 +3150,9 @@ export interface WorkBoardTranslations {
     noFiles: string;
     deleted: string;
     objection: string;
+    points: (count: number) => string;
+    pointsHint: string;
+    notRun: string;
     report: string;
     moreFiles: (count: number) => string;
     review: (agent: string) => string;
@@ -3097,6 +3169,7 @@ export interface WorkBoardTranslations {
     acceptanceOff: string;
     readyInChat: string;
     ready: string;
+    doHereMessage: (title: string) => string;
     openOnBoard: string;
     newerBelow: string;
     deleted: string;
@@ -3171,6 +3244,14 @@ export interface WorkBoardTranslations {
     planRejected: (attempt: number) => string;
     replanned: (key: string, count: number) => string;
     needsUser: string;
+    /** The new plan's own changes follow in separate phrases. */
+    planChanged: (key: string) => string;
+    planAdded: (keys: string) => string;
+    planKept: (keys: string) => string;
+    planDropped: (key: string, reason: string) => string;
+    /** `from` is the agent that had the part before; empty when it stays. */
+    continued: (before: string, files: number, from: string) => string;
+    taken: string;
     replaced: string;
     merged: (key: string) => string;
     mergeConflict: string;

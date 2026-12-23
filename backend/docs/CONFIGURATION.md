@@ -2667,9 +2667,11 @@ inbox (`/api/work/*`, `features.work_board`). It is off by default, needs the
 database and the local sandbox, and runs `max_concurrent_items` items at a
 time. While it is on, the agent of a chat can propose work items; the user
 approves each one before anything runs, and accepts the result before its files
-reach the chat. `max_review_rounds` bounds the reviewer's send-backs before the
-item waits for the user. `max_replans` (default 1) bounds how often per start a
-team lead may split the open work again after a subtask failed. See [WORK_BOARD.md](WORK_BOARD.md).
+reach the chat. `max_review_rounds` (default 2) is the number of fixes a worker
+gets for one point of the reviewer, and `max_work_rounds` (default 6) the number
+of runs altogether, before the item waits for the user. `max_replans` (default 3)
+bounds how often per start a team lead may change the plan after a subtask
+stopped; the subtask keeps its files. See [WORK_BOARD.md](WORK_BOARD.md).
 
 ## Harness settings in the web app
 

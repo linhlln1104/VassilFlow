@@ -15,7 +15,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_extension_agent_runs import host, runtime  # noqa: F401  (fixtures)
 
-from app.gateway import work_board
+from app.gateway import work_board, work_review
 from vassilflow.approvals.store import ApprovalStore
 from vassilflow.persistence.base import Base
 from vassilflow.persistence.run import RunRepository
@@ -26,7 +26,7 @@ from vassilflow.persistence.work_board import AgentTeamRepository, WorkItemRepos
 
 
 def test_review_and_plan_parsing_are_strict():
-    assert work_board.parse_review("<notes>Fix the header</notes>\n```verdict\nCHANGES\n```") == ("CHANGES", "Fix the header")
+    assert work_board.parse_review("<notes>Fix the header</notes>\n```verdict\nCHANGES\n```") == ("CHANGES", "Fix the header", None)
     assert work_board.parse_review("looks fine\n```verdict\napprove\n```")[0] == "APPROVE"
     assert work_board.parse_review("```verdict\nAPPROVE or CHANGES\n```")[0] is None
     plan = '```subtasks\n[{"title": "API", "description": "d", "assignee": "Backend"}]\n```'
@@ -39,8 +39,111 @@ def test_review_and_plan_parsing_are_strict():
     assert "subtask of VF-3" in work_board.worker_prompt(item, parent={"number": 3, "title": "App", "description": ""}, feedback=None, round_no=0)
 
 
+def _points(*points: dict) -> str:
+    return "I read it all.\n```points\n" + json.dumps(list(points)) + "\n```"
+
+
+def test_the_kinds_of_the_points_decide_a_review():
+    note = {"kind": "note", "file": "a.py", "problem": "A name", "proof": "", "fix": "Use\n```python\nx = 1\n```"}
+    broken = {"kind": "Broken", "problem": "It loses the note", "again": 1}
+    decision, _, points = work_review.parse_review(_points(note))
+    assert (decision, points) == ("APPROVE", [note])
+    assert work_review.parse_review(_points())[::2] == ("APPROVE", [])
+    decision, _, points = work_review.parse_review(_points(note, broken))
+    assert decision == "CHANGES" and work_review.blocking(points) == [{"kind": "broken", "file": "", "problem": "It loses the note", "proof": "", "fix": "", "again": 1}]
+    for text, reason in [("```points\n[{oops\n```", "not JSON"), ("```points\n{}\n```", "JSON list"), (_points({"kind": "style", "problem": "x"}), "kind style"), (_points({"kind": "broken"}), "names no problem")]:
+        with pytest.raises(ValueError, match=reason):
+            work_review.parse_review(text)
+    # A reply that has both forms counts by the one that can be read.
+    assert work_review.parse_review("```points\n[{oops\n```\n```verdict\nCHANGES\n```")[0] == "CHANGES"
+
+
+def test_a_new_plan_keeps_the_unfinished_subtasks_it_does_not_drop():
+    members = {"dev", "ops"}
+
+    def part(number, status="todo", depends_on=None):
+        return {"id": f"id{number}", "number": number, "title": f"T{number}", "description": "d", "assignee": "dev", "status": status, "depends_on": depends_on}
+
+    def replan(*entries, parts, parallel=True, limit=3):
+        order, dropped = work_board.parse_replan("```subtasks\n" + json.dumps(list(entries)) + "\n```", members, limit, parts, parallel=parallel)
+        return [(entry["id"], entry["fields"], entry["after"]) for entry in order], dropped
+
+    new = {"title": "Shared", "description": "s", "assignee": "ops"}
+    in_order = [part(3, "blocked"), part(4), part(5)]
+    # What the lead does not name stays, after the rest; an unchanged field is no change.
+    order, dropped = replan(new, {"key": "vf-3", "description": "smaller", "title": "T3"}, parts=in_order, parallel=False)
+    assert order == [(None, new, None), ("id3", {"description": "smaller"}, None), ("id4", {}, None), ("id5", {}, None)] and dropped == {}
+    # In parallel a kept subtask also waits for the entries before it, unless it says what it waits for.
+    graph = [part(3, "blocked", []), part(4, depends_on=["id3", "finished"]), part(5, depends_on=[])]
+    assert [after for _, _, after in replan({**new, "after": []}, {"key": "VF-3"}, parts=graph)[0]] == [[], [1], [2], []]
+    assert [after for _, _, after in replan({**new, "after": []}, {"key": "VF-3", "after": ["VF-5"]}, parts=graph)[0]] == [[], [4], [2], []]
+    # What waited for a dropped subtask waits for the new ones instead.
+    order, dropped = replan({"key": "VF-3", "drop": "Wrong approach"}, {**new, "after": []}, parts=graph)
+    assert [(i, after) for i, _, after in order] == [(None, []), ("id4", [1]), ("id5", [])] and dropped == {"id3": "Wrong approach"}
+    # And for what the dropped one waited for itself, whether it named that or waited for all before it.
+    for middle in (["id3"], None):
+        chain = [part(3, "blocked", []), part(4, depends_on=middle), part(5, depends_on=["id4"])]
+        assert [after for _, _, after in replan({"key": "VF-3"}, {"key": "VF-4", "drop": "Not needed"}, parts=chain)[0]] == [[], [1]]
+    # One at a time the order of the list is all that counts, whatever was stored.
+    order, _ = replan({"key": "VF-4"}, {"key": "VF-3"}, parts=graph, parallel=False)
+    assert [(i, after) for i, _, after in order] == [("id4", None), ("id3", None), ("id5", None)]
+    for entries, reason in [
+        ([new], "say what happens to VF-3"),
+        ([{"key": "VF-3", "drop": " "}], "why VF-3 is given up"),
+        ([{"key": "VF-3"}, {"key": "VF-3"}], "listed twice"),
+        ([{"key": "VF-9"}], "VF-9 is not an unfinished subtask; these are: VF-3, VF-4, VF-5"),
+        ([{"key": "VF-3", "assignee": "ghost"}], "choose one of"),
+        ([{"key": "VF-3"}, *[new] * 4], "at most 3 new"),
+        ([{"key": "VF-3", "after": ["VF-4"]}], "wait for each other: VF-3, VF-4"),
+        ([{"key": "VF-3", "after": [1]}], "no earlier number"),
+        ([{"key": "VF-5", "drop": "x"}, {"key": "VF-3", "after": ["VF-5"]}], "no unfinished subtask that stays"),
+    ]:
+        with pytest.raises(ValueError, match=reason):
+            replan(*entries, parts=graph)
+
+
+def test_a_run_that_did_not_finish_leaves_everything_open():
+    point = {"kind": "broken", "file": "a.py", "problem": "It loses the note", "proof": "", "fix": "", "tries": 1}
+    done, review = {"kind": "work", "agent": "dev", "status": "success", "reply": "r"}, {"kind": "review", "decision": "CHANGES", "notes": "cut", "points": [point]}
+    clash, stop = {"kind": "merge_conflict", "notes": "Put your change back"}, {"kind": "blocked", "reason": "x"}
+    unfinished = ({**done, "status": "timeout"}, {**done, "status": "error"}, {**done, "question": "Which colour?"})
+
+    def part(*history):
+        return {"id": "s", "number": 3, "title": "Page", "assignee": "dev", "parent_id": "p", "status": "blocked", "waiting_on": "user", "home_thread_id": "t", "blocked_reason": "x", "history": list(history)}
+
+    for run in unfinished:
+        # Another agent that takes over, and the lead that decides on it, still hear of the point.
+        moved = part(done, review, run, stop, {"kind": "continued", "from": "dev"})
+        feedback, _ = work_board.WorkBoardService._last_feedback(moved)
+        assert "1. a.py: It loses the note" in feedback and "with the agent `dev` until now" in feedback
+        assert "It loses the note" in "\n".join(work_board._stopped_section(part(done, review, run, stop)))
+        assert work_board._open_clash(part(clash, run, stop)) and work_review.rounds_used([done, run]) == 1
+    assert work_board.WorkBoardService._last_feedback(part(review, done, stop)) == (None, None)
+    assert not work_board._open_clash(part(clash, done)) and not work_board._open_clash(part(done))
+    # The reason of a stop at the review has its points already.
+    assert "last review asked for" not in "\n".join(work_board._stopped_section(part(done, review, stop)))
+
+    # Only a stop right at the judgement leaves files that somebody has looked at.
+    failed_checks, unread = {**stop, "stop": {"code": "checks"}}, {**review, "decision": None}
+    assert all(work_board.can_take(part(*history)) for history in ([done, review, stop], [done, failed_checks]))
+    for history in ([], [stop], [done, stop], [done, {**review, "decision": "APPROVE"}, stop], [done, unread, stop], [done, review, stop, stop], [done, review, unfinished[0], stop]):
+        assert not work_board.can_take(part(*history))
+    for judged in (review, failed_checks):
+        assert not any(work_board.can_take(part(done, judged, {"kind": kind})) for kind in ("interrupted", "stopped", "continued", "merge_conflict"))
+
+    # A review that nobody could read decides nothing: the points before it stay open and keep their count.
+    assert [p["tries"] for p in work_review.standing([done, {**review, "points": [{**point, "tries": 2}]}, done, unread])] == [2]
+
+
+def test_words_from_a_thread_come_before_the_note_that_started_the_work_again():
+    asks = {"kind": "blocked", "at": "2026-01-01T10:01", "stop": {"question": "Which colour?"}}
+    note, work = {"kind": "feedback", "at": "2026-01-01T11:00", "notes": "Blue, final"}, {"kind": "work", "at": "2026-01-01T11:10", "told": ["Red"]}
+    said = work_board.owner_said({"number": 1, "history": [{"kind": "work", "at": "2026-01-01T10:00"}, asks, note, work, {**work, "at": "2026-01-01T12:00", "told": ["Red", "And bold"]}]})
+    assert [(word["text"], word["at"]) for word in said] == [("Red", "2026-01-01T10:01"), ("Blue, final", "2026-01-01T11:00"), ("And bold", "2026-01-01T12:00")]
+
+
 def test_prompts_name_the_files_so_that_a_step_need_not_search(tmp_path):
-    for rel in ("workspace/app/main.py", "workspace/node_modules/x/index.js", "uploads/spec.md", "outputs/report.md"):
+    for rel in ("workspace/app/main.py", "workspace/node_modules/x/index.js", "uploads/spec.md", "outputs/report.md", "outputs/.tool-results/grep-1.txt"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("x", encoding="utf-8")
     listed = work_board.file_list(tmp_path)
@@ -79,7 +182,7 @@ def test_every_step_is_told_when_nobody_can_run_code():
         assert all(fact in text for text in prompts(limits).values())
     assert not any("No agent of this item" in text for text in prompts(None).values())
     limited = prompts(work_board.run_limits(shell=False, tests=False))
-    assert "is not a reason for CHANGES, even when the task asks for it" in limited["review"]
+    assert "is not a point, even when the task asks for it" in limited["review"]
     assert all("Do not plan a subtask that needs more" in limited[k] for k in ("plan", "parallel plan", "replan", "fixes"))
     assert "say in your reply what was not run" in limited["work"]
 
@@ -142,7 +245,7 @@ async def test_a_plan_is_written_whole_and_replaces_only_open_subtasks(repos):
 class Script:
     """Answers board prompts like agents would, and writes files like a worker."""
 
-    def __init__(self, reviews: list[str], plan: str | None = None, replans: list[str] | None = None, fail_work: bool = False):
+    def __init__(self, reviews: list[str | list[dict]], plan: str | None = None, replans: list[str] | None = None, fail_work: bool = False):
         self.reviews = list(reviews)
         self.plan = plan
         self.replans = list(replans or [])
@@ -155,8 +258,10 @@ class Script:
         self.seen.append(prompt)
         if prompt.startswith("You review"):
             decision = self.reviews.pop(0) if self.reviews else "APPROVE"
+            if isinstance(decision, list):
+                return AIMessage(content=_points(*decision))
             return AIMessage(content=f"<notes>{'Add a footer' if decision == 'CHANGES' else 'Good'}</notes>\n```verdict\n{decision}\n```")
-        if prompt.startswith("You lead") and "could not be finished" in prompt:
+        if (prompt.startswith("You lead") and "could not be finished" in prompt) or (prompt.startswith("Your plan was rejected") and self.replans):
             return AIMessage(content=self.replans.pop(0))
         if prompt.startswith("# Work item") and self.fail_work:
             raise RuntimeError("provider down")
@@ -201,7 +306,8 @@ async def board(runtime, repos, monkeypatch):  # noqa: F811
 async def _settle(service, item_id):
     task = service._tasks.get(item_id)
     if task is not None:
-        await asyncio.wait_for(asyncio.shield(task), 30)
+        # Only a guard against a hang: a long story takes many runs, and the machine may be busy.
+        await asyncio.wait_for(asyncio.shield(task), 120)
 
 
 @pytest.mark.asyncio
@@ -428,26 +534,77 @@ async def _run_item(board, item_id):
     return await state.work_item_repo.get(item_id, user_id=user_id), subtasks
 
 
+def _replan(*entries: dict) -> str:
+    return "```subtasks\n" + json.dumps(list(entries)) + "\n```"
+
+
+def _new(title, agent, **more):
+    return {"title": title, "description": f"{title} work", "assignee": agent, **more}
+
+
 @pytest.mark.asyncio
-async def test_the_lead_replans_what_a_failed_subtask_left_open(board):
+async def test_a_stopped_subtask_goes_on_with_its_files_after_the_lead_changed_the_plan(board):
     from vassilflow.config.paths import get_paths
 
     _, state, user_id, _, written = board
-    state.chat_model = Script(["APPROVE", "CHANGES", "CHANGES", "CHANGES"], plan=_plan(("API layer", "backend"), ("Page", "builder"), ("Polish", "builder")), replans=[_plan(("Smaller page", "builder"))])
+    point = {"kind": "broken", "file": "page.html", "problem": "It has no total", "proof": "Open the page", "fix": "Add one"}
+    again = {**point, "again": 1}
+    plan = _plan(("API layer", "backend"), ("Page", "builder"), ("Polish", "builder"))
+    # The plan that forgets the stopped subtask is refused.
+    replans = [_replan(_new("API total", "backend")), _replan(_new("API total", "backend"), {"key": "VF-3", "description": "Show the total of the API"})]
+    state.chat_model = Script(["APPROVE", [point], [again], [again]], plan=plan, replans=replans)
     item = await _team_item(state, user_id)
     parent, subtasks = await _run_item(board, item["id"])
     assert parent["status"] == "done", parent["blocked_reason"]
-    assert [(s["title"], s["status"]) for s in subtasks] == [("API layer", "done"), ("Page", "cancelled"), ("Polish", "cancelled"), ("Smaller page", "done")]
-    assert [h["kind"] for h in parent["history"]] == ["started", "planned", "merged", "replanned", "merged", "done"]
-    replanned = parent["history"][3]
-    assert replanned["key"] == "VF-3" and replanned["replaced"] == ["VF-3", "VF-4"] and [s["title"] for s in replanned["subtasks"]] == ["Smaller page"]
+    assert [(s["number"], s["title"], s["status"]) for s in subtasks] == [(2, "API layer", "done"), (5, "API total", "done"), (3, "Page", "done"), (4, "Polish", "done")]
+    assert [h["kind"] for h in parent["history"]] == ["started", "planned", "merged", "plan_rejected", "replanned", "merged", "merged", "merged", "done"]
+    assert "say what happens to VF-3" in parent["history"][3]["error"]
+    replanned = parent["history"][4]
+    assert (replanned["key"], replanned["kept"], replanned["dropped"], [s["key"] for s in replanned["subtasks"]]) == ("VF-3", ["VF-3"], [], ["VF-5"])
+    page = subtasks[2]
+    assert [h["kind"] for h in page["history"]] == ["work", "review"] * 3 + ["blocked", "continued", "work", "review", "done"]
+    stopped, continued = page["history"][6:8]
+    assert (stopped["stop"]["code"], stopped["stop"]["fixed"], stopped["stop"]["points"]) == ("same_point", 0, [{**point, "again": True, "tries": 3}])
+    assert (continued["files"], continued["before"]) == (1, ["VF-5"])
+    # One session and one folder from start to end, with what was merged in the meantime.
+    assert {h["thread_id"] for h in page["history"] if h["kind"] == "work"} == {page["home_thread_id"]}
+    assert written[-2] == ("# Work item VF-3: Page", ["backend.html", "page.html"])
+    last = [p for p in state.chat_model.seen if p.startswith("# Work item VF-3")][-1]
+    assert all(text in last for text in ("Show the total of the API", "It has no total", "The lead has changed the plan", "- /mnt/user-data/workspace/backend.html"))
     prompt = next(p for p in state.chat_model.seen if "could not be finished" in p)
-    for part in ("Both halves", "Page work", "still asks for changes after 2 rounds", "Add a footer", "Done: wrote the page.", "- VF-2 API layer", "- VF-4 Polish (`builder`): Polish work"):
-        assert part in prompt
-    # The new subtask starts from the finished work only, not from the stopped one's files.
-    assert written[-1] == ("# Work item VF-5: Smaller page", ["backend.html"])
+    for text in ("Both halves", "Page work", "still asks for changes after 2 rounds", "It has no total", "Done: wrote the page.", "- workspace/page.html", "- VF-2 API layer", "- VF-4 Polish (`builder`): Polish work"):
+        assert text in prompt
     home = get_paths().sandbox_user_data_dir(parent["home_thread_id"], user_id=user_id) / "workspace"
     assert sorted(p.name for p in home.glob("*.html")) == ["backend.html", "page.html"]
+
+
+@pytest.mark.asyncio
+async def test_a_subtask_can_go_to_another_agent_with_its_files_or_be_dropped_with_a_reason(board):
+    from vassilflow.config.paths import get_paths
+
+    runs, state, user_id, _, written = board
+    elsewhere = {"kind": "elsewhere", "file": "api.py", "problem": "The API has no total"}
+    plan = _plan(("Page", "builder"), ("Polish", "builder"))
+    # The plan changes a second time before the other agent has begun.
+    replans = [_replan(_new("Total", "builder"), {"key": "VF-2", "assignee": "backend"}, {"key": "VF-3", "drop": "Nobody asked for it"})]
+    replans.append(_replan({"key": "VF-4", "drop": "The API has one"}, {"key": "VF-2", "description": "Use the total that is there"}))
+    state.chat_model = Script([[elsewhere], [elsewhere]], plan=plan, replans=replans)
+    item = await _team_item(state, user_id)
+    parent, [polish, _, page] = await _run_item(board, item["id"])
+    assert parent["status"] == "done", parent["blocked_reason"]
+    # What the subtask cannot change goes to the lead at once, not back to the worker.
+    assert [h["kind"] for h in page["history"]] == ["work", "review", "blocked", "continued", "continued", "work", "review", "done"]
+    assert page["history"][2]["stop"]["code"] == "elsewhere" and "from" not in page["history"][4]
+    first, second = [h for h in page["history"] if h["kind"] == "work"]
+    assert (first["agent"], second["agent"], page["assignee"]) == ("builder", "backend", "backend")
+    assert page["history"][3]["from"] == "builder" and page["history"][3]["thread_id"] == first["thread_id"] != second["thread_id"] == page["home_thread_id"]
+    assert written[-1] == ("# Work item VF-2: Page", ["page.html"])
+    last = [p for p in state.chat_model.seen if p.startswith("# Work item")][-1]
+    assert "with the agent `builder` until now" in last and "Done: wrote the page." in last and "The API has no total" in last and "Use the total that is there" in last
+    assert (polish["status"], polish["history"][-1]["kind"], polish["history"][-1]["reason"]) == ("cancelled", "replaced", "Nobody asked for it")
+    changes = [h for h in parent["history"] if h["kind"] == "replanned"]
+    assert [(h["dropped"][0]["key"], h["kept"]) for h in changes] == [("VF-3", ["VF-2"]), ("VF-4", ["VF-2"])]
+    assert (get_paths().sandbox_user_data_dir(parent["home_thread_id"], user_id=user_id) / "workspace" / "page.html").is_file()
 
 
 @pytest.mark.parametrize(("limit", "fail_work", "replanned"), [(0, False, 0), (1, False, 1), (2, False, 2), (2, True, 0)])
@@ -455,14 +612,116 @@ async def test_the_lead_replans_what_a_failed_subtask_left_open(board):
 async def test_replanning_is_bounded_and_leaves_provider_errors_to_the_user(board, limit, fail_work, replanned):
     _, state, user_id, service, _ = board
     service.settings().max_replans = limit
-    state.chat_model = Script(["CHANGES"] * 20, plan=_plan(("Page", "builder")), replans=[_plan((f"Page {n}", "builder")) for n in (1, 2)], fail_work=fail_work)
+    state.chat_model = Script(["CHANGES"] * 20, plan=_plan(("Page", "builder")), replans=[_replan({"key": "VF-2", "description": f"Page {n}"}) for n in (1, 2)], fail_work=fail_work)
     item = await _team_item(state, user_id)
-    parent, subtasks = await _run_item(board, item["id"])
+    parent, [subtask] = await _run_item(board, item["id"])
     assert parent["status"] == "blocked" and parent["waiting_on"] == "subtask"
-    assert f"Subtask VF-{2 + replanned} is blocked" in parent["blocked_reason"]
+    assert "Subtask VF-2 is blocked" in parent["blocked_reason"] and parent["history"][-1]["stop"] == {"code": "subtasks", "keys": ["VF-2"]}
     assert ("provider down" in parent["blocked_reason"]) == fail_work
     assert [h["kind"] for h in parent["history"]].count("replanned") == replanned
-    assert [s["status"] for s in subtasks] == ["cancelled"] * replanned + ["blocked"]
+    assert subtask["status"] == "blocked" and work_board.can_take(subtask) is not fail_work
+    # Each new plan opens a new set of rounds.
+    assert [h["kind"] for h in subtask["history"]].count("work") == (1 if fail_work else 3 * (replanned + 1))
+
+
+@pytest.mark.parametrize(
+    ("reviews", "stop"),
+    [
+        # A new point at every review: the work gets on, so only the last bound ends it.
+        ([[{"kind": "broken", "problem": f"Point {n}"}] for n in range(9)], {"code": "rounds", "rounds": 4, "fixed": 3}),
+        # One point that holds through both fixes, next to one that got solved.
+        ([[{"kind": "broken", "problem": "A"}, {"kind": "request", "problem": "B"}]] + [[{"kind": "request", "problem": "B", "again": n}] for n in (2, 1)], {"code": "same_point", "rounds": 3, "fixed": 1}),
+        # Four rounds, more than one point gets, and then nothing that blocks.
+        ([[{"kind": "contract", "problem": f"Point {n}"}] for n in range(3)] + [[{"kind": "note", "problem": "A name"}]], None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_work_goes_on_while_the_points_get_solved(board, reviews, stop):
+    _, state, user_id, service, _ = board
+    service.settings().max_work_rounds = 4
+    state.chat_model = Script(reviews)
+    item = await state.work_item_repo.create(user_id=user_id, title="Page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
+    item, _ = await _run_item(board, item["id"])
+    ready = item["history"][-1]
+    assert (item["waiting_on"], ready["kind"], ready["not_run"]) == ("acceptance", "ready", True)
+    works = [h for h in item["history"] if h["kind"] == "work"]
+    if stop is None:
+        assert len(works) == 4 and "objection" not in ready
+        assert ready["points"] == [{"kind": "note", "file": "", "problem": "A name", "proof": "", "fix": "", "key": "VF-1"}]
+    else:
+        assert len(works) == stop["rounds"] and len(ready["objection_points"]) == 1
+        found = work_board.WorkBoardService(None)._stopped({**item, "history": item["history"][:-1]}, item["history"][-2], subtask=False)
+        assert {key: found.stop[key] for key in stop} == stop
+    # The worker gets the points that block, never the small ones.
+    assert not any("A name" in p for p in state.chat_model.seen if p.startswith("# Work item"))
+
+
+@pytest.mark.asyncio
+async def test_a_reviewer_gets_a_second_try_when_its_points_cannot_be_read(board):
+    _, state, user_id, _, _ = board
+
+    class Reviewer(Script):
+        async def ainvoke(self, messages):
+            prompt = str(messages[-1].content)
+            if prompt.startswith("You review"):
+                return AIMessage(content="It looks good to me.")
+            if prompt.startswith("Your answer could not be read"):
+                self.seen.append(prompt)
+                return AIMessage(content=self.reviews.pop(0))
+            return await super().ainvoke(messages)
+
+    for answer, decision, waiting_on in ((_points(), "APPROVE", "acceptance"), ("Still good.", None, "user")):
+        state.chat_model = Reviewer([answer])
+        item = await state.work_item_repo.create(user_id=user_id, title="Page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
+        item, _ = await _run_item(board, item["id"])
+        assert item["waiting_on"] == waiting_on and [h["decision"] for h in item["history"] if h["kind"] == "review"] == [decision]
+        assert "no ```points block" in state.chat_model.seen[-1]
+    assert item["history"][-1]["stop"] == {"code": "no_verdict", "agent": "checker"}
+
+
+@pytest.mark.asyncio
+async def test_what_the_owner_says_reaches_every_agent_and_a_part_can_be_taken_as_it_is(board, monkeypatch):
+    from vassilflow.config.paths import get_paths
+
+    runs, state, user_id, service, _ = board
+    service.settings().max_replans = 0
+    wish = {"kind": "request", "file": "page.html", "problem": "No red title", "proof": "Make it red"}
+    small = {"kind": "note", "problem": "A long name"}
+    held = [[wish, small]] + [[{**wish, "again": 1}, small]] * 2
+    state.chat_model = Script(held + held, plan=_plan(("Page", "builder"), ("API", "backend")))
+    item = await _team_item(state, user_id)
+    parent, [page, _] = await _run_item(board, item["id"])
+    assert parent["waiting_on"] == "subtask" and work_board.can_take(page)
+
+    async def go(action):
+        await action
+        await _settle(service, item["id"])
+        return await state.work_item_repo.get(item["id"], user_id=user_id), await state.work_item_repo.list(user_id=user_id, parent_id=item["id"])
+
+    seen = len(state.chat_model.seen)
+    parent, [page, api] = await go(service.start(runs, user_id=user_id, item_id=item["id"], notes="Red means #c00"))
+    assert parent["waiting_on"] == "subtask"
+    reviews = [p for p in state.chat_model.seen[seen:] if p.startswith("You review")]
+    assert len(reviews) == 3 and all("## What the owner asked for: Web app\nBoth halves" in p and "about VF-2\nRed means #c00" in p for p in reviews)
+    for other in (item["id"], api["id"]):
+        with pytest.raises(work_board.BoardError) as refused:
+            await service.take(runs, user_id=user_id, item_id=other)
+        assert refused.value.status_code == 409
+    seen = len(state.chat_model.seen)
+    parent, [page, api] = await go(service.take(runs, user_id=user_id, item_id=page["id"]))
+    assert (page["status"], api["status"], parent["status"]) == ("done", "done", "done"), parent["blocked_reason"]
+    taken = next(h for h in page["history"] if h["kind"] == "taken")
+    assert [p["problem"] for p in taken["points"]] == ["No red title"]
+    # It is merged as it was, and the next part starts from it knowing what the owner decided.
+    assert (get_paths().sandbox_user_data_dir(parent["home_thread_id"], user_id=user_id) / "workspace" / "page.html").is_file()
+    [worker, review] = state.chat_model.seen[seen:]
+    assert all("Red means #c00" in p and "I take VF-2 as it is" in p and "No red title" in p for p in (worker, review))
+    # Both the open point and the small one are left for the owner.
+    points = await service._small_points(user_id, parent)
+    assert [(p["key"], p["kind"], p["problem"]) for p in points] == [("VF-2", "note", "A long name"), ("VF-2", "request", "No red title")]
+    # What the owner sends back is no longer offered; the rest is, and nothing twice.
+    later = {**parent, "history": [*parent["history"], {"kind": "feedback", "notes": "- A long name"}]}
+    assert [p["problem"] for p in await service._small_points(user_id, later)] == ["No red title"]
 
 
 async def _inbox(state, user_id):
@@ -478,17 +737,16 @@ async def _inbox(state, user_id):
 @pytest.mark.parametrize("reviewer", [None, "checker"])
 @pytest.mark.asyncio
 async def test_a_worker_that_asks_waits_for_the_answer_instead_of_being_done(board, reviewer):
-    from vassilflow.config.paths import get_paths
-
     runs, state, user_id, _, _ = board
     state.chat_model = Script([])
     state.chat_model.questions = ["Which footer text?"]
     item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Page", description="Build it", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent=reviewer)
     asked, _ = await _run_item(board, item["id"])
     assert (asked["status"], asked["waiting_on"]) == ("blocked", "user") and "builder asks: Which footer text?" in asked["blocked_reason"]
+    assert asked["history"][-1]["stop"] == {"code": "asks", "agent": "builder", "question": "Which footer text?"}
     assert not any(p.startswith("You review") for p in state.chat_model.seen)
     # One entry for it: the thread that holds the question is linked, not listed again.
-    assert [(e["kind"], e["thread_id"]) for e in await _inbox(state, user_id)] == [("work_item", asked["home_thread_id"])]
+    assert [(e["kind"], e["thread_id"], e["stop"]["code"]) for e in await _inbox(state, user_id)] == [("work_item", asked["home_thread_id"], "asks")]
     chat = {"thread_id": asked["home_thread_id"]}
     run = await runs.start(**chat, input={"messages": [{"type": "human", "content": "The footer says 2026"}]})
     await runs.wait(**chat, run_id=run.run_id, timeout=10)
@@ -498,9 +756,7 @@ async def test_a_worker_that_asks_waits_for_the_answer_instead_of_being_done(boa
     # The reviewer has its own thread and learns there what the user answered.
     reviews = [h for h in done["history"] if h["kind"] == "review"]
     assert len(reviews) == bool(reviewer) and [h["told"] for h in done["history"] if h.get("told")] == [["The footer says 2026"]]
-    for review in reviews:
-        brief = get_paths().sandbox_user_data_dir(review["thread_id"], user_id=user_id) / "workspace/.review/brief.md"
-        assert "## What the owner told the worker" in brief.read_text(encoding="utf-8") and "The footer says 2026" in brief.read_text(encoding="utf-8")
+    assert ["Asked: Which footer text?\nThe footer says 2026" in p for p in state.chat_model.seen if p.startswith("You review")] == [True] * len(reviews)
     # In that chat the agent may need an approval; the card then says what holds it.
     await state.work_item_repo.update(item["id"], user_id=user_id, status="todo")
     run = await runs.start(**chat, input={"messages": [{"type": "human", "content": "approve project tool"}]})
@@ -517,7 +773,7 @@ async def test_a_subtask_that_asks_is_not_replanned_and_its_thread_is_linked(boa
     item = await _team_item(state, user_id)
     parent, [subtask] = await _run_item(board, item["id"])
     assert parent["waiting_on"] == "subtask" and "Subtask VF-2 is blocked: builder asks: Which footer text?" in parent["blocked_reason"]
-    assert {e["key"]: e["thread_id"] for e in await _inbox(state, user_id)} == dict.fromkeys(("VF-1", "VF-2"), subtask["home_thread_id"])
+    assert {e["key"]: (e["thread_id"], e["stop"]["code"]) for e in await _inbox(state, user_id)} == dict.fromkeys(("VF-1", "VF-2"), (subtask["home_thread_id"], "asks"))
 
 
 @pytest.mark.asyncio
@@ -550,7 +806,7 @@ async def test_the_inbox_lists_open_questions_and_approvals_of_chats_only(board)
 @pytest.mark.asyncio
 async def test_a_lead_that_asks_the_user_plans_again_after_the_next_start(board):
     _, state, user_id, _, written = board
-    state.chat_model = Script(["CHANGES"] * 3, plan=_plan(("Page", "builder")), replans=["```needs_user\nWhich footer text?\n```", _plan(("Page with footer", "builder"))])
+    state.chat_model = Script(["CHANGES"] * 3, plan=_plan(("Page", "builder")), replans=["```needs_user\nWhich footer text?\n```", _replan({"key": "VF-2", "title": "Page with footer"})])
     item = await _team_item(state, user_id)
     parent, _ = await _run_item(board, item["id"])
     assert parent["status"] == "blocked" and parent["waiting_on"] == "user" and "Which footer text?" in parent["blocked_reason"]
@@ -559,9 +815,9 @@ async def test_a_lead_that_asks_the_user_plans_again_after_the_next_start(board)
     worked = len(written)
     parent, subtasks = await _run_item(board, item["id"])
     assert parent["status"] == "done", parent["blocked_reason"]
-    assert [(s["title"], s["status"]) for s in subtasks] == [("Page", "cancelled"), ("Page with footer", "done")]
-    # The lead answered first; the stopped subtask did not run again.
-    assert [title for title, _ in written[worked:]] == ["# Work item VF-3: Page with footer"]
+    assert [(s["title"], s["status"]) for s in subtasks] == [("Page with footer", "done")]
+    # The lead answered first; the stopped subtask did not run before that.
+    assert [title for title, _ in written[worked:]] == ["# Work item VF-2: Page with footer"]
     again = [p for p in state.chat_model.seen if "could not be finished" in p][1]
     assert "You asked the user: Which footer text?" in again and "The footer says 2026" in again
 
@@ -610,6 +866,10 @@ async def test_an_accepted_result_goes_into_the_conversation_once(board, runtime
     request = runtime[2]
     ready, workspace = await _finished_item(board, request)
     assert (ready["status"], ready["waiting_on"]) == ("blocked", "acceptance") and not (workspace / "page.html").exists()
+    # A tool output that the harness stored for the agent is no part of the result.
+    stored = service._user_data(user_id, ready["home_thread_id"]) / "outputs" / ".tool-results" / "grep-1.txt"
+    stored.parent.mkdir(parents=True, exist_ok=True)
+    stored.write_text("matches", encoding="utf-8")
     with pytest.raises(work_board.BoardError, match="accept it, or send it back") as refused:
         await service.start(runs, user_id=user_id, item_id=ready["id"])
     assert refused.value.status_code == 409
@@ -618,6 +878,7 @@ async def test_an_accepted_result_goes_into_the_conversation_once(board, runtime
     assert {k: done["history"][-1][k] for k in ("kind", "files", "delivered")} == {"kind": "accepted", "files": ["workspace/page.html"], "delivered": True}
     assert not {"by_itself", "deleted"} & set(done["history"][-1])
     assert (workspace / "page.html").is_file() and (workspace / "index.html").read_text(encoding="utf-8") == "<p>start</p>"
+    assert not (workspace.parent / "outputs" / ".tool-results").exists()
     # The chat's agent learns about it from a note that the owner does not see as a message.
     [note] = [m for m in (await runs.get_state(thread_id="chat"))["values"]["messages"] if m.get("name") == "work_board"]
     assert note["additional_kwargs"]["hide_from_ui"] is True and "/mnt/user-data/workspace/page.html" in note["content"] and "Done: wrote the page." in note["content"]
@@ -676,8 +937,6 @@ async def test_a_result_whose_chat_or_files_are_gone_changes_no_file(board, runt
 
 @pytest.mark.asyncio
 async def test_the_owner_sends_a_result_back_with_notes_for_worker_and_reviewer(board, runtime):  # noqa: F811
-    from vassilflow.config.paths import get_paths
-
     runs, state, user_id, service, _ = board
     # Both rounds are used up before the owner sees the result.
     state.chat_model = Script(["CHANGES", "CHANGES", "APPROVE", "CHANGES", "CHANGES", "APPROVE"])
@@ -692,8 +951,8 @@ async def test_the_owner_sends_a_result_back_with_notes_for_worker_and_reviewer(
     assert kinds[kinds.index("ready") + 1 :] == ["feedback", "started", "work", "review", "work", "review", "work", "review", "ready"]
     prompts = [p for p in state.chat_model.seen if p.startswith("# Work item")]
     assert "asks for now\nAdd a red title" in prompts[3] and "Reviewer feedback" not in prompts[3] and "Add a red title" not in prompts[4]
-    brief = get_paths().sandbox_user_data_dir(next(h for h in reversed(again["history"]) if h["kind"] == "review")["thread_id"], user_id=user_id) / work_board._REVIEW_BRIEF
-    assert "Add a red title" in brief.read_text(encoding="utf-8")
+    reviews = [p for p in state.chat_model.seen if p.startswith("You review")]
+    assert ["Add a red title" in p for p in reviews] == [False] * 3 + [True] * 3
 
 
 @pytest.mark.asyncio
@@ -795,6 +1054,24 @@ async def test_without_acceptance_a_clash_still_waits_for_the_owner(board, runti
     item, workspace = await _finished_item(board, runtime[2], acceptance=False)
     assert (item["status"], item["waiting_on"]) == ("blocked", "acceptance") and "workspace/page.html" in item["blocked_reason"]
     assert (workspace / "page.html").read_text(encoding="utf-8") == "mine"
+
+
+@pytest.mark.asyncio
+async def test_an_approval_can_let_the_result_in_by_itself(board, runtime):  # noqa: F811
+    runs, state, user_id, service, _ = board
+    chat = await runs.create_thread(thread_id="chat")
+    capability = await _capability(runtime[2], chat)
+    proposed = await capability.propose({"title": "Page", "goal": "A page", "parts": [{"title": "Page", "description": "Write it", "agent": "builder"}], "reviewer": "checker"})
+    item_id = proposed["work_item"]["id"]
+    item = await state.work_item_repo.update(item_id, user_id=user_id, model_name=None)
+    assert item["waiting_on"] == "approval" and item["acceptance"] is not False
+    state.chat_model = Script([])
+    started = await service.start(runs, user_id=user_id, item_id=item_id, acceptance=False)
+    assert (started["acceptance"], started["history"][-1]["kind"]) == (False, "approved")
+    await _settle(service, item_id)
+    done = await state.work_item_repo.get(item_id, user_id=user_id)
+    assert (done["status"], done["waiting_on"]) == ("done", None) and done["history"][-1]["by_itself"] is True
+    assert (service._user_data(user_id, chat) / "workspace" / "page.html").is_file()
 
 
 # -- proposals from a chat ---------------------------------------------------------------
@@ -931,6 +1208,9 @@ async def test_a_chat_run_gets_the_proposal_tools_and_a_board_step_does_not(boar
     # Data of the same shape is no capability.
     assert not {"propose_work"} & {tool.name for tool in get_available_tools(include_mcp=False, app_config=config, work_capability={"guide": "x"})}
 
+    # What the model reads decides whether the board is used at all; WORK_BOARD.md says how it was measured.
+    assert all(rule in propose_work.description for rule in ("ask, do not guess", "do it yourself now", "propose a task before you edit anything", "What the user says about tasks comes first", "One task has one part"))
+
     call = {"title": "Shop", "goal": "g", "parts": [{"title": "A", "description": "d"}]}
     context = {"app_config": config, WORK_CAPABILITY_CONTEXT_KEY: capability}
     assert await propose_work.coroutine(SimpleNamespace(context=context), **call) == {"work_item": {"key": "VF-9"}}
@@ -1063,6 +1343,80 @@ async def test_two_subtasks_that_edit_one_file_keep_both_changes(crew):
 
 
 @pytest.mark.asyncio
+async def test_a_run_that_fails_after_a_clash_keeps_the_subtasks_own_version(crew):
+    both, clashed = asyncio.Barrier(2), asyncio.Event()
+    seen = []
+
+    async def merged(key):
+        while True:
+            for item in await crew.items.list(user_id=crew.user_id, top_level=True):
+                if any(h["kind"] == "merged" and h["key"] == key for h in item["history"]):
+                    return
+            await asyncio.sleep(0.05)
+
+    async def work(title, workspace, prompt):
+        target = workspace / "app.txt"
+        if title == "Docs":
+            await asyncio.wait_for(clashed.wait(), 60)
+            (workspace / "docs.txt").write_text("Docs", encoding="utf-8")
+            return
+        if "Put your change back" in prompt:
+            seen.append((workspace.parent / "uploads" / "merge" / "workspace" / "app.txt").read_text(encoding="utf-8"))
+            if len(seen) == 1:
+                # Another subtask is merged while this run is on its way to fail.
+                clashed.set()
+                await asyncio.wait_for(merged("VF-4"), 60)
+                raise RuntimeError("provider down")
+        else:
+            await asyncio.wait_for(both.wait(), 20)
+            if title == "Page":
+                await asyncio.wait_for(merged("VF-2"), 60)
+        target.write_text(target.read_text(encoding="utf-8") + f"{title}\n", encoding="utf-8", newline="\n")
+
+    crew.work = work
+    item_id = await crew.start(_plan(("Api", "backend", []), ("Page", "builder", []), ("Docs", "builder", [])))
+    parent, children = await crew.finish(item_id)
+    assert "provider down" in parent["blocked_reason"] and [c["status"] for c in children] == ["done", "blocked", "done"]
+    await crew.service.start(crew.runs, user_id=crew.user_id, item_id=item_id)
+    parent, _ = await crew.finish(item_id)
+    assert parent["status"] == "done", parent["blocked_reason"]
+    assert seen == ["base\nPage\n"] * 2
+    assert crew.files(parent) == {"app.txt": "base\nApi\nPage\n", "docs.txt": "Docs"}
+
+
+@pytest.mark.asyncio
+async def test_a_subtask_taken_while_the_lead_asks_is_merged_before_the_lead_plans(crew):
+    both = asyncio.Barrier(2)
+
+    async def work(title, workspace, prompt):
+        if title != "Docs" and not (workspace / f"{title.lower()}.txt").exists():
+            await asyncio.wait_for(both.wait(), 20)
+        (workspace / f"{title.lower()}.txt").write_text(title, encoding="utf-8")
+        if title == "Page":
+            (workspace / "app.txt").write_text("Page\n", encoding="utf-8", newline="\n")
+
+    crew.work = work
+    held = [{"kind": "elsewhere", "problem": "The API has no total"}]
+    item_id = await crew.start(_plan(("Api", "backend", []), ("Page", "builder", []), ("Docs", "builder", [2])), reviews=[held, held], replans=["```needs_user\nWhich colour?\n```"])
+    parent, children = await crew.finish(item_id)
+    asked = parent["history"][-2]
+    assert asked["kind"] == "needs_user" and [c["status"] for c in children] == ["blocked", "blocked", "todo"]
+    # Either of the two can be the one that stopped first.
+    other = next(c for c in children[:2] if c["id"] != asked["subtask"])
+    crew.state.chat_model.replans = [_replan({"key": asked["key"]})]
+    parent = await crew.service.take(crew.runs, user_id=crew.user_id, item_id=other["id"])
+    # The question is still what the owner has to answer.
+    assert (parent["status"], parent["waiting_on"], parent["history"][-1]["stop"]["question"]) == ("blocked", "user", "Which colour?") and "Which colour?" in parent["blocked_reason"]
+    assert not any(h["kind"] == "merged" for h in parent["history"])
+    await crew.service.start(crew.runs, user_id=crew.user_id, item_id=item_id, notes="Red")
+    parent, children = await crew.finish(item_id)
+    assert parent["status"] == "done", parent["blocked_reason"]
+    kinds = [(h["kind"], h.get("key")) for h in parent["history"]]
+    assert kinds.index(("merged", work_board.item_key(other))) < kinds.index(("replanned", asked["key"]))
+    assert crew.files(parent) == {"app.txt": "Page\n", "api.txt": "Api", "page.txt": "Page", "docs.txt": "Docs"}
+
+
+@pytest.mark.asyncio
 async def test_a_blocked_subtask_lets_the_running_one_finish_and_starts_no_other(crew):
     both = asyncio.Barrier(2)
 
@@ -1079,6 +1433,29 @@ async def test_a_blocked_subtask_lets_the_running_one_finish_and_starts_no_other
     assert parent["status"] == "blocked" and parent["waiting_on"] == "subtask" and "VF-2 is blocked" in parent["blocked_reason"]
     assert [c["status"] for c in children] == ["blocked", "done", "todo"]
     assert crew.files(parent) == {"app.txt": "base\n", "page.txt": "Page"}
+
+
+@pytest.mark.asyncio
+async def test_a_kept_subtask_gets_both_versions_of_a_file_that_changed_meanwhile(crew):
+    seen = []
+
+    async def work(title, workspace, prompt):
+        target = workspace / "app.txt"
+        if "Put your change back" in prompt:
+            mine = workspace.parent / "uploads" / "merge" / "workspace" / "app.txt"
+            seen.append((title, target.read_text(encoding="utf-8"), mine.read_text(encoding="utf-8"), "The API has no total" in prompt and "The lead has changed the plan" in prompt))
+        target.write_text(target.read_text(encoding="utf-8") + f"{title}\n", encoding="utf-8", newline="\n")
+
+    crew.work = work
+    replan = _replan(_new("Shared", "backend", after=[]), {"key": "VF-2"})
+    item_id = await crew.start(_plan(("Page", "builder", []), ("Docs", "builder", [1])), reviews=[[{"kind": "elsewhere", "problem": "The API has no total"}]], replans=[replan])
+    parent, children = await crew.finish(item_id)
+    assert parent["status"] == "done", parent["blocked_reason"]
+    shared, page, docs = children
+    assert crew.order == ["Page", "Shared", "Page", "Docs"] and [c["depends_on"] for c in children] == [[], [shared["id"]], [page["id"]]]
+    assert seen == [("Page", "base\nShared\n", "base\nPage\n", True)]
+    assert crew.files(parent) == {"app.txt": "base\nShared\nPage\nDocs\n"}
+    assert [h["kind"] for h in page["history"]] == ["work", "review", "blocked", "continued", "merge_conflict", "work", "review", "done"]
 
 
 @pytest.mark.asyncio
@@ -1119,6 +1496,7 @@ async def test_a_new_start_shows_the_reviewer_what_the_last_review_asked_for(cre
         (workspace / f"{title.lower()}.txt").write_text(title, encoding="utf-8")
 
     crew.work = work
+    crew.service.settings().max_replans = 1
     briefs, asked = [], []
 
     class Reviewer(Script):
@@ -1130,7 +1508,7 @@ async def test_a_new_start_shows_the_reviewer_what_the_last_review_asked_for(cre
             if prompt.startswith("You lead") and "changes in the combined result" in prompt:
                 return AIMessage(content=_plan(("Glue", "builder", [])))
             if prompt.startswith("You review work item VF-1:"):
-                briefs.append("The last review asked for changes" in prompt)
+                briefs.append("The last review's points are in the brief" in prompt)
                 return AIMessage(content=f"<notes>Point {len(briefs)}</notes>\n```verdict\n{'APPROVE' if len(briefs) == 3 else 'CHANGES'}\n```")
             return await super().ainvoke(messages)
 
@@ -1147,7 +1525,7 @@ async def test_a_new_start_shows_the_reviewer_what_the_last_review_asked_for(cre
     assert briefs == [False, True, True]
     threads = [h["thread_id"] for h in parent["history"] if h["kind"] == "combined_review"]
     texts = [(get_paths().sandbox_user_data_dir(t, user_id=crew.user_id) / work_board._REVIEW_BRIEF).read_text(encoding="utf-8") for t in threads]
-    assert ["## What the last review asked for\nPoint 1" in texts[1], "## What the last review asked for\nPoint 2" in texts[2], "last review" in texts[0]] == [True, True, False]
+    assert ["## What the last review asked for\n1. Point 1" in texts[1], "## What the last review asked for\n1. Point 2" in texts[2], "last review" in texts[0]] == [True, True, False]
 
 
 @pytest.mark.asyncio
@@ -1414,6 +1792,30 @@ def test_routes_need_the_flag_and_validate_assignments(tmp_path, monkeypatch):
         assert client.post(f"/api/work/items/{proposal}/decline").status_code == 409
         assert client.delete(f"/api/work/items/{proposal}").status_code == 204 and client.get(f"/api/work/items/{part}").status_code == 404
         assert client.delete(f"/api/work/items/{proposal}").status_code == 404
+
+        # Only a subtask whose work was judged can be taken as it is, and the item goes on then.
+        async def stopped():
+            parent = await items.create(user_id=user_id, title="App", status="blocked", waiting_on="subtask", assignee_kind="agent", assignee="lead_agent")
+            fields = {"parent_id": parent["id"], "status": "blocked", "waiting_on": "user", "home_thread_id": "work", "assignee_kind": "agent", "assignee": "lead_agent"}
+            judged = [{"kind": "work"}, {"kind": "review", "decision": "CHANGES", "notes": "Add a footer"}, {"kind": "blocked"}]
+            return parent["id"], [(await items.create(user_id=user_id, title=title, history=history, **fields))["id"] for title, history in (("Page", judged), ("API", judged), ("Docs", judged[:1]))]
+
+        taken_from, (page, api, docs) = client.portal.call(stopped)
+        app.state.agent_runs_host = SimpleNamespace(bind=lambda request: object())
+        views = client.get(f"/api/work/items/{taken_from}").json()["subtasks"]
+        assert [view["can_take"] for view in views] == [True, True, False]
+        assert client.post(f"/api/work/items/{docs}/take").status_code == client.post(f"/api/work/items/{taken_from}/take").status_code == 409
+        view = client.post(f"/api/work/items/{page}/take").json()
+        # Others still wait, so the item does too, and says for which.
+        assert (view["id"], view["status"], view["history"][-1]["stop"]) == (taken_from, "blocked", {"code": "subtasks", "keys": [v["key"] for v in views[1:]]})
+        assert client.get(f"/api/work/items/{page}").json()["status"] == "done" and client.post(f"/api/work/items/{page}/take").status_code == 409
+
+        # A start takes the choice about the result along; without a body it leaves it alone.
+        started = AsyncMock(return_value=client.get(f"/api/work/items/{result}").json())
+        monkeypatch.setattr(work_board.WorkBoardService, "start", started)
+        for body, choice in ((None, None), ({}, None), ({"acceptance": False}, False)):
+            assert client.post(f"/api/work/items/{result}/start", json=body).status_code == 202
+            assert started.await_args.kwargs["acceptance"] is choice
 
         # A parent counts its lead, its subtasks' workers and their reviewers, each run once.
         async def seed_runs():

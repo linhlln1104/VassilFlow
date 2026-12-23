@@ -13,6 +13,7 @@ import {
 import { WorkItemActions } from "@/components/workspace/work-board/work-item-actions";
 import { WorkItemEditDialog } from "@/components/workspace/work-board/work-item-edit-dialog";
 import { WorkPartList } from "@/components/workspace/work-board/work-item-parts";
+import { WorkBlockedReason } from "@/components/workspace/work-board/work-item-reason";
 import {
   WorkItemDelivery,
   WorkItemResult,
@@ -26,6 +27,7 @@ import {
   pathOfWorkItem,
   waitOf,
   workParts,
+  workStop,
 } from "@/core/work-board/board";
 import { useWorkItem } from "@/core/work-board/hooks";
 import type { ProposedWork } from "@/core/work-board/tool-result";
@@ -94,10 +96,10 @@ function StateNote({
       </CardSection>
     );
   }
-  if (wait && item.blocked_reason) {
+  if (wait && (item.blocked_reason || workStop(item))) {
     return (
       <CardSection>
-        <p className="break-words whitespace-pre-wrap">{item.blocked_reason}</p>
+        <WorkBlockedReason item={item} lookups={lookups} />
       </CardSection>
     );
   }
@@ -117,7 +119,13 @@ function StateNote({
  * the card follows what happens on the board too. Buttons call the board
  * directly: a click is consent, and no model is asked.
  */
-function LiveCard({ proposal }: { proposal: ProposedWork }) {
+function LiveCard({
+  proposal,
+  onDoHere,
+}: {
+  proposal: ProposedWork;
+  onDoHere?: (title: string) => void;
+}) {
   const { t } = useI18n();
   const p = t.workBoard.proposal;
   const board = useWorkBoardFeature();
@@ -207,6 +215,7 @@ function LiveCard({ proposal }: { proposal: ProposedWork }) {
               key={item.id}
               item={item}
               onEdit={() => setEditOpen(true)}
+              onDoHere={onDoHere && (() => onDoHere(item.title))}
               trailing={
                 <Button asChild variant="ghost" size="sm" className="ml-auto">
                   <Link href={pathOfWorkItem(item.id)}>
@@ -232,10 +241,13 @@ function LiveCard({ proposal }: { proposal: ProposedWork }) {
 export function WorkProposalCard({
   proposal,
   superseded = false,
+  onDoHere,
 }: {
   proposal: ProposedWork;
   /** A newer card further down shows the same item. */
   superseded?: boolean;
+  /** Asks the chat's agent to do the dropped proposal itself. */
+  onDoHere?: (title: string) => void;
 }) {
   const { t } = useI18n();
   return superseded ? (
@@ -245,6 +257,6 @@ export function WorkProposalCard({
       note={t.workBoard.proposal.newerBelow}
     />
   ) : (
-    <LiveCard proposal={proposal} />
+    <LiveCard proposal={proposal} onDoHere={onDoHere} />
   );
 }

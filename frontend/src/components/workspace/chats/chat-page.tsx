@@ -700,6 +700,16 @@ export default function ChatPage() {
       workerTask?.waiting_for_input,
     ],
   );
+  const handleDoWorkHere = useCallback(
+    (title: string) => {
+      // A failed submission is reported by the submission itself.
+      void handleSubmit({
+        text: t.workBoard.proposal.doHereMessage(title),
+        files: [],
+      }).catch(() => undefined);
+    },
+    [handleSubmit, t],
+  );
   async function handleSubmitHumanInput(
     request: HumanInputRequest,
     response: HumanInputResponse,
@@ -989,6 +999,11 @@ export default function ChatPage() {
                   waitingForInputRunIds={waitingForInputRunIds}
                   onSubmitApproval={
                     !canCreateRuns ? undefined : handleSubmitApproval
+                  }
+                  onDoWorkHere={
+                    canCreateRuns && !isManagedWorkerThread
+                      ? handleDoWorkHere
+                      : undefined
                   }
                   canRegenerate={
                     !isManagedWorkerThread &&

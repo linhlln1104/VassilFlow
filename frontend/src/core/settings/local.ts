@@ -16,6 +16,7 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
     enabled: true,
   },
   projectsDisplayMode: "flat",
+  workSubtasks: true,
   navLayout: createDefaultNavLayout(),
   tokenUsage: {
     headerTotal: true,
@@ -79,6 +80,10 @@ export interface LocalSettings {
     enabled: boolean;
   };
   projectsDisplayMode: "flat" | "grouped";
+  /** The work board shows the subtasks of open items as cards. */
+  workSubtasks: boolean;
+  /** Model last chosen when giving work on the board; null is the default. */
+  workModel?: string | null;
   navLayout: NavLayout;
   tokenUsage: {
     headerTotal: boolean;
@@ -118,6 +123,8 @@ function mergeLocalSettings(settings?: Partial<LocalSettings>): LocalSettings {
     projectsDisplayMode:
       settings?.projectsDisplayMode ??
       DEFAULT_LOCAL_SETTINGS.projectsDisplayMode,
+    workSubtasks: settings?.workSubtasks ?? DEFAULT_LOCAL_SETTINGS.workSubtasks,
+    workModel: settings?.workModel,
     navLayout: parseNavLayout(settings?.navLayout),
   };
 }

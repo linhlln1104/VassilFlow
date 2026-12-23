@@ -3645,7 +3645,7 @@ export const enUS: Translations = {
       success: "passed",
       partial: "partly passed",
       failed: "failed",
-      unverified: "nothing to check",
+      unverified: "no tests ran",
       interrupted: "interrupted",
       waiting: "waiting",
     },
@@ -3669,6 +3669,7 @@ export const enUS: Translations = {
       count === 1 ? "1 agent working" : `${count} agents working`,
     showCancelled: "Show cancelled",
     hideCancelled: "Hide cancelled",
+    showSubtasks: "Show subtasks",
     newItem: "New item",
     emptyColumn: "Nothing here",
     dropHere: "Drop here",
@@ -3685,6 +3686,10 @@ export const enUS: Translations = {
     card: {
       updated: (time) => `Updated ${time}`,
       subtasks: (done, total) => `${done}/${total} subtasks`,
+      subtaskCount: (count) =>
+        `${count} ${count === 1 ? "subtask" : "subtasks"}`,
+      subtasksOf: (key, count) =>
+        `${count} ${count === 1 ? "subtask" : "subtasks"} of ${key}`,
       tokens: (count) => `${count} tokens`,
       unknownModel: "Unknown model",
       unassigned: "Unassigned",
@@ -3693,6 +3698,24 @@ export const enUS: Translations = {
       assignedToYou: "You",
       priority: (priority) => `Priority: ${priority}`,
       open: (key, title) => `Open ${key}: ${title}`,
+      partOf: (key) => `part of ${key}`,
+      waitsFor: (keys) => `Waits for ${keys}`,
+      afterApproval: (key) => `Starts after you approve ${key}`,
+    },
+    quick: {
+      label: "Give work",
+      placeholder: "Add a user management page",
+      assign: "Assign and run",
+      assigning: "Assigning…",
+      files: "Files from",
+      noFiles: "Start with an empty folder",
+      hint: "The default agent checks the result, then you accept it.",
+      hintChat:
+        "The agent works on a copy of the chat's files. They go back there when you accept the result.",
+      assigned: (key) => `${key} assigned`,
+      failed: "Couldn't assign the work",
+      notStarted: (key) => `${key} was created, but it could not start`,
+      open: "Open",
     },
     dialog: {
       title: "New work item",
@@ -3737,6 +3760,11 @@ export const enUS: Translations = {
       approve: "Approve and run",
       approving: "Starting…",
       approved: "Approved. The agents start now.",
+      approveAndTake: "Approve, accept when it passes",
+      approveAndTakeHint:
+        "The result goes into the chat as soon as the reviewer approves it. It still waits for you when files clash or points stay open.",
+      doHere: "Do it in this chat",
+      doHereHint: "Drops this proposal and asks the chat's agent to do it now.",
       approveFailed: "Could not start the work",
       edit: "Edit",
       drop: "Drop",
@@ -3758,6 +3786,74 @@ export const enUS: Translations = {
       sending: "Sending…",
       redoStarted: "Sent. The agents go on with your notes.",
       redoFailed: "Could not run the item again",
+      fixPicked: (count) =>
+        count === 1 ? "Fix the picked point" : `Fix the ${count} picked points`,
+      addNote: "Add a note for the agents",
+      notesTooLong:
+        "This is too long to send at once. Pick fewer points or write less.",
+      take: "Take this part as it is",
+      taking: "Taking…",
+      taken: "Part taken as it is",
+      takeFailed: "Could not take this part",
+      showFiles: (count) =>
+        count === 1 ? "Show the changed file" : `Show ${count} changed files`,
+      hideFiles: "Hide the changed files",
+    },
+    points: {
+      kinds: {
+        request: "Not what you asked for",
+        broken: "Fails in use",
+        contract: "Does not fit another part",
+        elsewhere: "Needs a change in another part",
+        note: "Small point",
+      },
+      youWrote: (words) => `You wrote: “${words}”`,
+      proof: "Proof",
+      file: "File",
+      fix: "Fix",
+    },
+    stops: {
+      who: {
+        worker: "The agent",
+        reviewer: "The reviewer",
+        lead: "The lead",
+      },
+      fixed: (count) =>
+        count === 1 ? "1 point is solved." : `${count} points are solved.`,
+      samePoint: (open) =>
+        open === 1
+          ? "1 point still blocks after several fixes."
+          : `${open} points still block after several fixes.`,
+      rounds: (open) =>
+        open === 1
+          ? "1 point still blocks and no review rounds are left."
+          : `${open} points still block and no review rounds are left.`,
+      elsewhere: (open) =>
+        `${open === 1 ? "1 point needs" : `${open} points need`} a change outside this part.`,
+      asks: (agent) => `${agent} asks you:`,
+      asksInThread: (agent) => `${agent} waits for your answer in its session.`,
+      runFailed: {
+        timeout: (who) => `${who} took longer than allowed.`,
+        budget: (who) => `${who} used up its steps or tokens.`,
+        cancelled: (who) => `${who} was stopped halfway.`,
+        error: (who) => `${who} ran into an error and did not finish.`,
+      },
+      checks: "The automatic checks found errors in these files:",
+      noVerdict: (agent) =>
+        `${agent} read the result but did not say whether it passes.`,
+      clash: "This part and another one keep changing the same files:",
+      approvalOpen:
+        "An action waits for your permission in the session. Settle it there before you go on.",
+      leadAsks: (key) =>
+        key
+          ? `The lead needs your answer before it changes the plan (stopped at ${key}):`
+          : "The lead needs your answer before it changes the plan:",
+      planRejected: "The lead planned twice, and neither plan was usable.",
+      subtasks: (keys, count) =>
+        `${keys} ${count === 1 ? "needs" : "need"} you. Each subtask says why.`,
+      interrupted:
+        "The system restarted while this was running. Start it again to go on.",
+      details: "Error details",
     },
     filesChanged: {
       title: "You changed these files in the meantime",
@@ -3777,6 +3873,7 @@ export const enUS: Translations = {
       noDecision: (agent) => `${agent} gave no decision`,
       redo: "redone as you asked",
       conflict: "redone because another subtask changed the same files",
+      plan: "went on with the changed plan",
       restarted: "started again",
       working: "in progress",
       reviewing: "being reviewed",
@@ -3804,6 +3901,9 @@ export const enUS: Translations = {
       noFiles: "No files changed.",
       deleted: "(deleted)",
       objection: "The reviewer still asks for changes",
+      points: (count) => `Points that do not block (${count})`,
+      pointsHint: "Pick what you want fixed before you accept.",
+      notRun: "This result was only read. Nobody has run the tests.",
       report: "The agents' report",
       moreFiles: (count) =>
         count === 1 ? "Show 1 more file" : `Show ${count} more files`,
@@ -3820,12 +3920,15 @@ export const enUS: Translations = {
     proposal: {
       label: (key, title) => `Work ${key}: ${title}`,
       approvalNote: "Nothing runs until you approve.",
-      acceptanceOn: "You accept the result before it counts as done.",
+      acceptanceOn:
+        "You accept the result before it counts as done, unless you choose to accept it when it passes.",
       acceptanceOff:
         "It counts as done as soon as the agents finish, and the files go into the chat by themselves.",
       readyInChat:
         "The result is ready. Accepting it copies the changed files into the chat it came from.",
       ready: "The result is ready.",
+      doHereMessage: (title) =>
+        `This needs no task. Do it yourself in this chat: ${title}`,
       openOnBoard: "Open on the board",
       newerBelow: "The current state is further down.",
       deleted: "This work was deleted.",
@@ -3906,6 +4009,25 @@ export const enUS: Translations = {
       replanned: (key, count) =>
         `Planned again after ${key}: ${count === 1 ? "1 subtask" : `${count} subtasks`}`,
       needsUser: "The lead asks you",
+      planChanged: (key) =>
+        key
+          ? `The lead changed the plan after ${key}`
+          : "The lead changed the plan",
+      planAdded: (keys) => `Added ${keys}`,
+      planKept: (keys) => `Kept ${keys}`,
+      planDropped: (key, reason) =>
+        reason ? `Dropped ${key}: ${reason}` : `Dropped ${key}`,
+      continued: (before, files, from) =>
+        `The lead changed the plan: ${[
+          before && `${before} runs first`,
+          files > 0
+            ? `this part keeps its ${files === 1 ? "1 file" : `${files} files`}`
+            : "this part stays",
+          from && `another agent takes over from ${from}`,
+        ]
+          .filter(Boolean)
+          .join(", ")}`,
+      taken: "You took this part as it was",
       replaced: "Replaced by a new plan",
       merged: (key) => `Merged ${key}`,
       mergeConflict: "Two subtasks changed the same file",
