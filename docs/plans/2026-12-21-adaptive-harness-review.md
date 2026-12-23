@@ -452,7 +452,7 @@ Chạy trên một bản cô lập với dữ liệu tự đặt ra, model `gpt-
 | --- | --- |
 | Model có tạo được việc trong bảng không? | Agent trưởng nhóm có: nó chia hạng mục thành việc con. Cuộc trò chuyện thường thì chưa: không có công cụ tạo thẻ |
 | Có điều phối model khác không? | Có, qua agent: mỗi agent có model riêng, trưởng nhóm giao việc con cho agent. Đã chạy song song hai agent dùng hai cấu hình của gpt-6-luna (mức suy luận khác nhau). Trưởng nhóm chọn agent, không chọn thẳng tên model |
-| Tạo agent được không? | Bằng biểu mẫu: được. Bằng trò chuyện: trước khi sửa luôn bị từ chối khi bật phê duyệt; sau khi sửa thì được |
+| Tạo agent được không? | Giao diện có hai cách: trò chuyện và nhập từ tệp. Không có biểu mẫu tạo; `POST /api/agents` là đường API. Tạo bằng trò chuyện trước khi sửa luôn bị từ chối khi bật phê duyệt; sau khi sửa thì được |
 | Hạng mục giao cho nhóm | hai việc con, đánh giá, hợp nhất: 81 giây, 125.951 token; mã tạo ra qua kiểm tra riêng |
 | Làm tốt yêu cầu (k = 1) | 8 lượt chạy, 211 giây, 652.886 token (phần lớn đọc từ bộ nhớ đệm); chấp nhận và từ chối đều đúng |
 
@@ -470,6 +470,35 @@ Lỗi tìm được và đã sửa:
 Bộ test đầy đủ sau khi sửa: giao diện 4.833 qua, 0 trượt. Backend 45.932 qua, 3 trượt khi máy tải nặng (hai test gọi bash quá thời gian chờ, một test luồng Redis phụ thuộc thời điểm); ba test này qua khi chạy riêng, ba lần liên tiếp. Bộ blocking-I/O 576 qua.
 
 Agent không có model riêng dùng model đầu tiên trong `config.yaml`, hiện là Qwen; khi Qwen tắt, các agent này báo lỗi kết nối.
+
+### 6.15 Demo nhóm agent tự chia việc trên cổng 2026 (23/12/2026)
+
+Nhóm năm agent (`demo-lead`, `demo-coder`, `demo-tester`, `demo-writer`, `demo-reviewer`), đều dùng gpt-6-luna. Mục tiêu chỉ mô tả kết quả cần có: một công cụ dòng lệnh ghi chi tiêu bằng Python, có test và hướng dẫn. Hạng mục không gắn dự án.
+
+Trưởng nhóm lập kế hoạch trong 21 giây: mã cho `demo-coder` và hướng dẫn cho `demo-writer` chạy song song, test cho `demo-tester` sau khi có mã. Agent đánh giá tìm được một lỗi thật trong mã và trả lại để sửa.
+
+Demo cũng lộ ba lỗi điều phối, đã sửa:
+
+1. Không ai trong nhóm biết rằng hạng mục không gắn dự án thì không có cách chạy mã. Trưởng nhóm giao việc "chạy test" ba lần, agent đánh giá trả lại bài test tốt ba lần vì chưa chạy. Giờ bảng công việc nói rõ cho trưởng nhóm, worker và agent đánh giá những gì chạy được.
+2. Mỗi lần đánh giá là một luồng mới, không thấy ghi chú lần trước. Khi bắt đầu lại hạng mục đang bị chặn, agent đánh giá duyệt đúng bản mã mà nó vừa chê, nên một lỗi đã tìm ra bị bỏ qua. Giờ bản tóm tắt cho lần đánh giá sau có ghi chú của lần trước.
+3. Luồng của bảng công việc hiện trong danh sách trò chuyện với tên là câu lệnh nội bộ. Giờ tên là mã và tên việc.
+
+| Cùng mục tiêu, cùng agent | Trước khi sửa (cổng 2026, 1 lần) | Sau khi sửa (bản cô lập, 3 lần) |
+| --- | --- | --- |
+| Số lần phải bấm bắt đầu | 3 | 1, 1, 1 |
+| Lượt chạy | 27 | 16, 8, 8 |
+| Token | 944.509 | 668.101, 383.759, 284.856 |
+| Thời gian chạy (không tính lúc chờ người bấm) | 394 giây | 223, 169, 121 giây |
+| Kiểm tra riêng của người viết (17 mục) | 15 | 15, 16, 15 |
+
+Mẫu nhỏ, nên các con số token chỉ cho biết chiều hướng. Hai mục trượt giống nhau ở cả hai bên:
+
+- Tiếng Việt in ra ống dẫn trên Windows gây `UnicodeEncodeError` ở cả bốn kết quả. Test do agent viết cũng trượt trên máy này nếu không đặt `PYTHONUTF8=1`. Đọc mã không phát hiện được lỗi này; chỉ chạy thử mới thấy.
+- Ghi chú có ký tự xuống dòng làm một khoản chi chiếm hai dòng (ba trong bốn kết quả).
+
+Vì vậy hạng mục cần chạy mã nên gắn với một dự án có bộ chạy test được cấp phép. Bộ đó chạy trong container Linux, nên lỗi mã hóa riêng của Windows vẫn cần người chạy thử trên máy thật.
+
+Bộ test backend đầy đủ sau khi sửa: 45.952 qua, 4 trượt và 1 lỗi khi sáu nhóm chạy cùng lúc, đều do thời gian (quá giờ chờ, đếm ngược lệch một giây). Năm test này qua khi chạy riêng, ba lần liên tiếp. Bộ blocking-I/O 576 qua.
 
 ### 6.4 Sửa lỗi phát hiện trong lúc đo
 

@@ -31,6 +31,21 @@ def resolve_mode(policy: HitlApprovalConfig, context: dict) -> str:
     return mode
 
 
+def refused_unattended(policy: HitlApprovalConfig, name: str, *, workspace_only: bool = False) -> bool:
+    """Whether every call of this tool is refused in a run that nobody watches.
+
+    ``workspace_only`` is for a tool that changes nothing but the run's private
+    copy of the files. Auto mode decides per call, so it never counts as refused.
+    """
+    if not policy.enabled:
+        return False
+    if name in policy.deny_tools or name in policy.always_ask_tools:
+        return True
+    if name in policy.allow_tools or policy.default_mode != "ask" or policy.non_interactive == "allow":
+        return False
+    return name in policy.tools or (policy.review_unknown_tools and not workspace_only)
+
+
 def effective_outcome(verdict: dict) -> str:
     """A bare model 'allow' never substitutes for risk and authorization evidence."""
     if verdict.get("risk") == "critical" or verdict.get("outcome") == "deny":

@@ -60,6 +60,30 @@ def test_prompts_name_the_files_so_that_a_step_need_not_search(tmp_path):
     assert "- and 2 more, named in the brief" in work_board.review_prompt(item, many)
 
 
+def test_every_step_is_told_when_nobody_can_run_code():
+    item, team, members = {"number": 7, "title": "Tool", "description": "With tests"}, {"name": "Web"}, [{"agent": "dev"}]
+    blocked = {"number": 8, "title": "Test", "assignee": "dev", "id": "b"}
+
+    def prompts(limits):
+        return {
+            "work": work_board.worker_prompt(item, parent=None, feedback=None, round_no=0, limits=limits),
+            "plan": work_board.lead_prompt(item, team, members, 3, limits=limits),
+            "parallel plan": work_board.lead_prompt(item, team, members, 3, 2, limits=limits),
+            "replan": work_board.replan_prompt(item, team, members, 3, blocked=blocked, subtasks=[], limits=limits),
+            "fixes": work_board.integration_prompt(item, team, members, 3, 1, notes="n", limits=limits),
+            "review": work_board.review_prompt(item, limits=limits),
+        }
+
+    assert work_board.run_limits(shell=True, tests=False) is None
+    for limits, fact in ((work_board.run_limits(shell=False, tests=False), "no shell and no test runner"), (work_board.run_limits(shell=False, tests=True), "`run_project_tests` runs the Python tests")):
+        assert all(fact in text for text in prompts(limits).values())
+    assert not any("No agent of this item" in text for text in prompts(None).values())
+    limited = prompts(work_board.run_limits(shell=False, tests=False))
+    assert "is not a reason for CHANGES, even when the task asks for it" in limited["review"]
+    assert all("Do not plan a subtask that needs more" in limited[k] for k in ("plan", "parallel plan", "replan", "fixes"))
+    assert "say in your reply what was not run" in limited["work"]
+
+
 # -- repository ----------------------------------------------------------------------
 
 
@@ -181,10 +205,17 @@ async def _settle(service, item_id):
 
 
 @pytest.mark.asyncio
-async def test_a_reviewer_sends_work_back_until_it_approves(board, tmp_path):
+async def test_a_reviewer_sends_work_back_until_it_approves(board, monkeypatch):
     from vassilflow.config.paths import get_paths
 
     runs, state, user_id, service, written = board
+    titles = []
+
+    async def start_run(self, *, input, _start=type(runs).start_host_run, **kwargs):
+        titles.append(input.get("title"))
+        return await _start(self, input=input, **kwargs)
+
+    monkeypatch.setattr(type(runs), "start_host_run", start_run)
     state.chat_model = Script(["CHANGES", "APPROVE"])
     source = await runs.create_thread(thread_id="source")
     source_ws = get_paths().sandbox_user_data_dir(source, user_id=user_id) / "workspace"
@@ -201,6 +232,8 @@ async def test_a_reviewer_sends_work_back_until_it_approves(board, tmp_path):
     kinds = [(h["kind"], h.get("decision")) for h in done["history"]]
     assert kinds == [("started", None), ("work", None), ("review", "CHANGES"), ("work", None), ("review", "APPROVE"), ("done", None)]
     assert done["history"][1]["changed"] == ["workspace/page.html"]
+    # Each thread is named once, so a name that the user gives it stays.
+    assert titles == ["VF-1 Build page", "Review VF-1", None, "Review VF-1"]
     second_prompt = [p for p in state.chat_model.seen if p.startswith("# Work item")][1]
     assert "Reviewer feedback, round 1" in second_prompt and "Add a footer" in second_prompt
     review_thread = done["history"][4]["thread_id"]
@@ -239,6 +272,11 @@ async def test_worker_and_reviewer_may_run_the_projects_tests_but_the_lead_may_n
     item = await state.work_item_repo.create(user_id=user_id, title="Web app", status="todo", assignee_kind="team", assignee=team["id"], project_id="p1")
     await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
+    # The prompts say what the deployment grants: here no runner, or one for this owner and project.
+    assert all("no shell and no test runner" in prompt for prompt in state.chat_model.seen)
+    monkeypatch.setenv("VASSILFLOW_PROJECT_TEST_RUNNERS", json.dumps([{"user_id": user_id, "project_id": "p1", "image_id": "sha256:" + "a" * 64}]))
+    for owner, tests in ((user_id, status == "active"), ("somebody", False)):
+        assert await service._limits(owner, item) == work_board.run_limits(shell=False, tests=tests)
     pinned = "p1" if status == "active" else None
     assert pins == [("lead", None, "read"), ("Work", pinned, "work"), ("review", pinned, "read")]
 
@@ -695,6 +733,41 @@ async def test_a_rejected_combination_goes_back_to_the_lead_once(crew):
     assert parent["status"] == "done", parent["blocked_reason"]
     assert [c["title"] for c in children] == ["Api", "Page", "Glue"]
     assert [h.get("decision") for h in parent["history"] if h["kind"] == "combined_review"] == ["CHANGES", "APPROVE"]
+
+
+@pytest.mark.asyncio
+async def test_a_new_start_shows_the_reviewer_what_the_last_review_asked_for(crew):
+    """Every review is a new thread: without the notes a second look can miss what blocked the item."""
+    from vassilflow.config.paths import get_paths
+
+    async def work(title, workspace, prompt):
+        (workspace / f"{title.lower()}.txt").write_text(title, encoding="utf-8")
+
+    crew.work = work
+    briefs = []
+
+    class Reviewer(Script):
+        async def ainvoke(self, messages):
+            prompt = str(messages[-1].content)
+            if prompt.startswith("You lead") and "changes in the combined result" in prompt:
+                return AIMessage(content=_plan(("Glue", "builder", [])))
+            if prompt.startswith("You review work item VF-1:"):
+                briefs.append("The last review asked for changes" in prompt)
+                return AIMessage(content=f"<notes>Point {len(briefs)}</notes>\n```verdict\n{'APPROVE' if len(briefs) == 3 else 'CHANGES'}\n```")
+            return await super().ainvoke(messages)
+
+    plan = _plan(("Api", "backend", []), ("Page", "builder", []))
+    item_id = await crew.start(plan)
+    crew.state.chat_model = Reviewer([], plan=plan)
+    parent, _ = await crew.finish(item_id)
+    assert parent["status"] == "blocked" and "Point 2" in parent["blocked_reason"]
+    await crew.service.start(crew.runs, user_id=crew.user_id, item_id=item_id)
+    parent, _ = await crew.finish(item_id)
+    assert parent["status"] == "done", parent["blocked_reason"]
+    assert briefs == [False, True, True]
+    threads = [h["thread_id"] for h in parent["history"] if h["kind"] == "combined_review"]
+    texts = [(get_paths().sandbox_user_data_dir(t, user_id=crew.user_id) / work_board._REVIEW_BRIEF).read_text(encoding="utf-8") for t in threads]
+    assert ["## What the last review asked for\nPoint 1" in texts[1], "## What the last review asked for\nPoint 2" in texts[2], "last review" in texts[0]] == [True, True, False]
 
 
 @pytest.mark.asyncio

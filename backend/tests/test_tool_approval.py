@@ -371,6 +371,48 @@ async def test_unattended_ask_never_parks_or_executes(context, metadata):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("workspace_only", [False, True])
+@pytest.mark.parametrize(
+    "rules",
+    [
+        {},
+        {"non_interactive": "allow"},
+        {"review_unknown_tools": False},
+        {"allow_tools": ["{name}"]},
+        {"tools": ["{name}"], "review_unknown_tools": False},
+        {"tools": ["{name}"]},
+        {"deny_tools": ["{name}"], "non_interactive": "allow"},
+        {"always_ask_tools": ["{name}"], "non_interactive": "allow"},
+        {"default_mode": "full", "allowed_modes": ["full"]},
+        {"default_mode": "full", "allowed_modes": ["full"], "deny_tools": ["{name}"]},
+    ],
+)
+async def test_what_a_host_says_is_refused_unattended_is_what_the_middleware_refuses(rules, workspace_only):
+    """The work board tells its agents beforehand, so that nobody plans a call that cannot run."""
+    from langchain.agents.middleware.types import ToolCallRequest
+
+    from vassilflow.approvals.policy import refused_unattended
+    from vassilflow.sandbox.tools import bash_tool, write_file_tool
+
+    target, args = (write_file_tool, {"path": TEST_PATH, "content": "x"}) if workspace_only else (bash_tool, {"command": "ls"})
+    policy = HitlApprovalConfig(enabled=True, **{key: [target.name] if value == ["{name}"] else value for key, value in rules.items()})
+    record = SimpleNamespace(ownership_lost=False, abort_event=threading.Event())
+    bridge = ApprovalRuntime(ApprovalStore(), scope=("owner", "thread", "incarnation"), run_id="run", mode=policy.default_mode, timeout=0.05, record=record, private_workspace=True)
+    call = {"name": target.name, "args": args, "id": "call", "type": "tool_call"}
+    runtime = SimpleNamespace(context={"__tool_approval_runtime": bridge, "non_interactive": True, "user_id": "owner", "thread_id": "thread"})
+    request = ToolCallRequest(tool_call=call, tool=target, state={"messages": [AIMessage(content="", tool_calls=[call])]}, runtime=runtime)
+    token = var_child_runnable_config.set({"metadata": {}})
+    try:
+        middleware = ToolApprovalMiddleware(policy, app_config=None)
+        decision = await middleware._decide(request, await middleware._prepare(request))
+    finally:
+        var_child_runnable_config.reset(token)
+    await bridge.close()
+    assert refused_unattended(policy, target.name, workspace_only=workspace_only) is isinstance(decision, ToolMessage)
+    assert not refused_unattended(policy.model_copy(update={"enabled": False}), target.name)
+
+
+@pytest.mark.asyncio
 async def test_child_approval_deadline_rejects_without_a_human_answer():
     bridge = ApprovalRuntime(ApprovalStore(), scope=("owner", "thread", "incarnation"), run_id="run", mode="ask", timeout=0.01, record=SimpleNamespace(ownership_lost=False, abort_event=threading.Event()))
     result = await bridge.wait_for_decision({"request_id": "request", "tool_call_id": "call", "fingerprint": "operation"}, {"version": 2})

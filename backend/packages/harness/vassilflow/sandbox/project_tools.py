@@ -80,6 +80,11 @@ def _project_image(context: dict, user_id: str, *, testing: bool = False) -> str
     return None
 
 
+def host_can_test_project(project_id: str | None, user_id: str, app_config) -> bool:
+    """Whether a host-started run for this project gets ``run_project_tests``."""
+    return uses_local_sandbox_provider(app_config) and _project_image({PROJECT_TEST_CONTEXT_KEY: project_id, "thread_id": "any"}, user_id, testing=True) is not None
+
+
 def project_tools(context: dict, user_id: str, app_config) -> list:
     from vassilflow.config.hitl_approval_config import windows_project_owner
 

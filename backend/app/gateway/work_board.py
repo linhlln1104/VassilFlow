@@ -46,11 +46,14 @@ from app.gateway.project_model_policy import thread_policy_projects
 from vassilflow.agents.human_input import extract_unanswered_human_input_request, read_human_input_response
 from vassilflow.agents.step_role import READ_STEP, WORK_STEP
 from vassilflow.approvals.middleware import UNATTENDED_REFUSAL
+from vassilflow.approvals.policy import refused_unattended
 from vassilflow.config.app_config import get_app_config
 from vassilflow.config.paths import get_paths
 from vassilflow.harness_search import evidence
 from vassilflow.harness_search.selection import RunView
 from vassilflow.runtime.runs.verification import is_budget_stop
+from vassilflow.sandbox.project_tools import host_can_test_project
+from vassilflow.sandbox.security import is_host_bash_allowed
 from vassilflow.utils.file_io import await_drained
 
 logger = logging.getLogger(__name__)
@@ -185,17 +188,32 @@ def _files_section(files: list[str] | None) -> list[str]:
     return ["## Your files", *files, "Open the ones you need together, in one turn.", ""] if files else []
 
 
-def _order_rules(limit: int, parallel: int, verb: str) -> list[str]:
+def run_limits(*, shell: bool, tests: bool) -> str | None:
+    """What the agents of an item cannot execute; None when they have a shell.
+
+    Without it a lead plans "run the tests" and a reviewer sends good work back
+    for a run that no agent can do.
+    """
+    if shell:
+        return None
+    if tests:
+        return "No agent of this item has a shell. `run_project_tests` runs the Python tests; nothing else can be executed."
+    return "No agent of this item can run code or tests: there is no shell and no test runner."
+
+
+def _order_rules(limit: int, parallel: int, verb: str, limits: str | None = None) -> list[str]:
+    limited = [f"{limits} Do not plan a subtask that needs more than that, and do not make such a run part of what done means. The user runs it."] if limits else []
     if parallel <= 1:
-        return [f"{verb} at most {limit} subtasks. They run one after another, in your order, each on the files the earlier ones left, and each is reviewed before the next starts."]
+        return [f"{verb} at most {limit} subtasks. They run one after another, in your order, each on the files the earlier ones left, and each is reviewed before the next starts.", *limited]
     return [
         f"{verb} at most {limit} subtasks. Up to {parallel} of them run at the same time, each on its own copy of the files. Each is reviewed, then its changes are merged.",
         "In `after`, list the numbers of the earlier subtasks (the first is 1) whose result this one needs or whose files it also edits. `[]` means it can start at once.",
         "Two subtasks that edit the same file must not run at the same time: order them with `after`, or make them one subtask. Do not split work only to run it in parallel.",
+        *limited,
     ]
 
 
-def worker_prompt(item: Mapping[str, Any], *, parent: Mapping[str, Any] | None, feedback: str | None, round_no: int, siblings: list[str] | None = None, files: list[str] | None = None) -> str:
+def worker_prompt(item: Mapping[str, Any], *, parent: Mapping[str, Any] | None, feedback: str | None, round_no: int, siblings: list[str] | None = None, files: list[str] | None = None, limits: str | None = None) -> str:
     lines = [f"{_WORK_HEADING} {item_key(item)}: {item['title']}", ""]
     if parent is not None:
         lines += [f"This is one subtask of {item_key(parent)}: {parent['title']}.", "Earlier subtasks' results are already in your files. Do only this subtask.", ""]
@@ -208,6 +226,7 @@ def worker_prompt(item: Mapping[str, Any], *, parent: Mapping[str, Any] | None, 
     lines += [
         *_files_section(files),
         "Your files are under /mnt/user-data/workspace and /mnt/user-data/outputs. Change project files where they are; the host takes over every change, so do not copy them to outputs.",
+        *([f"{limits} Do not look for another way to run something: check your work by reading it, and say in your reply what was not run."] if limits else []),
         "When you finish, reply with what you changed, how you checked it, and what you could not verify.",
         "Reply in the language of the work item.",
     ]
@@ -228,7 +247,7 @@ def conflict_notes(conflicts: list[str], deleted: list[str]) -> str:
     )
 
 
-def review_prompt(item: Mapping[str, Any], changed: list[str] | None = None, *, parent: Mapping[str, Any] | None = None, siblings: list[str] | None = None) -> str:
+def review_prompt(item: Mapping[str, Any], changed: list[str] | None = None, *, parent: Mapping[str, Any] | None = None, siblings: list[str] | None = None, limits: str | None = None, earlier: bool = False) -> str:
     changed = changed or []
     listed = [f"- /mnt/user-data/{rel}" for rel in changed[:_MAX_LISTED_FILES]] + ([f"- and {len(changed) - _MAX_LISTED_FILES} more, named in the brief"] if len(changed) > _MAX_LISTED_FILES else [])
     return "\n".join(
@@ -242,10 +261,12 @@ def review_prompt(item: Mapping[str, Any], changed: list[str] | None = None, *, 
             "The diff of a new file is the whole file, unless the brief says that it was cut. Open a changed file when its diff does not show enough, and open it in the same turn as the brief when you expect to need it.",
             *(["The changed files that exist now:", *listed] if listed else []),
             "Check the result against the task, not against your taste.",
+            *(["The last review asked for changes; its notes are in the brief. Check each point in the files first. One that still holds is a reason for CHANGES."] if earlier else []),
             "",
             "APPROVE when the result does what the task asks and has no defect that matters.",
             "CHANGES when something the task asks for is missing or wrong, or a host check failed because of this work. Give concrete notes the worker can act on: the file, the problem, the fix.",
             "A test that failed before this work, and that the task does not ask to fix, is not a reason for CHANGES. Name it in your notes. Use the diff to tell: did this work touch what the test checks?",
+            *([f"{limits} A run that could not happen is not a reason for CHANGES, even when the task asks for it. Follow the code by reading it instead, and name in your notes what was not run."] if limits else []),
             "",
             "End your reply with your notes and your decision, exactly in this form:",
             "<notes>",
@@ -263,7 +284,7 @@ def _roster(members: list[Mapping[str, str]]) -> list[str]:
     return [f"- `{m['agent']}`" + (f": {m['role']}" if m.get("role") else "") for m in members]
 
 
-def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int = 1, files: list[str] | None = None) -> str:
+def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int = 1, files: list[str] | None = None, *, limits: str | None = None) -> str:
     return "\n".join(
         [
             f"You lead the team {team['name']}. Plan work item {item_key(item)}: {item['title']}.",
@@ -275,7 +296,7 @@ def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[
             "",
             *_files_section(files),
             "Your files are under /mnt/user-data/workspace and /mnt/user-data/outputs; read what you need to plan, but do not do the work yourself.",
-            *_order_rules(limit, parallel, "Split the item into"),
+            *_order_rules(limit, parallel, "Split the item into", limits),
             "Every subtask costs its own work run and its own review. Use as few as the item needs: one is right for a small item, unless the item asks for more.",
             "Give each subtask to the member whose role fits it, with a description that says what done means.",
             "",
@@ -285,7 +306,7 @@ def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[
     )
 
 
-def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int, *, notes: str) -> str:
+def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int, *, notes: str, limits: str | None = None) -> str:
     """Asks the lead for subtasks that fix what the review of the combined result found."""
     return "\n".join(
         [
@@ -301,7 +322,7 @@ def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members
             *_roster(members),
             "",
             "Plan the subtasks that fix these points. Read what you need to plan, but do not do the work yourself.",
-            *_order_rules(limit, parallel, "Give"),
+            *_order_rules(limit, parallel, "Give", limits),
             "",
             "End your reply with the plan, exactly in this form:",
             *_plan_form(parallel),
@@ -309,7 +330,18 @@ def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members
     )
 
 
-def replan_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int = 1, *, blocked: Mapping[str, Any], subtasks: list[Mapping[str, Any]], question: str | None = None) -> str:
+def replan_prompt(
+    item: Mapping[str, Any],
+    team: Mapping[str, Any],
+    members: list[Mapping[str, str]],
+    limit: int,
+    parallel: int = 1,
+    *,
+    blocked: Mapping[str, Any],
+    subtasks: list[Mapping[str, Any]],
+    question: str | None = None,
+    limits: str | None = None,
+) -> str:
     """Asks the lead for a new plan of everything after the finished subtasks.
 
     ``question`` is what the lead asked the user last time; the user has started
@@ -351,7 +383,7 @@ def replan_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: lis
             "Your new plan replaces the stopped subtask and every subtask not finished. The finished ones stay.",
             "The stopped subtask's changes were not merged: your files hold the finished work only. Read what you need to plan, but do not do the work yourself.",
             "Change what did not work: smaller steps, a description that covers what the review or the check found, or another member. Do not hand out the same subtask unchanged.",
-            *_order_rules(limit, parallel, "Give"),
+            *_order_rules(limit, parallel, "Give", limits),
             "",
             "End your reply with the new plan, exactly in this form:",
             *_plan_form(parallel),
@@ -364,7 +396,7 @@ def replan_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: lis
     )
 
 
-def review_brief(item: Mapping[str, Any], *, worker_reply: str, view: RunView, seed_dir: Path, user_data: Path, refused: list[str] | None = None, told: list[str] | None = None) -> str:
+def review_brief(item: Mapping[str, Any], *, worker_reply: str, view: RunView, seed_dir: Path, user_data: Path, refused: list[str] | None = None, told: list[str] | None = None, earlier: str | None = None) -> str:
     return "\n".join(
         [
             f"# Review brief: {item_key(item)} {item['title']}",
@@ -373,6 +405,7 @@ def review_brief(item: Mapping[str, Any], *, worker_reply: str, view: RunView, s
             item.get("description") or item["title"],
             "",
             *(["## What the owner told the worker", "The owner of the item wrote this in the worker's thread. It is part of the task.", "", *told, ""] if told else []),
+            *(["## What the last review asked for", earlier, ""] if earlier else []),
             "## The worker's final reply",
             worker_reply.strip() or "(no reply)",
             "",
@@ -428,6 +461,8 @@ class WorkBoardService:
         self._app = app
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._starting: set[str] = set()
+        # Names of threads that have not run yet.
+        self._titles: dict[str, str] = {}
         self._slots: asyncio.Semaphore | None = None
         self._swept = False
 
@@ -614,10 +649,13 @@ class WorkBoardService:
     async def _run(self, runs: Any, *, thread_id: str, message: str, recursion_limit: int | None, step_role: str, project_tests: str | None = None) -> tuple[str, str | None, str]:
         """Start one run and wait for it; returns (status, stop_reason, run_id)."""
         starting: asyncio.Future[Any] | None = None
+        # The first run names its thread, or the prompt's first words become the name.
+        title = self._titles.pop(thread_id, None)
+        run_input = _user_message(message) | ({"title": title} if title else {})
 
         async def start() -> Any:
             nonlocal starting
-            starting = asyncio.ensure_future(runs.start_host_run(thread_id=thread_id, input=_user_message(message), recursion_limit=recursion_limit, project_tests=project_tests, private_workspace=True, step_role=step_role))
+            starting = asyncio.ensure_future(runs.start_host_run(thread_id=thread_id, input=run_input, recursion_limit=recursion_limit, project_tests=project_tests, private_workspace=True, step_role=step_role))
             return await asyncio.shield(starting)
 
         try:
@@ -661,7 +699,9 @@ class WorkBoardService:
     async def _create_thread(self, runs: Any, item: Mapping[str, Any], *, assistant: str, role: str, title: str, copied_from: str | None) -> str:
         """A thread in the item's project, under the data policies of the thread whose files it gets."""
         inherited = await thread_policy_projects(self._app, copied_from)
-        return await runs.create_thread(assistant_id=assistant, project_id=item.get("project_id"), policy_projects=inherited, metadata={THREAD_ROLE_KEY: role, THREAD_ITEM_KEY: item["id"], "title": title})
+        thread_id = await runs.create_thread(assistant_id=assistant, project_id=item.get("project_id"), policy_projects=inherited, metadata={THREAD_ROLE_KEY: role, THREAD_ITEM_KEY: item["id"], "title": title})
+        self._titles[thread_id] = title
+        return thread_id
 
     async def _home(self, runs: Any, user_id: str, item: dict[str, Any], *, assistant: str, seed_from: Path | None, copied_from: str | None) -> tuple[str, Path]:
         """The item's home thread and the frozen copy its diff is measured against."""
@@ -714,6 +754,7 @@ class WorkBoardService:
         round_no = item.get("review_round") or 0
         feedback = self._last_feedback(item)
         reviewer = item.get("reviewer_agent") if settings.max_review_rounds > 0 else None
+        limits = await self._limits(user_id, item)
         while True:
             item = await self._set(user_id, item_id, status="in_progress", phase="working", waiting_on=None, blocked_reason=None)
             # After the first round the thread already knows its files.
@@ -721,7 +762,7 @@ class WorkBoardService:
             status, stop_reason, run_id = await self._run(
                 runs,
                 thread_id=thread_id,
-                message=worker_prompt(item, parent=parent, feedback=feedback, round_no=round_no, siblings=siblings, files=listed),
+                message=worker_prompt(item, parent=parent, feedback=feedback, round_no=round_no, siblings=siblings, files=listed, limits=limits),
                 recursion_limit=settings.worker_recursion_limit,
                 step_role=WORK_STEP,
                 project_tests=item.get("project_id"),
@@ -764,7 +805,10 @@ class WorkBoardService:
                 await self._set(user_id, item_id, {"kind": "done"}, status="done", phase=None, waiting_on=None)
                 return
             await self._set(user_id, item_id, status="in_review", phase="reviewing")
-            decision, notes, review_thread, review_run, extra = await self._review(runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, parent=parent, siblings=siblings, refused=refused, told=told)
+            earlier = self._last_notes(item, "review")
+            decision, notes, review_thread, review_run, extra = await self._review(
+                runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, parent=parent, siblings=siblings, refused=refused, told=told, earlier=earlier
+            )
             await self._set(user_id, item_id, {"kind": "review", "round": round_no, "agent": reviewer, "thread_id": review_thread, "run_id": review_run, "decision": decision, "notes": notes, **extra})
             if decision == "APPROVE":
                 await self._set(user_id, item_id, {"kind": "done"}, status="done", phase=None, waiting_on=None)
@@ -777,6 +821,22 @@ class WorkBoardService:
                 raise _Blocked(f"{reviewer} still asks for changes after {rounds}:\n{notes}", replan=True)
             feedback = notes
             await self._set(user_id, item_id, review_round=round_no)
+
+    async def _limits(self, user_id: str, item: Mapping[str, Any]) -> str | None:
+        """What this item's agents cannot run, as this deployment's sandbox, approvals and test grants stand."""
+        config = get_app_config()
+        shell = is_host_bash_allowed(config) and any(tool.name == "bash" for tool in config.tools) and not refused_unattended(config.hitl_approval, "bash")
+        tests = not refused_unattended(config.hitl_approval, "run_project_tests", workspace_only=True) and host_can_test_project(item.get("project_id"), user_id, config)
+        if tests:
+            project = await self._app.state.project_repo.get(item["project_id"], user_id=user_id)
+            tests = project is not None and project.get("status") == "active"
+        return run_limits(shell=shell, tests=tests)
+
+    @staticmethod
+    def _last_notes(item: Mapping[str, Any], kind: str) -> str | None:
+        """What the item's last review asked for, when it asked for changes."""
+        last = next((h for h in reversed(item.get("history") or []) if h.get("kind") == kind), {})
+        return last.get("notes") if last.get("decision") == "CHANGES" else None
 
     @staticmethod
     def _last_feedback(item: Mapping[str, Any]) -> str | None:
@@ -804,6 +864,7 @@ class WorkBoardService:
         siblings: list[str] | None = None,
         refused: list[str] | None = None,
         told: list[str] | None = None,
+        earlier: str | None = None,
     ) -> tuple[str | None, str, str, str, dict[str, Any]]:
         thread_id = await self._create_thread(runs, item, assistant=reviewer, role="review", title=f"Review {item_key(item)}", copied_from=item["home_thread_id"])
         target = self._user_data(user_id, thread_id)
@@ -812,12 +873,17 @@ class WorkBoardService:
             evidence.snapshot_seed(home, target)
             brief = target / _REVIEW_BRIEF
             brief.parent.mkdir(parents=True, exist_ok=True)
-            brief.write_text(review_brief(item, worker_reply=reply, view=view, seed_dir=seed, user_data=home, refused=refused, told=told), encoding="utf-8", newline="\n")
+            brief.write_text(review_brief(item, worker_reply=reply, view=view, seed_dir=seed, user_data=home, refused=refused, told=told, earlier=earlier), encoding="utf-8", newline="\n")
 
         await asyncio.to_thread(prepare)
         present = await asyncio.to_thread(lambda: [rel for rel in view.changed if (target / rel).is_file()])
         status, stop_reason, run_id = await self._run(
-            runs, thread_id=thread_id, message=review_prompt(item, present, parent=parent, siblings=siblings), recursion_limit=self.settings().reviewer_recursion_limit, step_role=READ_STEP, project_tests=item.get("project_id")
+            runs,
+            thread_id=thread_id,
+            message=review_prompt(item, present, parent=parent, siblings=siblings, limits=await self._limits(user_id, item), earlier=earlier is not None),
+            recursion_limit=self.settings().reviewer_recursion_limit,
+            step_role=READ_STEP,
+            project_tests=item.get("project_id"),
         )
         if status != "success":
             raise _Blocked(await self._ended("The reviewer run", status, stop_reason, user_id=user_id, run_id=run_id))
@@ -838,9 +904,10 @@ class WorkBoardService:
         thread_id, seed = await self._home(runs, user_id, item, assistant=team["lead_agent"], seed_from=seed_from, copied_from=item.get("source_thread_id"))
         item = await self.items.get(item["id"], user_id=user_id)
         children = await self.items.list(user_id=user_id, parent_id=item["id"])
+        limits = await self._limits(user_id, item)
         if not children:
             listed = await asyncio.to_thread(file_list, self._user_data(user_id, thread_id))
-            children = await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=lead_prompt(item, team, members, limit, parallel, listed))
+            children = await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=lead_prompt(item, team, members, limit, parallel, listed, limits=limits))
         parent_home = self._user_data(user_id, thread_id)
         replans = 0
         stuck, question = self._open_question(item, children) if settings.max_replans else (None, None)
@@ -848,7 +915,7 @@ class WorkBoardService:
             if stuck is not None:
                 replans += 1
                 children = await self.items.list(user_id=user_id, parent_id=item["id"])
-                message = replan_prompt(item, team, members, limit, parallel, blocked=stuck, subtasks=children, question=question)
+                message = replan_prompt(item, team, members, limit, parallel, blocked=stuck, subtasks=children, question=question, limits=limits)
                 try:
                     await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=message, stuck=stuck)
                 except _Blocked as failed:
@@ -863,7 +930,7 @@ class WorkBoardService:
             if replans >= settings.max_replans:
                 raise _Blocked(f"{reviewer} asks for changes in the combined result:\n{notes}")
             replans += 1
-            await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=integration_prompt(item, team, members, limit, parallel, notes=notes))
+            await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=integration_prompt(item, team, members, limit, parallel, notes=notes, limits=limits))
         changed = await asyncio.to_thread(evidence.changed_files, seed, parent_home)
         await self._set(user_id, item["id"], {"kind": "done", "changed": changed[:200]}, status="done", phase=None, waiting_on=None)
 
@@ -991,7 +1058,7 @@ class WorkBoardService:
             replies.append(f"### {item_key(child)} {child['title']} (`{child['assignee']}`)\n{work.get('reply') or '(no reply)'}")
             told += work.get("told") or []
         reply = "Several agents did this item in parallel, one subtask each. Check that their results work together.\n\n" + "\n\n".join(replies)
-        decision, notes, thread_id, run_id, extra = await self._review(runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, told=told)
+        decision, notes, thread_id, run_id, extra = await self._review(runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, told=told, earlier=self._last_notes(item, "combined_review"))
         await self._set(user_id, item_id, {"kind": "combined_review", "agent": reviewer, "thread_id": thread_id, "run_id": run_id, "decision": decision, "notes": notes, **extra})
         if decision is None:
             raise _Blocked(f"The reviewer {reviewer} gave no verdict on the combined result. Read its thread, then start the item again.")

@@ -153,6 +153,28 @@ cost. The board therefore runs its agents in a reduced form:
 - A test that failed before the work, and that the task does not ask to fix, does
   not send the work back either. The reviewer names it in its notes.
 
+### What the agents can run
+
+Before each step the board works out whether the item's agents can execute
+anything, and says so in the prompt of the lead, the worker and the reviewer:
+
+- With an isolated sandbox that offers `bash`, and approvals that let it run
+  unattended, nothing is said.
+- With a test runner granted for the item's project, agents can run the Python
+  tests with `run_project_tests` and nothing else.
+- Otherwise nobody can run code. This is the case for every item without a
+  project on `LocalSandboxProvider`.
+
+The lead then plans no subtask only to run something, and the reviewer does not
+send work back for a run that no agent can do. Such a result is `done` after
+reading alone: the notes name what was not run, and running it is up to you.
+
+### Reviews see the last review
+
+Every review is a new thread. Its brief holds the notes of the last review when
+that one asked for changes, and the reviewer checks those points first. This
+also holds when you start a blocked item again without changing anything.
+
 A chat that you open on a board thread has the agent's normal tools.
 
 ## Agents and inbox
