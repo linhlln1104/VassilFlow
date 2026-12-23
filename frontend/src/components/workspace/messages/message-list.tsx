@@ -85,6 +85,7 @@ import {
   hasVisibleProcessingSteps,
   isAssistantMessageGroupStreaming,
   isHiddenFromUIMessage,
+  newestWorkProposals,
   type MessageGroup as ThreadMessageGroup,
   type StreamMetadataSnapshot,
 } from "@/core/messages/utils";
@@ -146,6 +147,7 @@ import {
   VirtualMessageList,
   type VirtualMessageListHandle,
 } from "./virtual-message-list";
+import { WorkProposalCard } from "./work-proposal-card";
 
 const EMPTY_TOKEN_DEBUG_STEPS: TokenDebugStep[] = [];
 const EMPTY_ARTIFACT_PATHS: readonly string[] = [];
@@ -482,6 +484,10 @@ export function MessageList({
     return byMessage;
   }, [messages, readMessageKnowledgeSources]);
   const groupedMessages = useStableMessageGroups(messages, thread.isLoading);
+  const workProposalGroups = useMemo(
+    () => newestWorkProposals(groupedMessages),
+    [groupedMessages],
+  );
   const isSteeredRun = useCallback(
     (message: Message) => {
       const runId =
@@ -1701,6 +1707,23 @@ export function MessageList({
                   groupIndex,
                   <div className="w-full">
                     <ScheduledTaskCard result={group.scheduleResult} />
+                    {renderTokenUsage({
+                      messages: group.messages,
+                      turnUsageMessages,
+                    })}
+                  </div>,
+                );
+              } else if (group.type === "assistant:work-proposal") {
+                return withRunDuration(
+                  group,
+                  groupIndex,
+                  <div className="w-full">
+                    <WorkProposalCard
+                      proposal={group.proposal}
+                      superseded={
+                        workProposalGroups.get(group.proposal.id) !== groupIndex
+                      }
+                    />
                     {renderTokenUsage({
                       messages: group.messages,
                       turnUsageMessages,

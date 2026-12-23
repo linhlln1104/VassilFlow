@@ -2356,6 +2356,10 @@ export const enUS: Translations = {
     scheduleTaskTrial: "Started a trial run",
     scheduleTaskGeneric: "Managed scheduled tasks",
     scheduleTaskFailed: "The scheduled task change didn't go through",
+    proposeWorkPending: "Propose work",
+    proposeWork: "Proposed work",
+    proposeWorkFailed: "Could not propose the work",
+    checkWork: "Check the progress of the work",
     stopScheduledTask:
       "Paused this scheduled task (takes effect when this run ends)",
   },
@@ -3599,7 +3603,7 @@ export const enUS: Translations = {
   },
   workBoard: {
     description:
-      "Hand work to your agents and teams. A reviewer agent checks each result before it counts as done.",
+      "Hand work to your agents and teams, follow their attempts and reviews, and accept the result.",
     disabledTitle: "The work board is off",
     disabledDescription:
       "An administrator turns it on with work_board.enabled in config.yaml. It needs a database and the local sandbox.",
@@ -3617,9 +3621,33 @@ export const enUS: Translations = {
       todo: "To do",
       in_progress: "In progress",
       in_review: "In review",
-      blocked: "Blocked",
+      blocked: "Waiting for you",
       done: "Done",
       cancelled: "Cancelled",
+    },
+    defaultAgent: "Default agent",
+    waits: {
+      approval: "Waiting for your approval",
+      acceptance: "Waiting for you to accept",
+      user: "Waiting for you",
+      subtask: "A subtask waits for you",
+    },
+    phases: {
+      queued: "Queued",
+      starting: "Starting",
+      working: "Working",
+      reviewing: "Reviewing",
+      planning: "Planning",
+      replanning: "Planning again",
+    },
+    phaseSubtasks: (keys) => `Working on ${keys}`,
+    verdicts: {
+      success: "passed",
+      partial: "partly passed",
+      failed: "failed",
+      unverified: "nothing to check",
+      interrupted: "interrupted",
+      waiting: "waiting",
     },
     priorities: {
       urgent: "Urgent",
@@ -3655,7 +3683,6 @@ export const enUS: Translations = {
     dragInstructions:
       "To move a card, press the space bar, use the arrow keys to reach a column, then press the space bar again. Press escape to cancel.",
     card: {
-      waitingForYou: "Waiting for you",
       updated: (time) => `Updated ${time}`,
       subtasks: (done, total) => `${done}/${total} subtasks`,
       tokens: (count) => `${count} tokens`,
@@ -3670,7 +3697,7 @@ export const enUS: Translations = {
     dialog: {
       title: "New work item",
       description:
-        "Describe the work. Starting the item runs the assignee on its own thread.",
+        "Describe the work. Starting the item runs the assignee in a session of its own.",
       titleLabel: "Title",
       titlePlaceholder: "What should be done?",
       descriptionLabel: "Description",
@@ -3687,17 +3714,138 @@ export const enUS: Translations = {
       reviewerNone: "No reviewer",
       reviewerHint:
         "The reviewer reads every result and approves it or sends it back with notes.",
-      sourceThread: "Source thread ID (optional)",
-      sourceThreadPlaceholder: "Thread whose files the work starts from",
+      sourceThread: "Source chat ID (optional)",
+      sourceThreadPlaceholder: "Chat whose files the work starts from",
       sourceThreadHint:
-        "The thread's files are copied into the item's workspace. The thread itself is never written.",
+        "The agents work on a copy of the chat's files. Accepting the result copies the changed files back into the chat.",
       create: "Create item",
       creating: "Creating…",
       created: "Item created",
       createFailed: "Could not create the item",
       noAgents:
-        "You have no custom agents yet. Create one under Agents to assign work to it.",
+        "You have no custom agents yet, so only the default agent can do the work. Create others under Agents.",
+      acceptance: "Wait for me to accept the result",
+      acceptanceHint:
+        "When off, the item is done as soon as the agents finish, and its files go into the source chat by themselves.",
+      model: "Model",
+      modelHint: "Used by agents that have no model of their own.",
+      modelDefault: "Same as default",
+      modelInherit: "Same as the item",
+      modelOwn: "This agent always uses its own model.",
     },
+    actions: {
+      approve: "Approve and run",
+      approving: "Starting…",
+      approved: "Approved. The agents start now.",
+      approveFailed: "Could not start the work",
+      edit: "Edit",
+      drop: "Drop",
+      dropping: "Dropping…",
+      dropped: "Dropped",
+      dropFailed: "Could not drop the item",
+      accept: "Accept result",
+      accepting: "Accepting…",
+      accepted: "Result accepted",
+      acceptFailed: "Could not accept the result",
+      redo: "Redo",
+      redoLabel: "What should be different?",
+      redoObjection: "Fix what the reviewer still asks for.",
+      redoPlaceholder: "Tell the agents what to change…",
+      sendRedo: "Send and redo",
+      answerLabel: "Your answer or notes",
+      answerPlaceholder: "Answer the question, or say how to go on…",
+      sendAnswer: "Send and continue",
+      sending: "Sending…",
+      redoStarted: "Sent. The agents go on with your notes.",
+      redoFailed: "Could not run the item again",
+    },
+    filesChanged: {
+      title: "You changed these files in the meantime",
+      body: (folder) =>
+        `Nothing was copied yet. Keep both to leave your files as they are and save the item's version in ${folder}.`,
+      keepBoth: "Keep both",
+      saving: "Saving…",
+    },
+    attempts: {
+      title: "Attempts",
+      summary: (attempt, phrases) => `Attempt ${attempt}: ${phrases}`,
+      separator: ", ",
+      finished: "finished",
+      failed: "did not finish",
+      approved: (agent) => `approved by ${agent}`,
+      changes: (agent) => `${agent} asked for changes`,
+      noDecision: (agent) => `${agent} gave no decision`,
+      redo: "redone as you asked",
+      conflict: "redone because another subtask changed the same files",
+      restarted: "started again",
+      working: "in progress",
+      reviewing: "being reviewed",
+      show: (count, key) =>
+        count === 1
+          ? `Show the attempt of ${key}`
+          : `Show the ${count} attempts of ${key}`,
+      hide: (key) => `Hide the attempts of ${key}`,
+      none: "No attempts yet.",
+      yourNotes: "You asked",
+      openSession: "Open session",
+      openReview: "Open review",
+    },
+    parts: {
+      title: "Subtasks",
+      model: (model) => `Model: ${model}`,
+      reviewer: (name) => `Reviewer: ${name}`,
+      defaultModel: "default",
+      together: (keys) => `can run together with ${keys}`,
+    },
+    result: {
+      title: "Result",
+      files: (count) =>
+        count === 1 ? "1 file changed" : `${count} files changed`,
+      noFiles: "No files changed.",
+      deleted: "(deleted)",
+      objection: "The reviewer still asks for changes",
+      report: "The agents' report",
+      moreFiles: (count) =>
+        count === 1 ? "Show 1 more file" : `Show ${count} more files`,
+      review: (agent) => `Last review by ${agent}`,
+      checks: "Automatic checks",
+      delivered: (count) =>
+        count === 1
+          ? "1 file was copied into the chat."
+          : `${count} files were copied into the chat.`,
+      kept: "The files stay in the item's session.",
+      aside:
+        "You had changed these files, so the item's version was saved separately:",
+    },
+    proposal: {
+      label: (key, title) => `Work ${key}: ${title}`,
+      approvalNote: "Nothing runs until you approve.",
+      acceptanceOn: "You accept the result before it counts as done.",
+      acceptanceOff:
+        "It counts as done as soon as the agents finish, and the files go into the chat by themselves.",
+      readyInChat:
+        "The result is ready. Accepting it copies the changed files into the chat it came from.",
+      ready: "The result is ready.",
+      openOnBoard: "Open on the board",
+      newerBelow: "The current state is further down.",
+      deleted: "This work was deleted.",
+      boardOff: "The work board is off.",
+      refreshFailed:
+        "Could not load the current state. It may have changed since.",
+      editTitle: (key) => `Edit ${key}`,
+      editDescription: "Nothing runs until you approve the proposal.",
+      goal: "Goal",
+      reviewerHint: "Checks the result of every subtask.",
+      part: (key) => `Subtask ${key}`,
+      remove: (key) => `Remove ${key}`,
+      removed: (key) => `${key} will be removed.`,
+      undoRemove: "Undo",
+      save: "Save",
+      saving: "Saving…",
+      saved: "Proposal saved",
+      saveFailed: "Could not save every change",
+    },
+    session: { back: "Back to the work item" },
     sheet: {
       loading: "Loading item…",
       notFound: "This item no longer exists.",
@@ -3709,7 +3857,6 @@ export const enUS: Translations = {
       project: "Project",
       priority: "Priority",
       status: "Status",
-      phase: "Phase",
       start: "Start",
       resume: "Start again",
       stop: "Stop",
@@ -3721,16 +3868,19 @@ export const enUS: Translations = {
       stopFailed: "Could not stop the item",
       startNeedsAssignee:
         "Assign an agent or a team before you start the item.",
-      blockedReason: "Why it is blocked",
-      waitingForYou:
-        "The item waits for you. Answer in its thread if the agent asked something, then start it again.",
+      acceptance: "Wait for me to accept",
+      model: "Model",
+      updateFailed: "Could not change the item",
+      openChat: "Open chat",
+      partOf: "Part of",
+      openParent: "Open the whole item",
       subtasks: "Subtasks",
       noSubtasks: "No subtasks.",
       history: "History",
       noHistory: "Nothing has happened yet.",
-      openThread: "Open thread",
-      homeThread: "Home thread",
-      sourceThread: "Source thread",
+      openThread: "Open session",
+      homeThread: "Session",
+      sourceThread: "Source chat",
       usage: "Model usage",
       usageRow: (model, tokens, runs) =>
         `${model}: ${tokens} tokens, ${runs === 1 ? "1 run" : `${runs} runs`}`,
@@ -3738,7 +3888,7 @@ export const enUS: Translations = {
       deleting: "Deleting…",
       deleteTitle: (key) => `Delete ${key}?`,
       deleteBody:
-        "The item and its subtasks are removed from the board. Their threads stay.",
+        "The item, its subtasks and all their agent sessions with their files are deleted. This cannot be undone. The chat the item came from stays.",
       deleted: "Item deleted",
       deleteFailed: "Could not delete the item",
       stopBeforeDelete: "Stop the item before deleting it.",
@@ -3749,7 +3899,7 @@ export const enUS: Translations = {
       work: (round) => `Work round ${round}`,
       review: (round) => `Review of round ${round}`,
       done: "Done",
-      blocked: "Blocked",
+      blocked: "Waiting for you",
       planned: (count) =>
         count === 1 ? "Planned 1 subtask" : `Planned ${count} subtasks`,
       planRejected: (attempt) => `Plan attempt ${attempt} was not usable`,
@@ -3763,6 +3913,18 @@ export const enUS: Translations = {
       after: (keys) => `after ${keys}`,
       stopped: "Stopped",
       interrupted: "Interrupted by a restart",
+      proposed: "Proposed by an agent",
+      userApproved: "You approved it",
+      ready: "Result ready",
+      accepted: "You accepted the result",
+      acceptedByItself: "Result handed over without acceptance",
+      declined: "You dropped it",
+      feedback: "You sent notes",
+      delivered: (count) =>
+        count === 1
+          ? "1 file copied into the chat"
+          : `${count} files copied into the chat`,
+      aside: (files) => `Saved next to your version: ${files}`,
       unknown: (kind) => kind,
       by: (agent) => `by ${agent}`,
       runStatus: (status) => `Run: ${status}`,
@@ -3848,15 +4010,13 @@ export const enUS: Translations = {
       removeMember: (index) => `Remove member ${index}`,
       save: "Save team",
       saving: "Saving…",
-      needAgents:
-        "A team is made of your custom agents. Create an agent under Agents first.",
     },
     inbox: {
       description:
-        "What waits on you: blocked work items, chats paused for an answer and results to review.",
+        "What waits for you: proposals to approve, results to accept, and agents and chats that need an answer.",
       emptyTitle: "Nothing waits on you",
       emptyDescription:
-        "Blocked items and chats that ask you something appear here.",
+        "Proposals, finished results and questions from your agents appear here.",
       kinds: {
         work_item: "Work item",
         thread: "Chat",
@@ -3864,11 +4024,25 @@ export const enUS: Translations = {
       },
       waitingForInput: "Waiting for your answer",
       approval: "Waiting for your approval",
-      openItem: "Open item",
+      needs: {
+        approval: "Approve or change the proposal",
+        acceptance: "Accept the result",
+        user: "Answer or fix to go on",
+        subtask: "A subtask needs an answer or a fix",
+      },
+      open: {
+        approval: "Review proposal",
+        acceptance: "Review result",
+        user: "Answer",
+        subtask: "Answer",
+      },
       openThread: "Open chat",
+      openSession: "Open session",
       openResult: "Review result",
       reviewResult: "A result is ready for you to review",
-      waitingForYou: "Waiting for you",
+      count: (count) =>
+        count === 1 ? "1 thing waits for you" : `${count} things wait for you`,
+      chatWaits: "Work from this chat waits for you",
     },
   },
 };

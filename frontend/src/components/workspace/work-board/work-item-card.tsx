@@ -3,7 +3,6 @@
 import {
   BotIcon,
   FolderIcon,
-  Loader2Icon,
   SignalHighIcon,
   SignalLowIcon,
   SignalMediumIcon,
@@ -17,7 +16,7 @@ import { useI18n } from "@/core/i18n/hooks";
 import { formatTimeAgo } from "@/core/utils/datetime";
 import {
   formatTokens,
-  isWaitingForUser,
+  isItemActive,
   usageModels,
 } from "@/core/work-board/board";
 import type {
@@ -26,6 +25,8 @@ import type {
   WorkUsage,
 } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
+
+import { WorkStateBadge } from "./work-item-state";
 
 const PRIORITY_ICONS: Record<WorkItemPriority, LucideIcon> = {
   urgent: TriangleAlertIcon,
@@ -146,19 +147,9 @@ export function WorkItemCardBody({
       <p className="line-clamp-3 text-sm font-medium break-words">
         {item.title}
       </p>
-      {isWaitingForUser(item) && (
-        <span className="border-destructive/40 text-destructive w-fit rounded-full border px-2 py-0.5 text-xs font-medium">
-          {card.waitingForYou}
-        </span>
-      )}
-      {item.phase && (
-        <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-          <Loader2Icon
-            aria-hidden
-            className="size-3 shrink-0 motion-safe:animate-spin"
-          />
-          <span className="truncate">{item.phase}</span>
-        </span>
+      {/* The column says the rest. */}
+      {(item.status === "blocked" || isItemActive(item)) && (
+        <WorkStateBadge item={item} />
       )}
       <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <AssigneeLabel item={item} name={assigneeName} />

@@ -16,6 +16,7 @@ import {
   MonitorIcon,
   NotebookPenIcon,
   SearchIcon,
+  SquareKanbanIcon,
   SquareTerminalIcon,
   ShieldCheckIcon,
   WrenchIcon,
@@ -50,6 +51,7 @@ import {
 import type { ArtifactEntry } from "@/core/threads/types";
 import { stringArg } from "@/core/tools/utils";
 import { extractTitleFromMarkdown } from "@/core/utils/markdown";
+import { parseProposeWorkResult } from "@/core/work-board/tool-result";
 import { env } from "@/env";
 import { cn, externalLinkClass } from "@/lib/utils";
 
@@ -770,6 +772,24 @@ export function scheduleToolLabel(
   return t.toolCalls[key];
 }
 
+/** Human step labels for the work board's chat tools. */
+export function workToolLabel(
+  name: string,
+  result: string | Record<string, unknown> | undefined,
+  t: ReturnType<typeof useI18n>["t"],
+  failed = false,
+): string | null {
+  if (name === "check_work") return t.toolCalls.checkWork;
+  if (name !== "propose_work") return null;
+  if (failed) return t.toolCalls.proposeWorkFailed;
+  if (result == null || (typeof result === "string" && !result.trim())) {
+    return t.toolCalls.proposeWorkPending;
+  }
+  return parseProposeWorkResult(result)
+    ? t.toolCalls.proposeWork
+    : t.toolCalls.proposeWorkFailed;
+}
+
 // Shared routing for result conversion and specialized rendering.
 function getToolCallKind(name: string) {
   if (name.startsWith("browser_")) return "browser";
@@ -786,6 +806,8 @@ function getToolCallKind(name: string) {
     case "write_todos":
     case "schedule_task":
     case "stop_scheduled_task":
+    case "propose_work":
+    case "check_work":
       return name;
     default:
       return "generic";
@@ -834,15 +856,18 @@ function ToolCall({
     ? formatDebugToken(tokenDebugStep, t)
     : null;
   const failed = resultMessage ? isErrorToolMessage(resultMessage) : false;
-  const schedulerTool =
-    kind === "schedule_task" || kind === "stop_scheduled_task";
+  // Their failed label says it already.
+  const labelsFailure =
+    kind === "schedule_task" ||
+    kind === "stop_scheduled_task" ||
+    kind === "propose_work";
   const resolveLabel = (fallback: React.ReactNode) => {
     const label = tokenDebugStep ? (
       <DebugStepLabel label={tokenDebugStep.label} token={tokenLabel} />
     ) : (
       fallback
     );
-    if (!failed || (schedulerTool && !tokenDebugStep)) return label;
+    if (!failed || (labelsFailure && !tokenDebugStep)) return label;
     return (
       <>
         {label}
@@ -1237,6 +1262,23 @@ function ToolCall({
         icon={stop ? CalendarX2Icon : CalendarClockIcon}
         className={stop ? "text-sky-700 dark:text-sky-400" : undefined}
         data-testid={stop ? "scheduled-stop-step" : undefined}
+      >
+        {showDetails && (
+          <ToolCallDetails
+            name={name}
+            callId={id}
+            args={args}
+            resultMessage={resultMessage}
+          />
+        )}
+      </ChainOfThoughtStep>
+    );
+  } else if (kind === "propose_work" || kind === "check_work") {
+    return (
+      <ChainOfThoughtStep
+        key={id}
+        label={resolveLabel(workToolLabel(name, result, t, failed))}
+        icon={SquareKanbanIcon}
       >
         {showDetails && (
           <ToolCallDetails

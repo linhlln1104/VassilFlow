@@ -500,6 +500,59 @@ Vì vậy hạng mục cần chạy mã nên gắn với một dự án có bộ
 
 Bộ test backend đầy đủ sau khi sửa: 45.952 qua, 4 trượt và 1 lỗi khi sáu nhóm chạy cùng lúc, đều do thời gian (quá giờ chờ, đếm ngược lệch một giây). Năm test này qua khi chạy riêng, ba lần liên tiếp. Bộ blocking-I/O 576 qua.
 
+### 6.16 Làm lại luồng Công việc: đề xuất, duyệt, nghiệm thu (23/12/2026)
+
+Người dùng dùng thử và nêu hai vấn đề: mỗi lần giao việc cho agent lại sinh thêm một cuộc trò chuyện, và agent không tự tạo việc rồi chờ duyệt, gọi đánh giá, làm lại. Thiết kế được duyệt trước khi viết mã.
+
+| Vấn đề | Trước | Giờ |
+| --- | --- | --- |
+| Phiên của agent | nằm lẫn trong danh sách trò chuyện | chỉ mở từ hạng mục; xóa hạng mục thì phiên cũng bị xóa |
+| Tạo việc | người dùng tự tạo hạng mục | agent trong chat đề xuất bằng `propose_work`; chỉ người dùng duyệt được, trên thẻ |
+| Kết quả | xong là "Hoàn thành", tệp nằm trong phiên của agent | chờ nghiệm thu: nhận, làm lại kèm ghi chú, hoặc bỏ; nhận thì tệp vào chat |
+| Người đánh giá vẫn chê khi hết lượt | bị chặn, chỉ có thể chạy lại | đến tay người dùng cùng lời chê; có thể nhận luôn |
+| Model của agent không có model riêng | model đầu tiên trong cấu hình | model của phần việc, rồi của hạng mục (lấy theo chat) |
+
+Lõi trả tệp vào cuộc trò chuyện của Harness² được tách thành `conversation_delivery.py`, dùng chung cho cả hai: tệp và ghi chú cho agent vào cùng lúc hoặc không vào gì, và không bao giờ ghi đè tệp người dùng đã sửa.
+
+Hai quyết định an toàn:
+
+- Không có công cụ nào để agent duyệt, chạy, nhận hoặc xóa. Chữ trong một tệp hay trang web không thể làm agent chạy việc. Vì thế `propose_work` không cần thẻ phê duyệt công cụ.
+- Quyền đề xuất do Gateway cấp cho từng lượt chạy, chỉ khi người đã đăng nhập chat trong trình duyệt. Kênh IM, lịch, tiện ích, token API và chính phiên của agent trên bảng đều không có, nên việc không tự sinh ra việc.
+
+**Thử thật với gpt-6-luna trên bản cô lập, dữ liệu bịa:**
+
+| Yêu cầu trong chat | Số lần | Agent làm gì |
+| --- | --- | --- |
+| Nhiều phần, bảo chia việc | 3 | đề xuất cả 3 lần |
+| Nhiều phần, không nhắc chia việc | 3 | đề xuất cả 3 lần |
+| Hỏi khái niệm | 2 | trả lời, không đề xuất |
+| Tạo một tệp nhỏ | 2 | tự làm, không đề xuất |
+| "Bạn tự làm luôn, đừng giao cho ai" | 3 | tự làm, không đề xuất |
+
+Một lượt đề xuất tốn khoảng 22.000 token và 15–18 giây. Nhờ mô tả công cụ có danh sách agent, cả sáu đề xuất chọn đúng người viết mã, người viết test, người viết tài liệu và người đánh giá.
+
+Hai đề xuất được duyệt và chạy tới cùng: 98 giây với 168.011 token, và 167 giây với 326.896 token (không tính lúc xếp hàng). Ở việc thứ hai, agent đánh giá tìm được lỗi thật (tháng nhập `2025-1` được chấp nhận nhưng cho tổng sai) và trả lại; bản sửa được duyệt ở lần hai. Sau khi làm lại theo ghi chú và nhận kết quả, 17 test do agent viết đều qua khi tự chạy trên máy này.
+
+Lần thử này sửa thêm hai điểm so với bản thiết kế:
+
+1. Hết lượt mà người đánh giá vẫn chê thì người dùng phải được quyền nhận luôn. Người đánh giá có thể tìm ra điểm mới ở mỗi lần đọc, nên không thể bắt người dùng chờ nó hài lòng.
+2. Khi trùng tệp, ghi chú cho agent trong chat phải nói rõ tệp nào là bản của người dùng. Trước đó agent chỉ nhầm tệp của người dùng là kết quả.
+
+**Trọn vòng bằng giao diện** (cùng bản cô lập, `gpt-6-luna`), trên một đề xuất ba phần:
+
+| Bước | Kết quả |
+| --- | --- |
+| Sửa đề xuất, bỏ một phần | thẻ còn hai phần ngay sau khi lưu |
+| Duyệt và chạy | hai phần đều được duyệt ở lần một; 183.334 token |
+| Làm lại với ghi chú "thêm README" | trưởng nhóm chỉ thêm một phần việc mới, hai phần đã xong giữ nguyên; tổng 280.568 token |
+| Nhận kết quả khi chat đã có tệp trùng tên | hộp cảnh báo nêu tên tệp; chưa chép gì |
+| Giữ cả hai | hai tệp vào chat, tệp của người dùng còn nguyên, bản của agent ở `outputs/VF-38/` |
+| Hỏi agent trong chat tệp nào của ai | trả lời đúng cả ba tệp |
+
+Xem trên giao diện dẫn tới bốn chỉnh sửa: thẻ ghi rõ ai đánh giá từng phần trước khi duyệt; phần chưa làm của đề xuất đã bỏ không còn ghi "Cần làm"; tệp bị xóa không còn là đường dẫn hỏng; và lịch sử phân biệt kết quả do người dùng nhận với kết quả tự chuyển đi.
+
+Mẫu nhỏ và chỉ với một model, nên các con số chỉ cho biết chiều hướng.
+
 ### 6.4 Sửa lỗi phát hiện trong lúc đo
 
 - Bộ test offline treo khi `.env` có `OPENAI_API_KEY`: `test_client_e2e.py` và `test_create_vassilflow_agent_live.py` coi khóa có mặt là được gọi model thật, và `test_client_e2e.py` gửi khóa đó tới endpoint mặc định của nhà cung cấp khác. Hai tệp giờ cần `VASSILFLOW_RUN_LIVE_TESTS=1`, chỉ nạp `.env` khi đã bật, và không gửi `OPENAI_API_KEY` khi chưa chỉ định `E2E_BASE_URL`.

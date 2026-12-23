@@ -45,6 +45,7 @@ import { TodoList } from "@/components/workspace/todo-list";
 import { TokenUsageIndicator } from "@/components/workspace/token-usage-indicator";
 import { useActiveGoal } from "@/components/workspace/use-active-goal";
 import { Welcome } from "@/components/workspace/welcome";
+import { WorkSessionBackLink } from "@/components/workspace/work-board/work-session-back-link";
 import { WorkspaceSidebarTrigger } from "@/components/workspace/workspace-sidebar-trigger";
 import { GatewayApiError } from "@/core/api/errors";
 import { useAuth } from "@/core/auth/AuthProvider";
@@ -891,6 +892,7 @@ export default function ChatPage() {
                     </span>
                   </Link>
                 )}
+                <WorkSessionBackLink metadata={threadMetadata.data?.metadata} />
                 <ThreadTitle
                   threadId={threadId}
                   thread={thread}

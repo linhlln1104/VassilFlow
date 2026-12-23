@@ -57,3 +57,43 @@ export function indexToolResults<T extends ToolResultMessage>(
   }
   return results;
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function contentText(content: unknown): string | null {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((part) =>
+        typeof part === "string"
+          ? part
+          : isRecord(part) &&
+              part.type === "text" &&
+              typeof part.text === "string"
+            ? part.text
+            : "",
+      )
+      .join("");
+  }
+  return null;
+}
+
+/** A tool message's content as the JSON object it carries, or null. */
+export function parseToolResultRecord(
+  content: unknown,
+): Record<string, unknown> | null {
+  const text = contentText(content);
+  let value: unknown = isRecord(content) ? content : null;
+  if (text !== null) {
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+  return isRecord(value) ? value : null;
+}

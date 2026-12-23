@@ -6,9 +6,13 @@ rs.mock("@/core/config", () => ({ getBackendBaseURL: () => "" }));
 import { GatewayApiError } from "@/core/api/errors";
 import { fetch } from "@/core/api/fetcher";
 import {
+  acceptWorkItem,
+  declineWorkItem,
   fetchWorkItems,
+  redoWorkItem,
   startWorkItem,
   updateWorkItem,
+  WorkFilesChangedError,
 } from "@/core/work-board/api";
 
 const mockedFetch = rs.mocked(fetch);
@@ -56,5 +60,52 @@ describe("work board api", () => {
     expect((error as GatewayApiError).message).toBe(
       "This item is already running",
     );
+  });
+
+  it("sends the user's decisions", async () => {
+    mockedFetch.mockImplementation(async () => jsonResponse({ id: "a" }));
+    await acceptWorkItem("a", { keepBoth: true });
+    await redoWorkItem("a", "Shorter, please");
+    await declineWorkItem("a");
+    expect(
+      mockedFetch.mock.calls.map(([url, init]) => [
+        url,
+        init?.method,
+        init?.body ? JSON.parse(init.body as string) : null,
+      ]),
+    ).toEqual([
+      ["/api/work/items/a/accept", "POST", { keep_both: true }],
+      ["/api/work/items/a/redo", "POST", { notes: "Shorter, please" }],
+      ["/api/work/items/a/decline", "POST", null],
+    ]);
+  });
+
+  it("names the files that changed in the chat", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          detail: {
+            code: "files_changed",
+            message: "The chat changed the same files",
+            files: ["workspace/app.py"],
+          },
+        },
+        409,
+      ),
+    );
+    const error = await acceptWorkItem("a").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WorkFilesChangedError);
+    expect((error as WorkFilesChangedError).files).toEqual([
+      "workspace/app.py",
+    ]);
+  });
+
+  it("keeps the server's words for every other refused result", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse({ detail: "The chat is busy" }, 409),
+    );
+    const error = await acceptWorkItem("a").catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(WorkFilesChangedError);
+    expect((error as Error).message).toBe("The chat is busy");
   });
 });

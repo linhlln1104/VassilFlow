@@ -22,7 +22,11 @@ import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
 import { pathOfThread } from "@/core/threads/utils";
 import { formatTimeAgo } from "@/core/utils/datetime";
-import { sortInboxEntries } from "@/core/work-board/board";
+import {
+  pathOfWorkItem,
+  sortInboxEntries,
+  waitOf,
+} from "@/core/work-board/board";
 import { useWorkInbox } from "@/core/work-board/hooks";
 import type { InboxEntry, InboxEntryKind } from "@/core/work-board/types";
 
@@ -34,9 +38,20 @@ const KIND_ICONS: Record<InboxEntryKind, LucideIcon> = {
   harness_result: FlaskConicalIcon,
 };
 
+/**
+ * What the user has to do about a work item. Every item in the inbox is
+ * blocked, so it has a wait.
+ */
+function needOf(entry: InboxEntry) {
+  return entry.kind === "work_item"
+    ? waitOf({ status: "blocked", waiting_on: entry.waiting_on ?? null })
+    : null;
+}
+
 /** Thread and result reasons are codes; a work item's reason is the board's own text. */
 function reasonText(entry: InboxEntry, t: Translations): string | null {
   const inbox = t.workBoard.inbox;
+  if (entry.kind === "work_item") return entry.reason;
   if (entry.reason === "waiting_for_input") return inbox.waitingForInput;
   if (entry.reason === "approval") return inbox.approval;
   if (entry.reason === "review_result") return inbox.reviewResult;
@@ -48,8 +63,9 @@ function InboxRow({ entry }: { entry: InboxEntry }) {
   const inbox = t.workBoard.inbox;
   const Icon = KIND_ICONS[entry.kind] ?? SquareKanbanIcon;
   const reason = reasonText(entry, t);
+  const need = needOf(entry);
   return (
-    <li className="flex min-w-0 items-start gap-3 px-4 py-3">
+    <li className="flex min-w-0 flex-wrap items-start gap-3 px-4 py-3 sm:flex-nowrap">
       <span className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full">
         <Icon aria-hidden className="text-muted-foreground size-4" />
       </span>
@@ -68,9 +84,13 @@ function InboxRow({ entry }: { entry: InboxEntry }) {
               {formatTimeAgo(entry.updated_at, locale)}
             </span>
           )}
-          {entry.waiting_on === "user" && (
-            <span className="border-destructive/40 text-destructive rounded-full border px-2 text-xs font-medium">
-              {inbox.waitingForYou}
+          {need && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border px-2 text-xs font-medium">
+              <span
+                aria-hidden
+                className="bg-run-attention size-2 shrink-0 rounded-full"
+              />
+              {inbox.needs[need]}
             </span>
           )}
         </div>
@@ -81,23 +101,38 @@ function InboxRow({ entry }: { entry: InboxEntry }) {
           </p>
         )}
       </div>
-      {entry.kind === "work_item" && (
-        <Button asChild variant="outline" size="sm" className="shrink-0">
-          <Link href={`/workspace/work?item=${encodeURIComponent(entry.id)}`}>
-            {inbox.openItem}
-          </Link>
-        </Button>
-      )}
-      {entry.kind === "harness_result" && (
-        <Button asChild variant="outline" size="sm" className="shrink-0">
-          <Link href={pathOfExperiment(entry.id)}>{inbox.openResult}</Link>
-        </Button>
-      )}
-      {entry.kind !== "harness_result" && entry.thread_id && (
-        <Button asChild variant="outline" size="sm" className="shrink-0">
-          <Link href={pathOfThread(entry.thread_id)}>{inbox.openThread}</Link>
-        </Button>
-      )}
+      <div className="flex shrink-0 flex-wrap justify-end gap-2 max-sm:w-full">
+        {need && (
+          <Button asChild variant="outline" size="sm">
+            <Link href={pathOfWorkItem(entry.id)}>{inbox.open[need]}</Link>
+          </Button>
+        )}
+        {entry.kind === "harness_result" && (
+          <Button asChild variant="outline" size="sm">
+            <Link href={pathOfExperiment(entry.id)}>{inbox.openResult}</Link>
+          </Button>
+        )}
+        {entry.source_thread_id && (
+          <Button asChild variant="ghost" size="sm">
+            <Link href={pathOfThread(entry.source_thread_id)}>
+              {inbox.openThread}
+            </Link>
+          </Button>
+        )}
+        {/* The agent's own session, where its question or error stands. */}
+        {(need === "user" || need === "subtask") && entry.thread_id && (
+          <Button asChild variant="ghost" size="sm">
+            <Link href={pathOfThread(entry.thread_id)}>
+              {inbox.openSession}
+            </Link>
+          </Button>
+        )}
+        {entry.kind === "thread" && entry.thread_id && (
+          <Button asChild variant="outline" size="sm">
+            <Link href={pathOfThread(entry.thread_id)}>{inbox.openThread}</Link>
+          </Button>
+        )}
+      </div>
     </li>
   );
 }

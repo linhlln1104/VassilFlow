@@ -14,8 +14,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.gateway.authz import require_permission
+from app.gateway.conversation_delivery import DeliveryConflictError, ResultUnavailableError
 from app.gateway.deps import get_config
-from app.gateway.harness_search import DeliveryConflictError, ResultUnavailableError, get_harness_search_service
+from app.gateway.harness_search import get_harness_search_service
 from app.gateway.project_model_policy import refuse_forbidden_models, thread_model_policy, thread_policy_projects
 from vassilflow.config.app_config import AppConfig
 from vassilflow.harness_search import evidence

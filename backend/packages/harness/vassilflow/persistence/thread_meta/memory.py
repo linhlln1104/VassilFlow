@@ -13,7 +13,16 @@ from typing import Any
 from langgraph.store.base import BaseStore
 
 from vassilflow.persistence.json_compat import json_value_matches
-from vassilflow.persistence.thread_meta.base import PROJECT_FILTER_UNSET, THREAD_ARCHIVED_METADATA_KEY, THREAD_PINNED_METADATA_KEY, ThreadMetaStore, ThreadOwnershipConflictError, _ProjectFilterUnset
+from vassilflow.persistence.thread_meta.base import (
+    BOARD_THREAD_ROLES,
+    PROJECT_FILTER_UNSET,
+    THREAD_ARCHIVED_METADATA_KEY,
+    THREAD_BOARD_ROLE_METADATA_KEY,
+    THREAD_PINNED_METADATA_KEY,
+    ThreadMetaStore,
+    ThreadOwnershipConflictError,
+    _ProjectFilterUnset,
+)
 from vassilflow.runtime.keyed_lock import AsyncKeyedLockTable
 from vassilflow.runtime.run_origin import is_coordination_worker_thread
 from vassilflow.runtime.user_context import AUTO, _AutoSentinel, resolve_user_id
@@ -150,7 +159,7 @@ class MemoryThreadMetaStore(ThreadMetaStore):
 
         records = [self._item_to_dict(item) for item in items]
         if exclude_managed_workers:
-            records = [record for record in records if not is_coordination_worker_thread(record["thread_id"], record.get("metadata"))]
+            records = [record for record in records if not is_coordination_worker_thread(record["thread_id"], record.get("metadata")) and (record.get("metadata") or {}).get(THREAD_BOARD_ROLE_METADATA_KEY) not in BOARD_THREAD_ROLES]
         if metadata:
             records = [record for record in records if isinstance(record.get("metadata"), dict) and all(json_value_matches(record["metadata"], key, value) for key, value in metadata.items())]
         if archived is not None:

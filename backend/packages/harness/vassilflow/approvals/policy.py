@@ -125,6 +125,9 @@ def is_routine_tool(descriptor: dict, tool: Any) -> bool:
         "vassilflow.tools.builtins.task_tool:task_tool",
         "vassilflow.tools.builtins.view_image_tool:_view_image",
         "vassilflow.tools.builtins.present_file_tool:present_file_tool",
+        # A proposal runs nothing: the owner approves it on its card.
+        "vassilflow.tools.work_items:propose_work",
+        "vassilflow.tools.work_items:check_work",
     }
     function = getattr(tool, "func", None) or getattr(tool, "coroutine", None)
     if implementation in trusted:

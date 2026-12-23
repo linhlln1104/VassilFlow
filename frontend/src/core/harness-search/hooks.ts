@@ -5,7 +5,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 
-import { invalidateStoppedThreadCaches } from "@/core/threads/hooks";
+import { refreshDeliveredThread } from "@/core/threads/delivery";
 import { WORK_BOARD_QUERY_KEY } from "@/core/work-board/hooks";
 
 import {
@@ -114,24 +114,6 @@ export function useAcceptResult() {
       refreshDeliveredThread(queryClient, summary.source_thread_id);
     },
     onSettled: () => invalidateExperiments(queryClient),
-  });
-}
-
-/** The delivery added a turn and wrote files outside any stream of the chat. */
-export function refreshDeliveredThread(
-  queryClient: QueryClient,
-  threadId: string,
-) {
-  invalidateStoppedThreadCaches(queryClient, threadId);
-  void queryClient.invalidateQueries({
-    queryKey: ["artifact"],
-    predicate: (query) => query.queryKey[2] === threadId,
-  });
-  void queryClient.invalidateQueries({
-    queryKey: ["uploads", "list", threadId],
-  });
-  void queryClient.invalidateQueries({
-    queryKey: ["workspace-changes", threadId],
   });
 }
 

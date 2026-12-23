@@ -75,6 +75,7 @@ from vassilflow.runtime.context_keys import (
     PROJECT_CONTEXT_KEY,
     PROJECT_TEST_CONTEXT_KEY,
     STEP_ROLE_CONTEXT_KEY,
+    WORK_CAPABILITY_CONTEXT_KEY,
     checkpoint_agent_binding_metadata,
 )
 from vassilflow.runtime.events.message_identity import attach_message_seq, message_identity
@@ -260,6 +261,7 @@ def _release_run_scoped_references(
         CURRENT_RUN_PRE_EXISTING_MESSAGE_IDS_KEY,
         CONVERSATION_READER_CONTEXT_KEY,
         SCHEDULER_CAPABILITY_CONTEXT_KEY,
+        WORK_CAPABILITY_CONTEXT_KEY,
         AGENT_RUNS_CONTEXT_KEY,
     }
     try:
@@ -286,6 +288,7 @@ def _release_run_scoped_references(
             configurable.pop("__pregel_runtime", None)
             configurable.pop(CONVERSATION_READER_CONTEXT_KEY, None)
             configurable.pop(SCHEDULER_CAPABILITY_CONTEXT_KEY, None)
+            configurable.pop(WORK_CAPABILITY_CONTEXT_KEY, None)
             configurable.pop(AGENT_RUNS_CONTEXT_KEY, None)
         context = runnable_config.get("context")
         if isinstance(context, dict):
@@ -769,6 +772,7 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: Final[frozenset[str]] = (
             VASSILFLOW_TRACE_METADATA_KEY,
             CONVERSATION_READER_CONTEXT_KEY,
             SCHEDULER_CAPABILITY_CONTEXT_KEY,
+            WORK_CAPABILITY_CONTEXT_KEY,
             AGENT_RUNS_CONTEXT_KEY,
             AGENT_AUTH_CONTEXT_KEY,
             MCP_BROWSER_USER_CONTEXT_KEY,
@@ -810,6 +814,7 @@ def _build_runtime_context(
     *,
     thread_incarnation: str | None | object = _THREAD_INCARNATION_UNSET,
     scheduler_capability: SchedulerRunCapability | None = None,
+    work_capability: Any | None = None,
     agent_mcp_authority: Any | None = None,
     mcp_browser_user: str | None = None,
 ) -> dict[str, Any]:
@@ -841,6 +846,8 @@ def _build_runtime_context(
         runtime_ctx[CONVERSATION_READER_CONTEXT_KEY] = conversation_reader
     if scheduler_capability is not None:
         runtime_ctx[SCHEDULER_CAPABILITY_CONTEXT_KEY] = scheduler_capability
+    if work_capability is not None:
+        runtime_ctx[WORK_CAPABILITY_CONTEXT_KEY] = work_capability
     if agent_mcp_authority is not None:
         runtime_ctx[AGENT_AUTH_CONTEXT_KEY] = agent_mcp_authority
     if mcp_browser_user is not None:
@@ -912,6 +919,8 @@ class RunContext:
     conversation_reader: Any | None = field(default=None)
     agent_runs: Any | None = field(default=None)
     scheduler_capability: SchedulerRunCapability | None = field(default=None)
+    # Lets an interactive chat propose work items for its owner.
+    work_capability: Any | None = field(default=None)
     agent_mcp_authority: Any | None = field(default=None)
     mcp_browser_user: str | None = None
     # Server-selected occurrence identity. Metadata alone never activates a goal.
@@ -927,6 +936,7 @@ def _install_runtime_context(config: dict, runtime_context: dict[str, Any]) -> N
     if isinstance(configurable, dict):
         configurable.pop(CONVERSATION_READER_CONTEXT_KEY, None)
         configurable.pop(SCHEDULER_CAPABILITY_CONTEXT_KEY, None)
+        configurable.pop(WORK_CAPABILITY_CONTEXT_KEY, None)
         configurable.pop(AGENT_RUNS_CONTEXT_KEY, None)
         configurable.pop(AGENT_AUTH_CONTEXT_KEY, None)
         configurable.pop(MCP_BROWSER_USER_CONTEXT_KEY, None)
@@ -1628,6 +1638,7 @@ async def run_agent(
             ctx.agent_runs,
             thread_incarnation=thread_incarnation,
             scheduler_capability=ctx.scheduler_capability,
+            work_capability=ctx.work_capability,
             agent_mcp_authority=ctx.agent_mcp_authority,
             mcp_browser_user=ctx.mcp_browser_user,
         )

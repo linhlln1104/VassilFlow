@@ -7,6 +7,7 @@ import { MessageArtifactPathsContext } from "@/components/workspace/messages/mar
 import {
   MessageGroup,
   scheduleToolLabel,
+  workToolLabel,
 } from "@/components/workspace/messages/message-group";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
@@ -942,6 +943,37 @@ describe("scheduler tool steps", () => {
   });
 });
 
+describe("work board tool steps", () => {
+  it("says whether the proposal was made", () => {
+    const copy = enUS.toolCalls;
+    const made = { work_item: { id: "item", key: "VF-1", title: "Report" } };
+    expect(workToolLabel("propose_work", undefined, enUS)).toBe(
+      copy.proposeWorkPending,
+    );
+    expect(workToolLabel("propose_work", made, enUS)).toBe(copy.proposeWork);
+    expect(
+      workToolLabel("propose_work", { error: "Give at least one part" }, enUS),
+    ).toBe(copy.proposeWorkFailed);
+    expect(workToolLabel("check_work", undefined, enUS)).toBe(copy.checkWork);
+    expect(workToolLabel("bash", undefined, enUS)).toBeNull();
+  });
+
+  it("never shows the model's own arguments or the tool's name", () => {
+    const html =
+      renderToolCall(
+        "propose_work",
+        { title: "Report", description: "raw argument" },
+        JSON.stringify({ work_item: { id: "item", key: "VF-1", title: "R" } }),
+      ) +
+      renderToolCall("check_work", { description: "raw argument" }, "VF-1 …");
+    expect(html).toContain(enUS.toolCalls.proposeWork);
+    expect(html).toContain(enUS.toolCalls.checkWork);
+    expect(html).not.toContain("propose_work");
+    expect(html).not.toContain("check_work");
+    expect(html).not.toContain("raw argument");
+  });
+});
+
 // Tool args come from the model and results from search providers, so a
 // prompt-injected URL must not become a navigable anchor. React only rewrites
 // javascript: hrefs; local and OS-handler schemes would otherwise pass through.
@@ -1089,6 +1121,8 @@ describe("MessageGroup tool links", () => {
     "write_todos",
     "schedule_task",
     "stop_scheduled_task",
+    "propose_work",
+    "check_work",
     "browser_navigate",
     "mcp_lookup",
   ])("renders a %s step whose tool call has no args", (name) => {

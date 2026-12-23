@@ -13,6 +13,11 @@ import {
   INDENTED_CODE_RE,
   isClosingFence,
 } from "@/core/streamdown/fences";
+import {
+  parseProposeWorkResult,
+  PROPOSE_WORK_TOOL_NAME,
+  type ProposedWork,
+} from "@/core/work-board/tool-result";
 
 import { extractHumanInputRequest } from "./human-input";
 import { modelControlDisplayText } from "./model-control";
@@ -52,6 +57,11 @@ interface AssistantScheduledTaskGroup extends GenericMessageGroup<"assistant:sch
   scheduleResult: ScheduleToolResult;
 }
 
+/** A `propose_work` result shown as a live card, placed like a schedule card. */
+interface AssistantWorkProposalGroup extends GenericMessageGroup<"assistant:work-proposal"> {
+  proposal: ProposedWork;
+}
+
 interface AssistantBackgroundTaskGroup extends GenericMessageGroup<"assistant:background-task"> {
   receipts: BackgroundTaskReceipt[];
 }
@@ -64,6 +74,7 @@ export type MessageGroup =
   | AssistantClarificationGroup
   | AssistantSubagentGroup
   | AssistantScheduledTaskGroup
+  | AssistantWorkProposalGroup
   | AssistantBackgroundTaskGroup;
 
 /**
@@ -123,6 +134,30 @@ export function scheduleCardResultOf(
     return null;
   }
   return parseScheduleToolResult(message.content);
+}
+
+/** A `propose_work` tool message whose result renders as a card. */
+export function workProposalOf(message: Message): ProposedWork | null {
+  if (message.type !== "tool" || message.name !== PROPOSE_WORK_TOOL_NAME) {
+    return null;
+  }
+  return parseProposeWorkResult(message.content);
+}
+
+/**
+ * The last group of each proposed item, by item ID. Every proposal follows the
+ * same live item, so only its newest card needs to show it.
+ */
+export function newestWorkProposals(
+  groups: readonly MessageGroup[],
+): Map<string, number> {
+  const newest = new Map<string, number>();
+  groups.forEach((group, index) => {
+    if (group.type === "assistant:work-proposal") {
+      newest.set(group.proposal.id, index);
+    }
+  });
+  return newest;
 }
 
 export function backgroundTaskReceiptOf(
@@ -203,12 +238,13 @@ export function getMessageGroups(
 
   // Returns the last group if it can still accept tool messages
   // (i.e. it's an in-flight processing group, not a terminal human/assistant group).
-  // A schedule card sits after its processing group while sibling tool results
+  // A schedule or work card sits after its processing group while sibling tool results
   // of the same AI message may still arrive, so look past it.
   function lastOpenGroup() {
     let index = groups.length - 1;
     while (
       groups[index]?.type === "assistant:scheduled-task" ||
+      groups[index]?.type === "assistant:work-proposal" ||
       groups[index]?.type === "assistant:background-task"
     ) {
       index -= 1;
@@ -248,6 +284,7 @@ export function getMessageGroups(
     if (message.type === "tool") {
       const scheduleResult = scheduleCardResultOf(message);
       const receipt = backgroundTaskReceiptOf(message);
+      const proposal = workProposalOf(message);
       if (receipt) {
         lastOpenGroup()?.messages.push(message);
         const tail = groups[groups.length - 1];
@@ -294,6 +331,14 @@ export function getMessageGroups(
           type: "assistant:scheduled-task",
           messages: [message],
           scheduleResult,
+        });
+      } else if (proposal) {
+        lastOpenGroup()?.messages.push(message);
+        groups.push({
+          id: message.id,
+          type: "assistant:work-proposal",
+          messages: [message],
+          proposal,
         });
       } else {
         const open = lastOpenGroup();

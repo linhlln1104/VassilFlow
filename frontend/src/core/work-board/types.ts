@@ -14,6 +14,14 @@ export type WorkItemPriority = "urgent" | "high" | "medium" | "low";
 
 export type WorkAssigneeKind = "agent" | "team" | "user";
 
+/**
+ * What a `blocked` item waits for. `approval`: an agent proposed it and
+ * nothing has run. `acceptance`: the result is ready. `user`: a question, an
+ * error or a failed review, told in `blocked_reason`; `subtask` is the same in
+ * one of its subtasks.
+ */
+export type WorkWaitingOn = "approval" | "acceptance" | "user" | "subtask";
+
 export type WorkHistoryKind =
   | "started"
   | "work"
@@ -29,7 +37,13 @@ export type WorkHistoryKind =
   | "merge_conflict"
   | "combined_review"
   | "stopped"
-  | "interrupted";
+  | "interrupted"
+  | "proposed"
+  | "approved"
+  | "ready"
+  | "accepted"
+  | "declined"
+  | "feedback";
 
 /**
  * One step of an item's history. The board writes several shapes; every field
@@ -51,10 +65,20 @@ export interface WorkHistoryEntry {
   /** Tools the step called that needed an approval nobody could give. */
   refused_tools?: unknown;
   reply?: string | null;
+  /** On `ready` and `accepted`: which of the files no longer exist. */
+  deleted?: unknown;
+  /** On `accepted`: the item needed no acceptance, so nobody clicked. */
+  by_itself?: boolean;
+  /** On `ready`: what the reviewer still asked for when the rounds were used up. */
+  objection?: string | null;
   reason?: string | null;
   resume?: boolean;
   key?: string;
   files?: unknown;
+  /** `accepted`: the files were copied into the chat the item came from. */
+  delivered?: boolean;
+  /** `accepted`: files saved next to the user's own version of them. */
+  aside?: unknown;
   subtasks?: unknown;
   error?: string | null;
   attempt?: number;
@@ -98,8 +122,18 @@ export interface WorkItem {
   source_thread_id: string | null;
   home_thread_id: string | null;
   phase: string | null;
+  /** A `WorkWaitingOn` while the item is blocked; read it with `waitOf`. */
   waiting_on: string | null;
   blocked_reason: string | null;
+  /** The result waits for the user before it counts as done. */
+  acceptance: boolean;
+  /**
+   * The model for agents of this item that have none of their own. Null on a
+   * subtask means the parent's, elsewhere the default model.
+   */
+  model_name: string | null;
+  /** The model the assignee will run on; only the item detail names it. */
+  assignee_model?: string | null;
   active?: unknown;
   review_round?: number | null;
   history: WorkHistoryEntry[] | null;
@@ -130,6 +164,8 @@ export interface WorkItemCreatePayload {
   assignee?: string | null;
   reviewer_agent?: string | null;
   source_thread_id?: string | null;
+  acceptance?: boolean;
+  model_name?: string | null;
 }
 
 export interface WorkItemUpdatePayload {
@@ -143,6 +179,8 @@ export interface WorkItemUpdatePayload {
   reviewer_agent?: string | null;
   source_thread_id?: string | null;
   project_id?: string | null;
+  acceptance?: boolean;
+  model_name?: string | null;
 }
 
 export interface AgentTeamMember {
@@ -213,6 +251,8 @@ export interface InboxEntry {
   reason: string | null;
   waiting_on?: string | null;
   thread_id?: string | null;
+  /** The chat a work item came from. */
+  source_thread_id?: string | null;
   project_id?: string | null;
   updated_at: string | null;
 }

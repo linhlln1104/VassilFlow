@@ -9,6 +9,13 @@ the board service is doing now; ``history`` keeps every attempt and review.
 ``depends_on`` lists the sibling subtasks a subtask waits for; None means every
 earlier one, which is also what rows from before the column mean.
 
+``status`` "blocked" means that the item waits for its owner, and
+``waiting_on`` says for what: ``approval`` of work that an agent proposed,
+``acceptance`` of the finished result, ``user`` for an answer or a decision,
+``subtask`` for the same in a subtask. ``acceptance`` False lets a finished
+item count as done at once; None means True. ``model_name`` is the model for
+the item's agents that name none of their own.
+
 ``AgentTeamRow``: a named group of the user's custom agents. The lead splits
 an item into subtasks for the members; the reviewer checks each result.
 """
@@ -17,7 +24,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Float, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from vassilflow.persistence.base import Base
@@ -57,6 +64,8 @@ class WorkItemRow(Base):
     review_round: Mapped[int] = mapped_column(Integer, default=0)
     history: Mapped[list] = mapped_column(JSON, default=list)
     depends_on: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    acceptance: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

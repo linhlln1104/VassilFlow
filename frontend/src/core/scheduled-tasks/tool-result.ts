@@ -6,6 +6,8 @@
  * or show one task become a card; `list`, `note` and errors do not.
  */
 
+import { parseToolResultRecord } from "@/core/messages/tool-result";
+
 import { zonedLocalToUtcIso } from "./cron";
 import type {
   ScheduledTask,
@@ -69,26 +71,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function contentText(content: unknown): string | null {
-  if (typeof content === "string") {
-    return content;
-  }
-  if (Array.isArray(content)) {
-    return content
-      .map((part) =>
-        typeof part === "string"
-          ? part
-          : isRecord(part) &&
-              part.type === "text" &&
-              typeof part.text === "string"
-            ? part.text
-            : "",
-      )
-      .join("");
-  }
-  return null;
-}
-
 /**
  * Parse a `schedule_task` tool message's content into a card result, or null
  * for anything that is not a successful create/update/pause/resume/trial/delete
@@ -97,16 +79,8 @@ function contentText(content: unknown): string | null {
 export function parseScheduleToolResult(
   content: unknown,
 ): ScheduleToolResult | null {
-  const text = contentText(content);
-  let value: unknown = isRecord(content) ? content : null;
-  if (text !== null) {
-    try {
-      value = JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-  if (!isRecord(value) || "error" in value) {
+  const value = parseToolResultRecord(content);
+  if (!value || "error" in value) {
     return null;
   }
   const { action, display, task, trial } = value;

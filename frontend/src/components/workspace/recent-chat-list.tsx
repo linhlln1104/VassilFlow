@@ -100,6 +100,10 @@ import { useThreadDeleteDialog } from "./thread-delete-dialog";
 import { VirtualThreadList } from "./thread-list-virtualizer";
 import { ThreadShareDialog } from "./thread-share-dialog";
 import { useThreadArchiveAction } from "./use-thread-archive-action";
+import {
+  useWorkInboxStatus,
+  WorkWaitingMarker,
+} from "./work-board/work-inbox-status";
 
 /**
  * A single thread row in the sidebar: link + hover action menu (pin, rename,
@@ -243,8 +247,12 @@ export function ThreadSidebarItem({
   const baseLabel = unread
     ? unreadLabelOfThread(branchLabel ?? title, t, origin)
     : branchLabel;
+  const workWaits = useWorkInboxStatus().waitingThreads.has(thread.thread_id);
   const rowLabel =
-    baseLabel && statusLabel ? `${baseLabel} · ${statusLabel}` : baseLabel;
+    baseLabel &&
+    [baseLabel, statusLabel, workWaits && t.workBoard.inbox.chatWaits]
+      .filter(Boolean)
+      .join(" · ");
   const indicator =
     status &&
     statusLabel &&
@@ -288,7 +296,7 @@ export function ThreadSidebarItem({
             />
           )}
           <span className="min-w-0 truncate">{title}</span>
-          {(channelSource !== null || indicator) && (
+          {(channelSource !== null || workWaits || indicator) && (
             <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
               {channelSource && (
                 <span
@@ -298,6 +306,7 @@ export function ThreadSidebarItem({
                   <span className="truncate">{channelSource.label}</span>
                 </span>
               )}
+              {workWaits && <WorkWaitingMarker />}
               {indicator}
             </span>
           )}

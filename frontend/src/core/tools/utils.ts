@@ -44,6 +44,10 @@ export function explainToolCall(toolCall: ToolCall, t: Translations) {
     return t.toolCalls.presentFiles;
   } else if (toolCall.name === "write_todos") {
     return t.toolCalls.writeTodos;
+  } else if (toolCall.name === "propose_work") {
+    return t.toolCalls.proposeWorkPending;
+  } else if (toolCall.name === "check_work") {
+    return t.toolCalls.checkWork;
   }
   return (
     stringArg(toolCall.args, "description") ??

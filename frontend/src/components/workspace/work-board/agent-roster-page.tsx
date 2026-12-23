@@ -25,6 +25,7 @@ import { formatTimeAgo } from "@/core/utils/datetime";
 import {
   formatTokens,
   matchesRosterQuery,
+  pathOfWorkItem,
   sortRoster,
   type RosterSort,
 } from "@/core/work-board/board";
@@ -32,6 +33,7 @@ import { useAgentRoster } from "@/core/work-board/hooks";
 import type { RosterAgent } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
 
+import { phaseLabel } from "./work-item-state";
 import { WorkPageFrame } from "./work-page-frame";
 
 function agentChatPath(name: string) {
@@ -92,7 +94,7 @@ function RosterRow({ agent }: { agent: RosterAgent }) {
             {agent.current_items.map((item) => (
               <li key={item.id} className="max-w-56 truncate">
                 <Link
-                  href={`/workspace/work?item=${encodeURIComponent(item.id)}`}
+                  href={pathOfWorkItem(item.id)}
                   className="underline-offset-2 hover:underline"
                 >
                   <span className="text-muted-foreground font-mono">
@@ -102,7 +104,9 @@ function RosterRow({ agent }: { agent: RosterAgent }) {
                 </Link>
                 <span className="text-muted-foreground">
                   {" · "}
-                  {item.phase ?? t.workBoard.columns[item.status]}
+                  {item.phase
+                    ? phaseLabel(item.phase, t)
+                    : t.workBoard.columns[item.status]}
                 </span>
               </li>
             ))}

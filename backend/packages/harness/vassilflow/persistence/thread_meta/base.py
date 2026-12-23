@@ -30,6 +30,11 @@ THREAD_ARCHIVED_METADATA_KEY = "vassilflow_archived"
 # ``frontend/tests/e2e/utils/mock-api.ts``.
 THREAD_PROJECT_METADATA_KEY = "vassilflow_project_id"
 
+# Set by the work board on the threads in which its agents work (``home``) and
+# review (``review``). They belong to their work item, not to the chat list.
+THREAD_BOARD_ROLE_METADATA_KEY = "work_board_role"
+BOARD_THREAD_ROLES: Final = ("home", "review")
+
 
 class _ProjectFilterUnset:
     """Sentinel for ``search(project_id=...)``: absent filter vs explicit unassigned."""
@@ -110,6 +115,9 @@ class ThreadMetaStore(abc.ABC):
 
         ``archived=None`` includes all threads; False includes legacy rows
         without a true archive flag. Filtering precedes pagination.
+
+        ``exclude_managed_workers`` leaves out the threads that the host opened
+        for its own agents: coordination workers and work board sessions.
 
         Results are ordered with pinned threads first
         (``metadata.vassilflow_pinned is True``), then by ``updated_at`` and

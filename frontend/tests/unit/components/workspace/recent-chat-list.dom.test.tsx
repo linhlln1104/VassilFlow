@@ -18,6 +18,18 @@ import {
 } from "@testing-library/react";
 
 const nav = rs.hoisted(() => ({ activeThreadId: null as string | null }));
+const board = rs.hoisted(() => ({ enabled: false, entries: [] as unknown[] }));
+
+rs.mock("@/core/work-board/hooks", () => ({
+  WORK_BOARD_QUERY_KEY: ["work-board"],
+  useWorkInbox: ({ enabled }: { enabled: boolean }) => ({
+    data: enabled ? { entries: board.entries } : undefined,
+  }),
+}));
+rs.mock("@/core/features/hooks", () => ({
+  ...rs.requireActual("@/core/features/hooks"),
+  useWorkBoardFeature: () => ({ enabled: board.enabled }),
+}));
 
 rs.mock("next/navigation", () => ({
   useRouter: () => ({ push: rs.fn(), replace: rs.fn(), refresh: rs.fn() }),
@@ -37,10 +49,12 @@ import {
   useMarkOpenSidebarResult,
 } from "@/components/workspace/sidebar-schedule-status";
 import { ThreadDeleteDialogProvider } from "@/components/workspace/thread-delete-dialog";
+import { WorkInboxProvider } from "@/components/workspace/work-board/work-inbox-status";
 import { AuthProvider } from "@/core/auth/AuthProvider";
 import type { User } from "@/core/auth/types";
 import type { Locale } from "@/core/i18n";
 import { I18nProvider } from "@/core/i18n/context";
+import { enUS } from "@/core/i18n/locales/en-US";
 import type { ScheduledTask } from "@/core/scheduled-tasks/types";
 import {
   INFINITE_THREADS_QUERY_KEY_PREFIX,
@@ -178,7 +192,11 @@ function renderList(
           <SidebarProvider>
             <ThreadDeleteDialogProvider>
               <SidebarScheduleProvider enabled={sidebarRunStatus}>
-                {sidebarOpen && <RecentChatList />}
+                {sidebarOpen && (
+                  <WorkInboxProvider>
+                    <RecentChatList />
+                  </WorkInboxProvider>
+                )}
                 <OpenChatResult
                   threadId={nav.activeThreadId}
                   ready={ready}
@@ -228,11 +246,28 @@ afterEach(() => {
   cleanup();
   window.localStorage.clear();
   nav.activeThreadId = null;
+  board.enabled = false;
   document.cookie = "locale=; max-age=0; path=/";
   clients.splice(0).forEach((client) => client.clear());
 });
 
 describe("RecentChatList origin markers and unread state", () => {
+  test("marks only the chat whose work waits for the user", () => {
+    board.enabled = true;
+    board.entries = [
+      {
+        kind: "work_item",
+        id: "item",
+        waiting_on: "approval",
+        source_thread_id: OWN_THREAD,
+      },
+      { kind: "thread", id: RUN_THREAD, thread_id: RUN_THREAD },
+    ];
+    renderList("en-US");
+    expect(ownStatus(enUS.workBoard.inbox.chatWaits)).not.toBeNull();
+    expect(screen.getAllByTestId("work-waiting-marker")).toHaveLength(1);
+  });
+
   test("the disabled feature ignores cached status and schedules but keeps the original clock and unread dot", () => {
     renderList(
       "en-US",

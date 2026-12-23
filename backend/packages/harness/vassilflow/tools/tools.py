@@ -51,6 +51,8 @@ _HOST_GRANTED_TOOL_USES = frozenset(
     {
         "vassilflow.tools.scheduled_tasks:schedule_task",
         "vassilflow.tools.scheduled_tasks:stop_scheduled_task",
+        "vassilflow.tools.work_items:propose_work",
+        "vassilflow.tools.work_items:check_work",
     }
 )
 
@@ -171,6 +173,7 @@ def get_available_tools(
     include_upload_tool: bool = True,
     include_conversation_reader: bool = False,
     scheduler_capability: SchedulerRunCapability | None = None,
+    work_capability: object | None = None,
     app_config: AppConfig | None = None,
     extensions=None,
     chat_model: BaseChatModel | None = None,
@@ -202,6 +205,8 @@ def get_available_tools(
         scheduler_capability: Current-run host grant for conversation schedule
             management or own-schedule stopping. Omitted for embedded,
             bootstrap and subagent assembly.
+        work_capability: Current-run host grant to propose work items to the
+            owner. Omitted for the same callers and for unattended runs.
         include_computer_tools: Assemble computer_* tools. Only the interactive
             lead assembly passes true; embedded, bootstrap, subagent and
             approval-escape callers keep the default.
@@ -250,6 +255,11 @@ def get_available_tools(
         from vassilflow.tools.scheduled_tasks import schedule_task, stop_scheduled_task
 
         builtin_tools.append(schedule_task if scheduler_capability.mode == "interactive" else stop_scheduled_task)
+    if work_capability is not None:
+        from vassilflow.tools.work_items import is_work_capability, work_tools
+
+        if config.work_board.enabled and is_work_capability(work_capability):
+            builtin_tools.extend(work_tools(work_capability))
     if is_mcp_task_runtime_available():
         builtin_tools.extend((list_background_tasks, cancel_background_task))
     if include_upload_tool:

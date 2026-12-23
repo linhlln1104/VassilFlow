@@ -1,8 +1,9 @@
 """The work board, agent teams, the agent roster and the inbox.
 
 Every route needs ``work_board.enabled``. Items and teams belong to the caller.
-Starting an item runs the caller's own custom agents on board threads; see
-``app.gateway.work_board`` for the work and review loop.
+Starting an item runs the caller's own agents on board threads; see
+``app.gateway.work_board`` for the work and review loop, and for what the owner
+decides: to approve a proposal, and to accept, send back or drop a result.
 """
 
 from __future__ import annotations
@@ -14,8 +15,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.gateway.authz import require_permission
+from app.gateway.conversation_delivery import DeliveryConflictError
 from app.gateway.deps import get_config
-from app.gateway.work_board import BoardError, get_work_board_service, item_key
+from app.gateway.work_board import ACCEPTANCE, APPROVAL, DEFAULT_AGENT, THREAD_ROLE_KEY, BoardError, get_work_board_service, item_key
 from vassilflow.config.app_config import AppConfig
 
 router = APIRouter(prefix="/api/work", tags=["work-board"])
@@ -39,7 +41,9 @@ class ItemCreateRequest(BaseModel):
     assignee_kind: AssigneeKind | None = None
     assignee: str | None = Field(default=None, max_length=128)
     reviewer_agent: str | None = Field(default=None, max_length=128)
-    source_thread_id: str | None = Field(default=None, max_length=128, description="Thread whose files the item starts from; it is copied, never written")
+    source_thread_id: str | None = Field(default=None, max_length=128, description="Thread whose files the item starts from. They are copied; an accepted result goes back there")
+    acceptance: bool = Field(default=True, description="The finished result waits for the owner before the item counts as done")
+    model_name: str | None = Field(default=None, max_length=128, description="Model for the item's agents that name none of their own")
 
 
 class ItemUpdateRequest(BaseModel):
@@ -53,6 +57,16 @@ class ItemUpdateRequest(BaseModel):
     assignee: str | None = Field(default=None, max_length=128)
     reviewer_agent: str | None = Field(default=None, max_length=128)
     source_thread_id: str | None = Field(default=None, max_length=128)
+    acceptance: bool | None = None
+    model_name: str | None = Field(default=None, max_length=128)
+
+
+class AcceptRequest(BaseModel):
+    keep_both: bool = Field(default=False, description="Save files that the owner changed too in outputs/<key>/ of the conversation, next to the owner's versions")
+
+
+class RedoRequest(BaseModel):
+    notes: str = Field(..., min_length=1, max_length=8000)
 
 
 class TeamMember(BaseModel):
@@ -96,7 +110,7 @@ def _repo(request: Request, name: str) -> Any:
 
 
 def _view(item: dict[str, Any], service: Any) -> dict[str, Any]:
-    return {**item, "key": item_key(item), "running": service.is_running(item["id"]) if item.get("parent_id") is None else None}
+    return {**item, "key": item_key(item), "acceptance": item.get("acceptance") is not False, "running": service.is_running(item["id"]) if item.get("parent_id") is None else None}
 
 
 def _threads(item: dict[str, Any]) -> set[str]:
@@ -136,7 +150,7 @@ async def _check_assignment(request: Request, user_id: str, kind: str | None, as
         return None, None, reviewer.lower() if reviewer else None
     if not assignee:
         raise HTTPException(status_code=422, detail="Name the assignee")
-    names = await _agent_names(user_id)
+    names = await _agent_names(user_id) | {DEFAULT_AGENT}
     if reviewer and reviewer.lower() not in names:
         raise HTTPException(status_code=422, detail=f"Agent {reviewer} does not exist")
     if kind == "agent" and assignee.lower() not in names:
@@ -146,6 +160,11 @@ async def _check_assignment(request: Request, user_id: str, kind: str | None, as
     if kind == "user" and assignee != user_id:
         raise HTTPException(status_code=422, detail="Items can only be assigned to yourself")
     return kind, assignee.lower() if kind == "agent" else assignee, reviewer.lower() if reviewer else None
+
+
+def _check_model(config: AppConfig, name: str | None) -> None:
+    if name and config.get_model_config(name) is None:
+        raise HTTPException(status_code=422, detail=f"Model {name} is not configured")
 
 
 async def _check_source(request: Request, user_id: str, thread_id: str | None) -> None:
@@ -185,6 +204,7 @@ async def create_item(body: ItemCreateRequest, request: Request, config: AppConf
     user_id = _user_id(request)
     kind, assignee, reviewer = await _check_assignment(request, user_id, body.assignee_kind, body.assignee, body.reviewer_agent)
     await _check_source(request, user_id, body.source_thread_id)
+    _check_model(config, body.model_name)
     item = await _repo(request, "work_item_repo").create(
         user_id=user_id,
         title=body.title,
@@ -196,6 +216,8 @@ async def create_item(body: ItemCreateRequest, request: Request, config: AppConf
         assignee=assignee,
         reviewer_agent=reviewer,
         source_thread_id=body.source_thread_id,
+        acceptance=body.acceptance,
+        model_name=body.model_name,
     )
     return _view(item, get_work_board_service(request.app))
 
@@ -214,11 +236,22 @@ async def get_item(item_id: str, request: Request, config: AppConfig = Depends(g
     runs = await _runs_by_thread(request, user_id, [item, *children])
     by_id = {run["run_id"]: run for rows in runs.values() for run in rows}
 
-    def detail(row: dict[str, Any], counted: list[dict[str, Any]]) -> dict[str, Any]:
-        history = [{**entry, "model": run["model"], "total_tokens": run["total_tokens"]} if (run := by_id.get(entry.get("run_id"))) else entry for entry in row.get("history") or []]
-        return {**_view(row, service), "history": history, "usage": _usage(counted, runs)}
+    async def model_of(row: dict[str, Any]) -> str | None:
+        """The model the assignee runs on; a team's is the lead's."""
+        agent = row.get("assignee") if row.get("assignee_kind") == "agent" else None
+        if row.get("assignee_kind") == "team":
+            team = await _repo(request, "agent_team_repo").get(row["assignee"], user_id=user_id)
+            agent = team["lead_agent"] if team else None
+        if agent is None:
+            return None
+        default = config.models[0].name if config.models else None
+        return await service.own_model(user_id, agent) or row.get("model_name") or item.get("model_name") or default
 
-    return {**detail(item, [item, *children]), "subtasks": [detail(child, [child]) for child in children]}
+    async def detail(row: dict[str, Any], counted: list[dict[str, Any]]) -> dict[str, Any]:
+        history = [{**entry, "model": run["model"], "total_tokens": run["total_tokens"]} if (run := by_id.get(entry.get("run_id"))) else entry for entry in row.get("history") or []]
+        return {**_view(row, service), "history": history, "usage": _usage(counted, runs), "assignee_model": await model_of(row)}
+
+    return {**await detail(item, [item, *children]), "subtasks": [await detail(child, [child]) for child in children]}
 
 
 @router.patch("/items/{item_id}", summary="Edit a work item or move it between manual columns")
@@ -232,10 +265,16 @@ async def update_item(item_id: str, body: ItemUpdateRequest, request: Request, c
     if item is None:
         raise HTTPException(status_code=404, detail="Work item not found")
     changes = body.model_dump(exclude_unset=True)
-    if service.is_running(item_id) and set(changes) - {"position", "priority"}:
+    if (service.is_running(item_id) or service.is_running(item.get("parent_id") or "")) and set(changes) - {"position", "priority"}:
         raise HTTPException(status_code=409, detail="Stop the item before editing it")
     if item["status"] in ("in_progress", "in_review") and "status" in changes and item.get("phase"):
         raise HTTPException(status_code=409, detail="Stop the item before moving it")
+    waits = item.get("waiting_on") if item["status"] == "blocked" else None
+    if "status" in changes and waits == ACCEPTANCE:
+        raise HTTPException(status_code=409, detail="The result of this item waits for you: accept it, send it back or drop it")
+    if changes.get("status") == "done" and waits == APPROVAL:
+        raise HTTPException(status_code=409, detail="Nothing has run for this proposal yet")
+    _check_model(config, changes.get("model_name"))
     if {"assignee_kind", "assignee", "reviewer_agent"} & set(changes):
         if item.get("home_thread_id") and ({"assignee_kind", "assignee"} & set(changes)):
             raise HTTPException(status_code=409, detail="This item already has a workspace bound to its assignee; create a new item to reassign it")
@@ -251,36 +290,78 @@ async def update_item(item_id: str, body: ItemUpdateRequest, request: Request, c
         if item.get("home_thread_id"):
             raise HTTPException(status_code=409, detail="The item already copied its source files")
         await _check_source(request, user_id, changes["source_thread_id"])
-    if changes.get("status") in ("backlog", "todo"):
+    if "status" in changes:
         changes.update(waiting_on=None, blocked_reason=None)
     updated = await repo.update(item_id, user_id=user_id, **changes)
     return _view(updated, service)
 
 
-@router.delete("/items/{item_id}", status_code=204, summary="Delete a work item and its subtasks")
+@router.delete("/items/{item_id}", status_code=204, summary="Delete a work item, its subtasks and the sessions of its agents")
 @require_permission("runs", "create")
+@require_permission("threads", "delete")
 async def delete_item(item_id: str, request: Request, config: AppConfig = Depends(get_config)) -> None:
     _enabled(config)
-    if get_work_board_service(request.app).is_running(item_id):
-        raise HTTPException(status_code=409, detail="Stop the item before deleting it")
-    if not await _repo(request, "work_item_repo").delete(item_id, user_id=_user_id(request)):
-        raise HTTPException(status_code=404, detail="Work item not found")
+    _repo(request, "work_item_repo")
+    try:
+        await get_work_board_service(request.app).delete(request, user_id=_user_id(request), item_id=item_id)
+    except BoardError as exc:
+        raise _board_error(exc) from exc
 
 
-@router.post("/items/{item_id}/start", status_code=202, summary="Run the assigned agent or team on the item")
-@require_permission("runs", "create")
-async def start_item(item_id: str, request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
-    _enabled(config)
+async def _start(request: Request, item_id: str, notes: str | None = None) -> dict[str, Any]:
     _repo(request, "work_item_repo")
     runs = request.app.state.agent_runs_host.bind(request)
     if runs is None:
         raise HTTPException(status_code=403, detail="Starting work needs a signed-in browser session")
     service = get_work_board_service(request.app)
     try:
-        item = await service.start(runs, user_id=_user_id(request), item_id=item_id)
+        item = await service.start(runs, user_id=_user_id(request), item_id=item_id, notes=notes)
     except BoardError as exc:
         raise _board_error(exc) from exc
     return _view(item, service)
+
+
+@router.post("/items/{item_id}/start", status_code=202, summary="Run the assigned agent or team on the item; this also approves a proposal")
+@require_permission("runs", "create")
+async def start_item(item_id: str, request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
+    _enabled(config)
+    return await _start(request, item_id)
+
+
+@router.post("/items/{item_id}/redo", status_code=202, summary="Send a result back, or answer a stopped item, with notes for its agents")
+@require_permission("runs", "create")
+async def redo_item(item_id: str, body: RedoRequest, request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
+    _enabled(config)
+    if not (notes := body.notes.strip()):
+        raise HTTPException(status_code=422, detail="Say what should change")
+    return await _start(request, item_id, notes)
+
+
+@router.post("/items/{item_id}/accept", summary="Accept the result: its files go into the conversation the item came from")
+@require_permission("runs", "create")
+async def accept_item(item_id: str, body: AcceptRequest, request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
+    _enabled(config)
+    _repo(request, "work_item_repo")
+    service = get_work_board_service(request.app)
+    try:
+        item = await service.accept(request, user_id=_user_id(request), item_id=item_id, keep_both=body.keep_both)
+    except BoardError as exc:
+        raise _board_error(exc) from exc
+    except DeliveryConflictError as exc:
+        raise HTTPException(status_code=409, detail={"code": "files_changed", "message": str(exc), "files": exc.files}) from exc
+    return _view(item, service)
+
+
+@router.post("/items/{item_id}/decline", summary="Drop a proposal or a result; nothing changes in the conversation")
+@require_permission("runs", "create")
+async def decline_item(item_id: str, request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
+    _enabled(config)
+    _repo(request, "work_item_repo")
+    service = get_work_board_service(request.app)
+    try:
+        return _view(await service.decline(user_id=_user_id(request), item_id=item_id), service)
+    except BoardError as exc:
+        raise _board_error(exc) from exc
 
 
 @router.post("/items/{item_id}/stop", summary="Stop the item's current run; the item returns to To do")
@@ -299,7 +380,7 @@ async def stop_item(item_id: str, request: Request, config: AppConfig = Depends(
 
 
 async def _check_team(user_id: str, lead: str | None, reviewer: str | None, members: list[TeamMember] | None) -> None:
-    names = await _agent_names(user_id)
+    names = await _agent_names(user_id) | {DEFAULT_AGENT}
     for name in [lead, reviewer, *(m.agent for m in members or [])]:
         if name and name.lower() not in names:
             raise HTTPException(status_code=422, detail=f"Agent {name} does not exist")
@@ -415,16 +496,17 @@ async def _waiting_threads(request: Request, user_id: str) -> list[tuple[dict[st
     """
     from app.gateway.harness_search import THREAD_ROLE_KEY as HARNESS_ROLE_KEY
 
-    recent = await request.app.state.thread_store.search(user_id=user_id, archived=False, limit=_INBOX_THREADS)
-    # Nobody reads an answer that is given to an experiment's own thread.
-    threads = [t for t in recent if HARNESS_ROLE_KEY not in (t.get("metadata") or {})]
+    recent = await request.app.state.thread_store.search(user_id=user_id, archived=False, exclude_managed_workers=True, limit=_INBOX_THREADS)
+    # Nobody reads an answer that is given to an experiment's own thread, and an
+    # agent's session on the board waits through its item.
+    threads = [t for t in recent if not {HARNESS_ROLE_KEY, THREAD_ROLE_KEY} & set(t.get("metadata") or {})]
     store = getattr(request.app.state, "run_store", None)
     latest = await store.latest_statuses([t["thread_id"] for t in threads], user_id=user_id) if store is not None else {}
     waiting = [(t, latest[t["thread_id"]]) for t in threads if t["thread_id"] in latest]
     return [(t, "approval" if run.status == "waiting_for_input" else "waiting_for_input") for t, run in waiting if run.execution_status() == "waiting"]
 
 
-@router.get("/inbox", summary="What waits on the caller: blocked items, paused threads, harness results to review")
+@router.get("/inbox", summary="What waits on the caller: proposals, results, blocked items, paused threads, harness results to review")
 @require_permission("runs", "read")
 async def inbox(request: Request, config: AppConfig = Depends(get_config)) -> dict[str, Any]:
     _enabled(config)
@@ -446,12 +528,11 @@ async def inbox(request: Request, config: AppConfig = Depends(get_config)) -> di
                 "reason": item.get("blocked_reason"),
                 "waiting_on": item.get("waiting_on"),
                 "thread_id": linked[source],
+                "source_thread_id": item.get("source_thread_id"),
                 "updated_at": item["updated_at"],
             }
         )
     for thread, reason in await _waiting_threads(request, user_id):
-        if thread["thread_id"] in linked.values():
-            continue
         entries.append(
             {
                 "kind": "thread",

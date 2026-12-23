@@ -16,7 +16,7 @@ import type { InboxEntry } from "@/core/work-board/types";
 
 afterEach(cleanup);
 
-test("links a blocked item to its card and to the chat that asks", () => {
+test("says what each item needs and leads there", () => {
   mocks.entries = [
     {
       kind: "work_item",
@@ -26,7 +26,30 @@ test("links a blocked item to its card and to the chat that asks", () => {
       reason: "writer asks: Which address?",
       waiting_on: "user",
       thread_id: "worker-chat",
+      source_thread_id: "source-chat",
       updated_at: "2026-12-22T10:00:00Z",
+    } satisfies InboxEntry,
+    {
+      kind: "work_item",
+      id: "item-2",
+      key: "VF-2",
+      title: "Write the report",
+      reason: null,
+      waiting_on: "approval",
+      thread_id: null,
+      source_thread_id: null,
+      updated_at: "2026-12-22T09:00:00Z",
+    } satisfies InboxEntry,
+    {
+      kind: "work_item",
+      id: "item-3",
+      key: "VF-3",
+      title: "Draw the chart",
+      reason: null,
+      waiting_on: "acceptance",
+      thread_id: "chart-session",
+      source_thread_id: null,
+      updated_at: "2026-12-22T08:00:00Z",
     } satisfies InboxEntry,
   ];
   render(
@@ -37,8 +60,15 @@ test("links a blocked item to its card and to the chat that asks", () => {
   const copy = enUS.workBoard.inbox;
   const href = (name: string) =>
     screen.getByRole("link", { name }).getAttribute("href");
-  expect(href(copy.openItem)).toBe("/workspace/work?item=item-1");
-  expect(href(copy.openThread)).toBe("/workspace/chats/worker-chat");
+  expect(href(copy.open.user)).toBe("/workspace/work?item=item-1");
+  expect(href(copy.openThread)).toBe("/workspace/chats/source-chat");
+  // Only a question or an error stands in the agent's own session.
+  expect(href(copy.openSession)).toBe("/workspace/chats/worker-chat");
+  expect(href(copy.open.approval)).toBe("/workspace/work?item=item-2");
+  expect(href(copy.open.acceptance)).toBe("/workspace/work?item=item-3");
+  for (const need of ["user", "approval", "acceptance"] as const) {
+    expect(screen.getByText(copy.needs[need])).toBeTruthy();
+  }
 });
 
 test("links a finished improvement to its result", () => {

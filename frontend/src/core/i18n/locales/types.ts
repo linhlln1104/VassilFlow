@@ -1973,6 +1973,10 @@ export interface Translations {
     scheduleTaskTrial: string;
     scheduleTaskGeneric: string;
     scheduleTaskFailed: string;
+    proposeWorkPending: string;
+    proposeWork: string;
+    proposeWorkFailed: string;
+    checkWork: string;
     stopScheduledTask: string;
   };
 
@@ -2924,6 +2928,20 @@ export interface WorkBoardTranslations {
     inbox: string;
   };
   columns: Record<WorkStatusKey, string>;
+  /** The built-in agent, which has no display name of its own. */
+  defaultAgent: string;
+  /** What a card waits for. */
+  waits: Record<"approval" | "acceptance" | "user" | "subtask", string>;
+  phases: Record<
+    "queued" | "starting" | "working" | "reviewing" | "planning" | "replanning",
+    string
+  >;
+  phaseSubtasks: (keys: string) => string;
+  /** The host's own checks after a run. */
+  verdicts: Record<
+    "success" | "partial" | "failed" | "unverified" | "interrupted" | "waiting",
+    string
+  >;
   priorities: Record<"urgent" | "high" | "medium" | "low", string>;
   filters: {
     label: string;
@@ -2949,7 +2967,6 @@ export interface WorkBoardTranslations {
   columnLabel: (column: string, count: number) => string;
   dragInstructions: string;
   card: {
-    waitingForYou: string;
     updated: (time: string) => string;
     subtasks: (done: number, total: number) => string;
     tokens: (count: string) => string;
@@ -2987,7 +3004,118 @@ export interface WorkBoardTranslations {
     created: string;
     createFailed: string;
     noAgents: string;
+    acceptance: string;
+    acceptanceHint: string;
+    model: string;
+    modelHint: string;
+    modelDefault: string;
+    /** A part without a model of its own uses the item's. */
+    modelInherit: string;
+    modelOwn: string;
   };
+  actions: {
+    approve: string;
+    approving: string;
+    approved: string;
+    approveFailed: string;
+    edit: string;
+    drop: string;
+    dropping: string;
+    dropped: string;
+    dropFailed: string;
+    accept: string;
+    accepting: string;
+    accepted: string;
+    acceptFailed: string;
+    redo: string;
+    redoLabel: string;
+    redoObjection: string;
+    redoPlaceholder: string;
+    sendRedo: string;
+    answerLabel: string;
+    answerPlaceholder: string;
+    sendAnswer: string;
+    sending: string;
+    redoStarted: string;
+    redoFailed: string;
+  };
+  /** Accepting would overwrite files the user changed in the chat. */
+  filesChanged: {
+    title: string;
+    body: (folder: string) => string;
+    keepBoth: string;
+    saving: string;
+  };
+  attempts: {
+    title: string;
+    /** `phrases` are joined with `separator`. */
+    summary: (attempt: number, phrases: string) => string;
+    separator: string;
+    finished: string;
+    failed: string;
+    approved: (agent: string) => string;
+    changes: (agent: string) => string;
+    noDecision: (agent: string) => string;
+    redo: string;
+    conflict: string;
+    restarted: string;
+    working: string;
+    reviewing: string;
+    show: (count: number, key: string) => string;
+    hide: (key: string) => string;
+    none: string;
+    yourNotes: string;
+    openSession: string;
+    openReview: string;
+  };
+  parts: {
+    title: string;
+    model: (model: string) => string;
+    reviewer: (name: string) => string;
+    defaultModel: string;
+    together: (keys: string) => string;
+  };
+  result: {
+    title: string;
+    files: (count: number) => string;
+    noFiles: string;
+    deleted: string;
+    objection: string;
+    report: string;
+    moreFiles: (count: number) => string;
+    review: (agent: string) => string;
+    checks: string;
+    delivered: (count: number) => string;
+    kept: string;
+    aside: string;
+  };
+  /** The card a proposal shows as in the chat. */
+  proposal: {
+    label: (key: string, title: string) => string;
+    approvalNote: string;
+    acceptanceOn: string;
+    acceptanceOff: string;
+    readyInChat: string;
+    ready: string;
+    openOnBoard: string;
+    newerBelow: string;
+    deleted: string;
+    boardOff: string;
+    refreshFailed: string;
+    editTitle: (key: string) => string;
+    editDescription: string;
+    goal: string;
+    reviewerHint: string;
+    part: (key: string) => string;
+    remove: (key: string) => string;
+    removed: (key: string) => string;
+    undoRemove: string;
+    save: string;
+    saving: string;
+    saved: string;
+    saveFailed: string;
+  };
+  session: { back: string };
   sheet: {
     loading: string;
     notFound: string;
@@ -2999,7 +3127,6 @@ export interface WorkBoardTranslations {
     project: string;
     priority: string;
     status: string;
-    phase: string;
     start: string;
     resume: string;
     stop: string;
@@ -3010,8 +3137,12 @@ export interface WorkBoardTranslations {
     startFailed: string;
     stopFailed: string;
     startNeedsAssignee: string;
-    blockedReason: string;
-    waitingForYou: string;
+    acceptance: string;
+    model: string;
+    updateFailed: string;
+    openChat: string;
+    partOf: string;
+    openParent: string;
     subtasks: string;
     noSubtasks: string;
     history: string;
@@ -3047,6 +3178,15 @@ export interface WorkBoardTranslations {
     after: (keys: string) => string;
     stopped: string;
     interrupted: string;
+    proposed: string;
+    userApproved: string;
+    ready: string;
+    accepted: string;
+    acceptedByItself: string;
+    declined: string;
+    feedback: string;
+    delivered: (count: number) => string;
+    aside: (files: string) => string;
     unknown: (kind: string) => string;
     by: (agent: string) => string;
     runStatus: (status: string) => string;
@@ -3124,7 +3264,6 @@ export interface WorkBoardTranslations {
     removeMember: (index: number) => string;
     save: string;
     saving: string;
-    needAgents: string;
   };
   inbox: {
     description: string;
@@ -3133,10 +3272,13 @@ export interface WorkBoardTranslations {
     kinds: Record<"work_item" | "thread" | "harness_result", string>;
     waitingForInput: string;
     approval: string;
-    openItem: string;
+    needs: Record<"approval" | "acceptance" | "user" | "subtask", string>;
+    open: Record<"approval" | "acceptance" | "user" | "subtask", string>;
     openThread: string;
+    openSession: string;
     openResult: string;
     reviewResult: string;
-    waitingForYou: string;
+    count: (count: number) => string;
+    chatWaits: string;
   };
 }

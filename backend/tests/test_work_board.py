@@ -228,9 +228,10 @@ async def test_a_reviewer_sends_work_back_until_it_approves(board, monkeypatch):
         await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
     done = await state.work_item_repo.get(item["id"], user_id=user_id)
-    assert done["status"] == "done", done["blocked_reason"]
+    # The agents are done with it; the result waits for the owner.
+    assert (done["status"], done["waiting_on"], done["blocked_reason"], done["phase"]) == ("blocked", "acceptance", None, None)
     kinds = [(h["kind"], h.get("decision")) for h in done["history"]]
-    assert kinds == [("started", None), ("work", None), ("review", "CHANGES"), ("work", None), ("review", "APPROVE"), ("done", None)]
+    assert kinds == [("started", None), ("work", None), ("review", "CHANGES"), ("work", None), ("review", "APPROVE"), ("ready", None)]
     assert done["history"][1]["changed"] == ["workspace/page.html"]
     # Each thread is named once, so a name that the user gives it stays.
     assert titles == ["VF-1 Build page", "Review VF-1", None, "Review VF-1"]
@@ -269,7 +270,7 @@ async def test_worker_and_reviewer_may_run_the_projects_tests_but_the_lead_may_n
     state.observe_model_request = observe
     state.chat_model = Script([], plan=_plan(("Page", "builder")))
     team = await state.agent_team_repo.create(user_id=user_id, name="Web", lead_agent="lead", reviewer_agent="checker", members=[{"agent": "builder", "role": "UI"}])
-    item = await state.work_item_repo.create(user_id=user_id, title="Web app", status="todo", assignee_kind="team", assignee=team["id"], project_id="p1")
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Web app", status="todo", assignee_kind="team", assignee=team["id"], project_id="p1")
     await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
     # The prompts say what the deployment grants: here no runner, or one for this owner and project.
@@ -333,7 +334,7 @@ async def test_with_approval_on_a_step_edits_its_copy_and_shows_what_it_was_refu
         return [*await real(self, runs_, thread_id), *(m.model_dump() for m in getattr(state, "refused", []))]
 
     service._messages = with_tool_messages.__get__(service)
-    item = await state.work_item_repo.create(user_id=user_id, title="Page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
     await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
     done = await state.work_item_repo.get(item["id"], user_id=user_id)
@@ -349,16 +350,20 @@ async def test_with_approval_on_a_step_edits_its_copy_and_shows_what_it_was_refu
 
 
 @pytest.mark.asyncio
-async def test_endless_changes_block_the_item_for_the_user(board):
+async def test_a_result_the_reviewer_still_rejects_is_the_owners_to_take(board, runtime):  # noqa: F811
     runs, state, user_id, service, _ = board
     state.chat_model = Script(["CHANGES"] * 5)
-    item = await state.work_item_repo.create(user_id=user_id, title="Build page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Build page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
     await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
     blocked = await state.work_item_repo.get(item["id"], user_id=user_id)
-    assert blocked["status"] == "blocked" and blocked["waiting_on"] == "user"
-    assert "still asks for changes after 2 rounds" in blocked["blocked_reason"]
+    # Even an item that needs no acceptance waits: only the owner may overrule a reviewer.
+    assert blocked["status"] == "blocked" and blocked["waiting_on"] == "acceptance"
+    assert "still asks for changes after 2 rounds" in blocked["blocked_reason"] and blocked["history"][-1]["objection"] == "Add a footer"
     assert [h["kind"] for h in blocked["history"]].count("review") == 3
+    assert "What the reviewer still asked for" in (await service._result_note(user_id, blocked, [], [], aside="outputs/VF-1"))([])
+    done = await service.accept(runtime[2], user_id=user_id, item_id=item["id"])
+    assert (done["status"], done["blocked_reason"]) == ("done", None)
 
 
 @pytest.mark.asyncio
@@ -369,7 +374,7 @@ async def test_a_team_lead_plans_and_subtasks_build_on_each_other(board):
     plan = '```subtasks\n[{"title": "API layer", "description": "routes", "assignee": "backend"}, {"title": "Page", "description": "UI", "assignee": "builder"}]\n```'
     state.chat_model = Script([], plan=plan)
     team = await state.agent_team_repo.create(user_id=user_id, name="Web", lead_agent="lead", reviewer_agent="checker", members=[{"agent": "backend", "role": "API"}, {"agent": "builder", "role": "UI"}])
-    item = await state.work_item_repo.create(user_id=user_id, title="Web app", status="todo", assignee_kind="team", assignee=team["id"])
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Web app", status="todo", assignee_kind="team", assignee=team["id"])
     await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
     parent = await state.work_item_repo.get(item["id"], user_id=user_id)
@@ -398,7 +403,7 @@ async def test_a_bad_plan_is_retried_once_then_blocks(board):
     runs, state, user_id, service, _ = board
     state.chat_model = Script([], plan="I would rather not plan")
     team = await state.agent_team_repo.create(user_id=user_id, name="Web", lead_agent="lead", members=[{"agent": "builder", "role": "UI"}])
-    item = await state.work_item_repo.create(user_id=user_id, title="Web app", status="todo", assignee_kind="team", assignee=team["id"])
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Web app", status="todo", assignee_kind="team", assignee=team["id"])
     await service.start(runs, user_id=user_id, item_id=item["id"])
     await _settle(service, item["id"])
     blocked = await state.work_item_repo.get(item["id"], user_id=user_id)
@@ -412,7 +417,7 @@ def _plan(*entries: tuple) -> str:
 
 async def _team_item(state, user_id, **fields):
     team = await state.agent_team_repo.create(user_id=user_id, name="Web", lead_agent="lead", reviewer_agent="checker", members=[{"agent": "backend", "role": "API"}, {"agent": "builder", "role": "UI"}])
-    return await state.work_item_repo.create(user_id=user_id, title="Web app", description="Both halves", status="todo", assignee_kind="team", assignee=team["id"], **fields)
+    return await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Web app", description="Both halves", status="todo", assignee_kind="team", assignee=team["id"], **fields)
 
 
 async def _run_item(board, item_id):
@@ -478,7 +483,7 @@ async def test_a_worker_that_asks_waits_for_the_answer_instead_of_being_done(boa
     runs, state, user_id, _, _ = board
     state.chat_model = Script([])
     state.chat_model.questions = ["Which footer text?"]
-    item = await state.work_item_repo.create(user_id=user_id, title="Page", description="Build it", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent=reviewer)
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Page", description="Build it", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent=reviewer)
     asked, _ = await _run_item(board, item["id"])
     assert (asked["status"], asked["waiting_on"]) == ("blocked", "user") and "builder asks: Which footer text?" in asked["blocked_reason"]
     assert not any(p.startswith("You review") for p in state.chat_model.seen)
@@ -577,6 +582,363 @@ async def test_a_resumed_item_merges_an_approved_subtask_that_was_not_merged_yet
     assert parent["status"] == "done" and result.is_file() and len(written) == 1
 
 
+# -- the owner decides ----------------------------------------------------------------
+
+
+async def _finished_item(board, request, **fields):
+    """An item from a chat with one file, whose agents are done with it."""
+    from vassilflow.config.paths import get_paths
+
+    runs, state, user_id, service, _ = board
+    if not isinstance(getattr(state, "chat_model", None), Script):
+        state.chat_model = Script([])
+    source = await runs.create_thread(thread_id="chat")
+    workspace = get_paths().sandbox_user_data_dir(source, user_id=user_id) / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "index.html").write_text("<p>start</p>", encoding="utf-8")
+    item = await state.work_item_repo.create(
+        user_id=user_id, **{"title": "Build page", "description": "A page", "status": "todo", "assignee_kind": "agent", "assignee": "builder", "reviewer_agent": "checker", "source_thread_id": source, **fields}
+    )
+    await service.start(runs, user_id=user_id, item_id=item["id"])
+    await _settle(service, item["id"])
+    return await state.work_item_repo.get(item["id"], user_id=user_id), workspace
+
+
+@pytest.mark.asyncio
+async def test_an_accepted_result_goes_into_the_conversation_once(board, runtime):  # noqa: F811
+    runs, state, user_id, service, _ = board
+    request = runtime[2]
+    ready, workspace = await _finished_item(board, request)
+    assert (ready["status"], ready["waiting_on"]) == ("blocked", "acceptance") and not (workspace / "page.html").exists()
+    with pytest.raises(work_board.BoardError, match="accept it, or send it back") as refused:
+        await service.start(runs, user_id=user_id, item_id=ready["id"])
+    assert refused.value.status_code == 409
+    done = await service.accept(request, user_id=user_id, item_id=ready["id"])
+    assert (done["status"], done["waiting_on"]) == ("done", None)
+    assert {k: done["history"][-1][k] for k in ("kind", "files", "delivered")} == {"kind": "accepted", "files": ["workspace/page.html"], "delivered": True}
+    assert not {"by_itself", "deleted"} & set(done["history"][-1])
+    assert (workspace / "page.html").is_file() and (workspace / "index.html").read_text(encoding="utf-8") == "<p>start</p>"
+    # The chat's agent learns about it from a note that the owner does not see as a message.
+    [note] = [m for m in (await runs.get_state(thread_id="chat"))["values"]["messages"] if m.get("name") == "work_board"]
+    assert note["additional_kwargs"]["hide_from_ui"] is True and "/mnt/user-data/workspace/page.html" in note["content"] and "Done: wrote the page." in note["content"]
+    with pytest.raises(work_board.BoardError, match="no result that waits"):
+        await service.accept(request, user_id=user_id, item_id=ready["id"])
+    after = await runs.start(thread_id="chat", input={"messages": [{"role": "user", "content": "thanks"}]})
+    assert (await runs.wait(thread_id="chat", run_id=after.run_id, timeout=10)).status == "success"
+
+
+@pytest.mark.asyncio
+async def test_a_result_never_overwrites_what_the_owner_changed_meanwhile(board, runtime):  # noqa: F811
+    from app.gateway.conversation_delivery import DeliveryConflictError
+
+    runs, state, user_id, service, _ = board
+    request, entered = runtime[2], runtime[3]
+    ready, workspace = await _finished_item(board, request)
+    (workspace / "page.html").write_text("mine", encoding="utf-8")
+    # The agents deleted a file that the owner went on with.
+    (service._user_data(user_id, ready["home_thread_id"]) / "workspace" / "index.html").unlink()
+    (workspace / "index.html").write_text("mine too", encoding="utf-8")
+    with pytest.raises(DeliveryConflictError) as conflict:
+        await service.accept(request, user_id=user_id, item_id=ready["id"])
+    assert conflict.value.files == ["workspace/index.html", "workspace/page.html"]
+    # A chat that is answering right now keeps its files to itself.
+    busy = await runs.start(thread_id="chat", input={"messages": [{"role": "user", "content": "wait"}]})
+    await asyncio.wait_for(entered.wait(), 10)
+    with pytest.raises(work_board.BoardError, match="working on an answer"):
+        await service.accept(request, user_id=user_id, item_id=ready["id"], keep_both=True)
+    await runs.cancel_and_drain(thread_id="chat", run_id=busy.run_id)
+    assert (await state.work_item_repo.get(ready["id"], user_id=user_id))["waiting_on"] == "acceptance"
+    done = await service.accept(request, user_id=user_id, item_id=ready["id"], keep_both=True)
+    aside = workspace.parent / "outputs" / "VF-1" / "workspace" / "page.html"
+    assert (workspace / "page.html").read_text(encoding="utf-8") == "mine" and "page.html" in aside.read_text(encoding="utf-8")
+    assert (done["history"][-1]["files"], done["history"][-1]["aside"]) == ([], ["outputs/VF-1/workspace/page.html"])
+    # The chat's agent must not take the owner's file for the result.
+    [note] = [m["content"] for m in (await runs.get_state(thread_id="chat"))["values"]["messages"] if m.get("name") == "work_board"]
+    assert "page.html is the user's own version; the agents' version is /mnt/user-data/outputs/VF-1/workspace/page.html" in note and "Files that changed" not in note
+    assert "index.html is the user's own version; the agents had deleted it" in note and (workspace / "index.html").read_text(encoding="utf-8") == "mine too"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lost", ["chat", "session"])
+async def test_a_result_whose_chat_or_files_are_gone_changes_no_file(board, runtime, lost):  # noqa: F811
+    _, state, user_id, service, _ = board
+    request = runtime[2]
+    ready, workspace = await _finished_item(board, request)
+    await state.thread_store.delete("chat" if lost == "chat" else ready["home_thread_id"], user_id=user_id)
+    if lost == "chat":
+        done = await service.accept(request, user_id=user_id, item_id=ready["id"])
+        assert done["status"] == "done" and done["history"][-1]["delivered"] is False
+    else:
+        with pytest.raises(work_board.BoardError, match="files of this result are gone"):
+            await service.accept(request, user_id=user_id, item_id=ready["id"])
+    assert sorted(p.name for p in workspace.iterdir()) == ["index.html"]
+
+
+@pytest.mark.asyncio
+async def test_the_owner_sends_a_result_back_with_notes_for_worker_and_reviewer(board, runtime):  # noqa: F811
+    from vassilflow.config.paths import get_paths
+
+    runs, state, user_id, service, _ = board
+    # Both rounds are used up before the owner sees the result.
+    state.chat_model = Script(["CHANGES", "CHANGES", "APPROVE", "CHANGES", "CHANGES", "APPROVE"])
+    ready, _ = await _finished_item(board, runtime[2])
+    assert ready["review_round"] == 2
+    await service.start(runs, user_id=user_id, item_id=ready["id"], notes="Add a red title")
+    await _settle(service, ready["id"])
+    again = await state.work_item_repo.get(ready["id"], user_id=user_id)
+    # The notes open a new set of rounds, and the result waits for the owner again.
+    assert again["waiting_on"] == "acceptance", again["blocked_reason"]
+    kinds = [h["kind"] for h in again["history"]]
+    assert kinds[kinds.index("ready") + 1 :] == ["feedback", "started", "work", "review", "work", "review", "work", "review", "ready"]
+    prompts = [p for p in state.chat_model.seen if p.startswith("# Work item")]
+    assert "asks for now\nAdd a red title" in prompts[3] and "Reviewer feedback" not in prompts[3] and "Add a red title" not in prompts[4]
+    brief = get_paths().sandbox_user_data_dir(next(h for h in reversed(again["history"]) if h["kind"] == "review")["thread_id"], user_id=user_id) / work_board._REVIEW_BRIEF
+    assert "Add a red title" in brief.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_notes_reach_the_part_that_asked_and_the_lead_plans_what_the_owner_adds(board):
+    runs, state, user_id, service, _ = board
+    state.chat_model = Script([], plan=_plan(("Add tests", "builder")))
+    state.chat_model.questions = ["Which text?"]
+    parts = [{"title": title, "assignee_kind": "agent", "assignee": agent, "reviewer_agent": "checker"} for title, agent in (("Page", "builder"), ("API", "backend"))]
+    item = await state.work_item_repo.create(
+        user_id=user_id, title="Shop", description="All of it", assignee_kind="agent", assignee=work_board.DEFAULT_AGENT, reviewer_agent="checker", status="blocked", waiting_on="approval", subtasks=parts
+    )
+
+    async def run(notes=None):
+        await service.start(runs, user_id=user_id, item_id=item["id"], notes=notes)
+        await _settle(service, item["id"])
+        return await state.work_item_repo.get(item["id"], user_id=user_id), await state.work_item_repo.list(user_id=user_id, parent_id=item["id"])
+
+    with pytest.raises(work_board.BoardError, match="ran and waits for you"):
+        await run("not yet")
+    # Approving runs the parts as proposed; no lead plans anything.
+    parent, children = await run()
+    assert parent["history"][0]["kind"] == "approved" and parent["waiting_on"] == "subtask" and not any(p.startswith("You lead") for p in state.chat_model.seen)
+    parent, children = await run("Say hello")
+    assert (parent["waiting_on"], [c["status"] for c in children]) == ("acceptance", ["done", "done"])
+    assert [h["notes"] for h in children[0]["history"] if h["kind"] == "feedback"] == ["Say hello"] and not any(h["kind"] == "feedback" for h in parent["history"])
+    parent, children = await run("Now with tests")
+    assert (parent["waiting_on"], [c["title"] for c in children]) == ("acceptance", ["Page", "API", "Add tests"])
+    [lead] = [p for p in state.chat_model.seen if p.startswith("You lead")]
+    assert "the owner of the item asks for changes" in lead and "Now with tests" in lead and "- `backend`" in lead and "reviewer's notes" not in lead
+    # A finished plan answers the notes, so they are not planned again.
+    assert service._unplanned_notes(parent) is None
+
+
+@pytest.mark.asyncio
+async def test_agents_without_a_model_of_their_own_run_on_the_items_model(board, monkeypatch):
+    from vassilflow.persistence.agents import get_agent_store
+
+    runs, state, user_id, service, _ = board
+    await asyncio.to_thread(get_agent_store().create, "fixed", {"description": "d", "model": "own-model"}, "Soul", user_id=user_id)
+    asked = []
+
+    async def start_run(self, *, context=None, _start=type(runs).start_host_run, **kwargs):
+        asked.append((context or {}).get("model_name"))
+        return await _start(self, **kwargs)
+
+    monkeypatch.setattr(type(runs), "start_host_run", start_run)
+    state.chat_model = Script([])
+    parts = [{"title": "A", "assignee_kind": "agent", "assignee": "builder", "reviewer_agent": "fixed"}, {"title": "B", "assignee_kind": "agent", "assignee": "fixed", "reviewer_agent": "checker", "model_name": "part-model"}]
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="X", model_name="chat-model", status="todo", assignee_kind="agent", assignee="lead", subtasks=parts)
+    await service.start(runs, user_id=user_id, item_id=item["id"])
+    await _settle(service, item["id"])
+    # Worker and reviewer of A, then of B. An agent with its own model always keeps it.
+    assert asked == ["chat-model", None, None, "part-model"]
+
+
+@pytest.mark.asyncio
+async def test_dropping_and_deleting_leave_the_chat_alone(board, runtime):  # noqa: F811
+    from vassilflow.config.paths import get_paths
+    from vassilflow.runtime.user_context import reset_current_user, set_current_user
+
+    _, state, user_id, service, _ = board
+    request = runtime[2]
+    request.state.auth.permissions.append("threads:delete")
+    ready, workspace = await _finished_item(board, request)
+    dropped = await service.decline(user_id=user_id, item_id=ready["id"])
+    assert (dropped["status"], dropped["waiting_on"], dropped["history"][-1]["kind"]) == ("cancelled", None, "declined")
+    with pytest.raises(work_board.BoardError, match="no proposal or result"):
+        await service.decline(user_id=user_id, item_id=ready["id"])
+    sessions = {h["thread_id"] for h in dropped["history"] if h.get("thread_id")}
+    folders = [get_paths().sandbox_user_data_dir(t, user_id=user_id) for t in sessions] + [service._board_dir(user_id, ready["id"])]
+    assert len(sessions) == 2 and all(folder.is_dir() for folder in folders)
+    # A thread that does not belong to this item stays, whatever the history says.
+    await state.work_item_repo.update(ready["id"], user_id=user_id, history=[*dropped["history"], {"kind": "work", "thread_id": "chat"}])
+    # The auth middleware does this for a real request.
+    token = set_current_user(request.state.user)
+    try:
+        await service.delete(request, user_id=user_id, item_id=ready["id"])
+    finally:
+        reset_current_user(token)
+    assert await state.work_item_repo.get(ready["id"], user_id=user_id) is None
+    assert [folder for folder in folders if folder.exists()] == []
+    assert [await state.thread_store.get(t, user_id=user_id) for t in sessions] == [None, None]
+    assert await state.thread_store.get("chat", user_id=user_id) and sorted(p.name for p in workspace.iterdir()) == ["index.html"]
+
+
+@pytest.mark.asyncio
+async def test_without_acceptance_a_clash_still_waits_for_the_owner(board, runtime, monkeypatch):  # noqa: F811
+    from vassilflow.config.paths import get_paths
+
+    _, state, user_id, _, _ = board
+    observe = state.observe_model_request
+
+    async def owner_edits_meanwhile(messages, rt):
+        await observe(messages, rt)
+        if str(messages[-1].content).startswith("You review"):
+            (get_paths().sandbox_user_data_dir("chat", user_id=user_id) / "workspace" / "page.html").write_text("mine", encoding="utf-8")
+
+    state.observe_model_request = owner_edits_meanwhile
+    item, workspace = await _finished_item(board, runtime[2], acceptance=False)
+    assert (item["status"], item["waiting_on"]) == ("blocked", "acceptance") and "workspace/page.html" in item["blocked_reason"]
+    assert (workspace / "page.html").read_text(encoding="utf-8") == "mine"
+
+
+# -- proposals from a chat ---------------------------------------------------------------
+
+
+async def _capability(request, thread_id, *, mode="interactive", **config):
+    from app.gateway.work_proposals import prepare_work_capability
+    from vassilflow.agents.interaction_policy import RunInteractionMode, RunInteractionPolicy
+    from vassilflow.config.app_config import AppConfig
+
+    models = [{"name": name, "use": "langchain_openai:ChatOpenAI", "model": name} for name in ("small", "big")]
+    app_config = AppConfig.model_validate({"sandbox": {"use": "vassilflow.sandbox.local:LocalSandboxProvider"}, "work_board": {"enabled": True, **config}, "models": models})
+    return await prepare_work_capability(request, user=request.state.user, thread_id=thread_id, agent_name="lead_agent", model_name="small", interaction_policy=RunInteractionPolicy(RunInteractionMode(mode)), app_config=app_config)
+
+
+@pytest.mark.asyncio
+async def test_only_a_chat_of_a_signed_in_owner_may_propose_work(board, runtime, monkeypatch):  # noqa: F811
+    from vassilflow.persistence.agents import get_agent_store
+
+    runs, state, user_id, _, _ = board
+    request = runtime[2]
+    await asyncio.to_thread(get_agent_store().create, "fixed", {"description": "Knows\nSQL", "model": "big"}, "Soul", user_id=user_id)
+    await state.agent_team_repo.create(user_id=user_id, name="Web", lead_agent="lead", members=[{"agent": "backend", "role": "API"}])
+    chat = await runs.create_thread(thread_id="chat")
+    capability = await _capability(request, chat)
+    assert "- `fixed`: Knows SQL; always runs on big" in capability.guide and "role in the team Web: API" in capability.guide and "Models: small, big" in capability.guide
+    assert await _capability(request, chat, enabled=False) is None
+    for mode in ("scheduled", "webhook"):
+        assert await _capability(request, chat, mode=mode) is None
+    # A session of the board must not create more work, and a foreign or missing thread is no chat.
+    assert await _capability(request, await runs.create_thread(metadata={work_board.THREAD_ROLE_KEY: "home"})) is None
+    assert await _capability(request, "missing") is None
+    for name, value in (("auth_source", "pat"), ("auth_source", "internal"), ("step_role", "work"), ("private_workspace", True), ("run_origin", {"kind": "im_channel"})):
+        before = getattr(request.state, name, None)
+        setattr(request.state, name, value)
+        assert await _capability(request, chat) is None, name
+        setattr(request.state, name, before)
+    monkeypatch.setattr(request.state.auth, "permissions", ["threads:read"])
+    assert await _capability(request, chat) is None
+
+
+@pytest.mark.asyncio
+async def test_a_proposal_waits_for_the_owner_and_can_be_revised(board, runtime):  # noqa: F811
+    from vassilflow.persistence.agents import get_agent_store
+
+    runs, state, user_id, service, _ = board
+    items = state.work_item_repo
+    await asyncio.to_thread(get_agent_store().create, "fixed", {"description": "d", "model": "big"}, "Soul", user_id=user_id)
+    chat = await runs.create_thread(thread_id="chat")
+    capability = await _capability(runtime[2], chat)
+
+    def request(*parts, **fields):
+        return {"title": "Shop", "goal": "A shop with tests", "parts": [{"title": t, "description": f"{t} work", **more} for t, more in parts], **fields}
+
+    for bad, reason in [
+        (request(), "at least one part"),
+        (request(("A", {"agent": "ghost"})), "agent ghost, which does not exist. Choose one of: default, "),
+        (request(("A", {"model": "ghost"})), "model ghost, which is not configured"),
+        (request(("A", {"agent": "fixed", "model": "small"})), "always runs on big"),
+        (request(("A", {"after": [1]})), "numbers of earlier parts"),
+        (request(("A", {}), reviewer="ghost"), "The reviewer names the agent ghost"),
+        (request(("A", {}), revises="VF-9"), "Propose it as new work"),
+        (request(*[(str(n), {}) for n in range(service.settings().max_subtasks + 1)]), "At most"),
+    ]:
+        assert reason in (await capability.propose(bad))["error"]
+    assert await items.list(user_id=user_id) == []
+
+    proposed = await capability.propose(request(("API", {"agent": "Backend", "model": "big"}), ("Page", {"after": [1]}), ("Docs", {"agent": "fixed", "after": []})))
+    assert proposed["work_item"]["key"] == "VF-1" and "nothing has started" in proposed["state"]
+    item = await items.get(proposed["work_item"]["id"], user_id=user_id)
+    assert {k: item[k] for k in ("status", "waiting_on", "assignee", "reviewer_agent", "model_name", "source_thread_id")} == {
+        "status": "blocked",
+        "waiting_on": "approval",
+        "assignee": work_board.DEFAULT_AGENT,
+        "reviewer_agent": work_board.DEFAULT_AGENT,
+        "model_name": "small",
+        "source_thread_id": chat,
+    }
+    parts = await items.list(user_id=user_id, parent_id=item["id"])
+    assert [(p["title"], p["assignee"], p["model_name"]) for p in parts] == [("API", "backend", "big"), ("Page", work_board.DEFAULT_AGENT, None), ("Docs", "fixed", None)]
+    assert [p["depends_on"] for p in parts] == [None, [parts[0]["id"]], []]
+    # Nothing ran, and nothing shows up as a chat.
+    assert not service.is_running(item["id"]) and [t["thread_id"] for t in await state.thread_store.search(user_id=user_id, exclude_managed_workers=True)] == [chat]
+
+    revised = await capability.propose(request(("Everything", {"agent": "builder"}), revises="vf-1"))
+    assert revised["work_item"]["id"] == item["id"]
+    item = await items.get(item["id"], user_id=user_id)
+    assert (item["assignee"], item["waiting_on"], [h["kind"] for h in item["history"]]) == ("builder", "approval", ["proposed", "proposed"]) and "Everything work" in item["description"]
+    assert await items.list(user_id=user_id, parent_id=item["id"]) == []
+
+    # The owner approves it; then it is no longer a proposal. This host has no models to choose from.
+    await items.update(item["id"], user_id=user_id, model_name=None)
+    state.chat_model = Script([])
+    await service.start(runs, user_id=user_id, item_id=item["id"])
+    await _settle(service, item["id"])
+    assert "No proposal VF-1" in (await capability.propose(request(("A", {}), revises="VF-1")))["error"]
+    [view] = (await capability.check())["work_items"]
+    assert (view["key"], view["state"], view["attempts"], view["last_review"]["decision"]) == ("VF-1", "the result waits for the user to accept it", 1, "APPROVE")
+
+    for _ in range(5):
+        assert "work_item" in await capability.propose(request(("A", {})))
+    assert "already wait for the user" in (await capability.propose(request(("A", {}))))["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_chat_run_gets_the_proposal_tools_and_a_board_step_does_not(board, monkeypatch):
+    from vassilflow.approvals.policy import is_routine_tool, tool_descriptor
+    from vassilflow.config.app_config import get_app_config
+    from vassilflow.runtime.context_keys import WORK_CAPABILITY_CONTEXT_KEY
+    from vassilflow.tools import get_available_tools
+    from vassilflow.tools.work_items import propose_work
+
+    runs, state, user_id, service, _ = board
+    state.chat_model, seen = Script([]), []
+    observe = state.observe_model_request
+
+    async def remember(messages, rt):
+        seen.append(rt.context.get(WORK_CAPABILITY_CONTEXT_KEY))
+        await observe(messages, rt)
+
+    state.observe_model_request = remember
+    item = await state.work_item_repo.create(user_id=user_id, title="Page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
+    await service.start(runs, user_id=user_id, item_id=item["id"])
+    await _settle(service, item["id"])
+    assert seen == [None, None]
+
+    capability = SimpleNamespace(guide="- `builder`: pages", propose=AsyncMock(return_value={"work_item": {"key": "VF-9"}}), check=AsyncMock())
+    config = get_app_config()
+    tools = {tool.name: tool for tool in get_available_tools(include_mcp=False, app_config=config, work_capability=capability)}
+    assert {"propose_work", "check_work"} <= set(tools) and tools["propose_work"].description.endswith("- `builder`: pages") and "builder" not in propose_work.description
+    # A proposal is only a card, so the approval of tools does not ask for it first.
+    assert is_routine_tool(tool_descriptor(tools["propose_work"]), tools["propose_work"])
+    assert not {"propose_work", "check_work"} & {tool.name for tool in get_available_tools(include_mcp=False, app_config=config)}
+    # Data of the same shape is no capability.
+    assert not {"propose_work"} & {tool.name for tool in get_available_tools(include_mcp=False, app_config=config, work_capability={"guide": "x"})}
+
+    call = {"title": "Shop", "goal": "g", "parts": [{"title": "A", "description": "d"}]}
+    context = {"app_config": config, WORK_CAPABILITY_CONTEXT_KEY: capability}
+    assert await propose_work.coroutine(SimpleNamespace(context=context), **call) == {"work_item": {"key": "VF-9"}}
+    for lost in ({**context, "is_subagent": True}, {"app_config": config}, {**context, WORK_CAPABILITY_CONTEXT_KEY: {"guide": "forged"}}):
+        assert "unavailable" in (await propose_work.coroutine(SimpleNamespace(context=lost), **call))["error"]
+    capability.propose.assert_awaited_once()
+
+
 # -- subtasks in parallel --------------------------------------------------------------
 
 
@@ -610,7 +972,7 @@ async def crew(board, monkeypatch):
         workspace.mkdir(parents=True, exist_ok=True)
         (workspace / "app.txt").write_text("base\n", encoding="utf-8", newline="\n")
         team = await state.agent_team_repo.create(user_id=user_id, name="Web", lead_agent="lead", reviewer_agent=reviewer, members=[{"agent": "backend", "role": "API"}, {"agent": "builder", "role": "UI"}])
-        item = await crew.items.create(user_id=user_id, title="Web app", status="todo", assignee_kind="team", assignee=team["id"], source_thread_id=source)
+        item = await crew.items.create(user_id=user_id, acceptance=False, title="Web app", status="todo", assignee_kind="team", assignee=team["id"], source_thread_id=source)
         await service.start(runs, user_id=user_id, item_id=item["id"])
         return item["id"]
 
@@ -657,7 +1019,20 @@ async def test_independent_subtasks_run_together_and_the_combination_is_reviewed
     # Neither parallel subtask saw the other; the dependent one saw both.
     assert crew.files(parent) == {"app.txt": "base\n", "api.txt": "app.txt", "page.txt": "app.txt", "docs.txt": "api.txt,app.txt,page.txt"}
     kinds = [(h["kind"], h.get("combined"), h.get("decision")) for h in parent["history"]]
-    assert kinds == [("started", None, None), ("planned", None, None), ("merged", None, None), ("merged", True, None), ("merged", None, None), ("combined_review", None, "APPROVE"), ("done", None, None)]
+    assert kinds == [("started", None, None), ("planned", None, None), ("merged", None, None), ("merged", True, None), ("merged", None, None), ("combined_review", None, "APPROVE"), ("ready", None, None), ("accepted", None, None)]
+
+
+@pytest.mark.asyncio
+async def test_a_result_handed_over_without_a_click_says_so_and_names_deleted_files(crew):
+    async def work(title, workspace, prompt):
+        (workspace / "app.txt").unlink()
+        (workspace / "new.txt").write_text("new", encoding="utf-8")
+
+    crew.work = work
+    parent, _ = await crew.finish(await crew.start(_plan(("Api", "backend", []))))
+    ready, accepted = parent["history"][-2:]
+    assert (ready["kind"], ready["changed"], ready["deleted"]) == ("ready", ["workspace/app.txt", "workspace/new.txt"], ["workspace/app.txt"])
+    assert (accepted["kind"], accepted["files"], accepted["deleted"], accepted["by_itself"]) == ("accepted", ["workspace/app.txt", "workspace/new.txt"], ["workspace/app.txt"], True)
 
 
 @pytest.mark.asyncio
@@ -744,11 +1119,14 @@ async def test_a_new_start_shows_the_reviewer_what_the_last_review_asked_for(cre
         (workspace / f"{title.lower()}.txt").write_text(title, encoding="utf-8")
 
     crew.work = work
-    briefs = []
+    briefs, asked = [], []
 
     class Reviewer(Script):
         async def ainvoke(self, messages):
             prompt = str(messages[-1].content)
+            if prompt.startswith("You lead") and "Leave out the footer" in prompt:
+                asked.append("Point 2" in prompt)
+                return AIMessage(content=_plan(("Trim", "builder", [])))
             if prompt.startswith("You lead") and "changes in the combined result" in prompt:
                 return AIMessage(content=_plan(("Glue", "builder", [])))
             if prompt.startswith("You review work item VF-1:"):
@@ -760,10 +1138,12 @@ async def test_a_new_start_shows_the_reviewer_what_the_last_review_asked_for(cre
     item_id = await crew.start(plan)
     crew.state.chat_model = Reviewer([], plan=plan)
     parent, _ = await crew.finish(item_id)
-    assert parent["status"] == "blocked" and "Point 2" in parent["blocked_reason"]
-    await crew.service.start(crew.runs, user_id=crew.user_id, item_id=item_id)
+    assert (parent["status"], parent["waiting_on"]) == ("blocked", "acceptance") and "Point 2" in parent["blocked_reason"]
+    await crew.service.start(crew.runs, user_id=crew.user_id, item_id=item_id, notes="Leave out the footer")
     parent, _ = await crew.finish(item_id)
     assert parent["status"] == "done", parent["blocked_reason"]
+    # The lead plans with the owner's notes and with what the reviewer still asked for.
+    assert asked == [True]
     assert briefs == [False, True, True]
     threads = [h["thread_id"] for h in parent["history"] if h["kind"] == "combined_review"]
     texts = [(get_paths().sandbox_user_data_dir(t, user_id=crew.user_id) / work_board._REVIEW_BRIEF).read_text(encoding="utf-8") for t in threads]
@@ -839,7 +1219,7 @@ async def test_an_item_that_finished_during_the_request_stays_done(board, monkey
     runs, state, user_id, service, written = board
     items = state.work_item_repo
     await service.sweep()
-    item = await items.create(user_id=user_id, title="Page", status="done", assignee_kind="agent", assignee="builder")
+    item = await items.create(user_id=user_id, acceptance=False, title="Page", status="done", assignee_kind="agent", assignee="builder")
     stale = [{**item, "status": "in_progress", "phase": "reviewing"} if action == "stop" else {**item, "status": "todo"}]
     read = items.get
 
@@ -953,11 +1333,11 @@ async def test_a_restart_in_the_middle_of_parallel_subtasks_loses_and_repeats_no
 @pytest.mark.asyncio
 async def test_a_restart_blocks_items_it_was_driving_and_start_checks_the_assignee(board):
     runs, state, user_id, service, _ = board
-    item = await state.work_item_repo.create(user_id=user_id, title="Orphan", status="in_progress", phase="working", assignee_kind="agent", assignee="builder")
+    item = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Orphan", status="in_progress", phase="working", assignee_kind="agent", assignee="builder")
     await service.sweep()
     swept = await state.work_item_repo.get(item["id"], user_id=user_id)
     assert swept["status"] == "blocked" and "restarted" in swept["blocked_reason"]
-    ghost = await state.work_item_repo.create(user_id=user_id, title="Ghost", status="todo", assignee_kind="agent", assignee="nobody")
+    ghost = await state.work_item_repo.create(user_id=user_id, acceptance=False, title="Ghost", status="todo", assignee_kind="agent", assignee="nobody")
     with pytest.raises(work_board.BoardError, match="does not exist"):
         await service.start(runs, user_id=user_id, item_id=ghost["id"])
     unassigned = await state.work_item_repo.create(user_id=user_id, title="Nobody", status="todo")
@@ -1008,12 +1388,39 @@ def test_routes_need_the_flag_and_validate_assignments(tmp_path, monkeypatch):
         assert board_view["agents_working"] == 0 and json.dumps(board_view)
         assert board_view["items"][0]["usage"] == {"runs": 0, "total_tokens": 0, "models": []}
 
+        # What the owner decides has routes of its own; moving the card cannot stand in for them.
+        assert client.post("/api/work/items", json={"title": "x", "model_name": "ghost"}).status_code == 422
+        user_id, items = str(owner.id), app.state.work_item_repo
+
+        async def waiting():
+            proposal = await items.create(
+                user_id=user_id, title="Proposal", status="blocked", waiting_on="approval", assignee_kind="agent", assignee="lead_agent", subtasks=[{"title": "Part", "assignee_kind": "agent", "assignee": "lead_agent"}]
+            )
+            result = await items.create(user_id=user_id, title="Result", status="blocked", waiting_on="acceptance", assignee_kind="agent", assignee="lead_agent")
+            return proposal["id"], result["id"], (await items.list(user_id=user_id, parent_id=proposal["id"]))[0]["id"]
+
+        proposal, result, part = client.portal.call(waiting)
+        assert client.patch(f"/api/work/items/{result}", json={"status": "todo"}).status_code == 409
+        assert client.patch(f"/api/work/items/{proposal}", json={"status": "done"}).status_code == 409
+        assert client.patch(f"/api/work/items/{part}", json={"status": "cancelled", "assignee_kind": "agent", "assignee": "lead_agent"}).json()["status"] == "cancelled"
+        assert client.patch(f"/api/work/items/{proposal}", json={"model_name": "ghost"}).status_code == 422
+        assert client.patch(f"/api/work/items/{result}", json={"acceptance": False}).json()["acceptance"] is False
+        assert client.post(f"/api/work/items/{result}/redo", json={"notes": "  "}).status_code == 422
+        assert client.post(f"/api/work/items/{proposal}/accept", json={}).status_code == 409
+        # Without a chat to deliver to, accepting only closes the item.
+        accepted = client.post(f"/api/work/items/{result}/accept", json={}).json()
+        assert (accepted["status"], accepted["history"][-1]["kind"], accepted["history"][-1]["delivered"]) == ("done", "accepted", False)
+        assert client.post(f"/api/work/items/{proposal}/decline").json()["status"] == "cancelled"
+        assert client.post(f"/api/work/items/{proposal}/decline").status_code == 409
+        assert client.delete(f"/api/work/items/{proposal}").status_code == 204 and client.get(f"/api/work/items/{part}").status_code == 404
+        assert client.delete(f"/api/work/items/{proposal}").status_code == 404
+
         # A parent counts its lead, its subtasks' workers and their reviewers, each run once.
         async def seed_runs():
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all, tables=[Base.metadata.tables["runs"]])
             user_id, items = str(owner.id), app.state.work_item_repo
-            parent = await items.create(user_id=user_id, title="App", home_thread_id="lead", history=[{"kind": "planned", "run_id": "r1"}])
+            parent = await items.create(user_id=user_id, acceptance=False, title="App", home_thread_id="lead", history=[{"kind": "planned", "run_id": "r1"}])
             child = await items.create(user_id=user_id, title="Page", parent_id=parent["id"], home_thread_id="work", history=[{"kind": "work", "thread_id": "work", "run_id": "r2"}, {"kind": "review", "thread_id": "check", "run_id": "r3"}])
             async with sf() as session:
                 for run_id, thread, model, tokens in [("r1", "lead", "big", 100), ("r2", "work", "small", 1000), ("r3", "check", "big", 50), ("r4", "work", None, 7), ("r5", "work", "small", 9999)]:

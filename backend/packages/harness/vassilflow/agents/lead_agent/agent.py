@@ -87,7 +87,7 @@ from vassilflow.runtime.checkpoint_mode import (
     frozen_checkpoint_channel_mode,
     inject_checkpoint_mode,
 )
-from vassilflow.runtime.context_keys import HARNESS_OVERLAY_CONTEXT_KEY, MCP_BROWSER_USER_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
+from vassilflow.runtime.context_keys import HARNESS_OVERLAY_CONTEXT_KEY, MCP_BROWSER_USER_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY, WORK_CAPABILITY_CONTEXT_KEY
 from vassilflow.scheduler.runtime import SCHEDULER_CAPABILITY_CONTEXT_KEY, is_scheduler_capability
 from vassilflow.skills.storage.skill_storage import SkillStorage, validate_injected_skill_storage
 from vassilflow.skills.types import Skill
@@ -1211,6 +1211,9 @@ def _assemble_lead_agent(
     scheduler_capability = runtime_context.get(SCHEDULER_CAPABILITY_CONTEXT_KEY) if isinstance(runtime_context, Mapping) else None
     if is_bootstrap or cfg.get("is_subagent") or not is_scheduler_capability(scheduler_capability) or scheduler_capability.mode != interaction_policy.mode.value:
         scheduler_capability = None
+    work_capability = runtime_context.get(WORK_CAPABILITY_CONTEXT_KEY) if isinstance(runtime_context, Mapping) else None
+    if is_bootstrap or cfg.get("is_subagent") or wakeup or non_interactive:
+        work_capability = None
     agent_name = validate_agent_name(cfg.get("agent_name"))
 
     agent_authority = runtime_context.get(AGENT_AUTH_CONTEXT_KEY) if isinstance(runtime_context, Mapping) else None
@@ -1598,6 +1601,7 @@ def _assemble_lead_agent(
         include_conversation_reader=callable(cfg.get(CONVERSATION_READER_CONTEXT_KEY)) and not bool(cfg.get("is_subagent")),
         **({"mcp_browser_user": runtime_context[MCP_BROWSER_USER_CONTEXT_KEY]} if isinstance(runtime_context, Mapping) and runtime_context.get(MCP_BROWSER_USER_CONTEXT_KEY) and not cfg.get("is_subagent") else {}),
         **({"scheduler_capability": scheduler_capability} if scheduler_capability is not None else {}),
+        **({"work_capability": work_capability} if work_capability is not None else {}),
         app_config=resolved_app_config,
         chat_model=chat_model,
         include_computer_tools=(not bool(cfg.get("is_subagent")) and not is_bootstrap and interaction_policy.allows_clarification and supports_resume),

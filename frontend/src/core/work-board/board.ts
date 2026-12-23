@@ -1,11 +1,18 @@
 import type {
+  InboxEntry,
   ManualWorkItemStatus,
   WorkHistoryEntry,
   WorkItem,
+  WorkItemDetail,
   WorkItemPriority,
   WorkItemStatus,
+  WorkItemUpdatePayload,
   WorkUsage,
+  WorkWaitingOn,
 } from "./types";
+
+/** The built-in agent. It always exists and is not in the roster. */
+export const DEFAULT_AGENT = "lead_agent";
 
 /** The board's columns, left to right. Cancelled shows only when asked for. */
 export const BOARD_COLUMNS: readonly WorkItemStatus[] = [
@@ -50,6 +57,14 @@ const ACTIVE_PHASES = new Set([
 /** Fast polling while the board drives an item, none otherwise. */
 export const WORK_BOARD_ACTIVE_POLL_MS = 5000;
 
+/** The sidebar's inbox count refreshes calmly; board actions refresh it at once. */
+export const WORK_INBOX_POLL_MS = 30_000;
+
+/** The board with this item opened. */
+export function pathOfWorkItem(itemId: string): string {
+  return `/workspace/work?item=${encodeURIComponent(itemId)}`;
+}
+
 export type BoardFilter = "all" | "agents" | "teams" | "mine";
 
 export function isManualStatus(status: string): status is ManualWorkItemStatus {
@@ -77,31 +92,59 @@ export function workItemsRefetchInterval(
   return (items ?? []).some(isItemActive) ? WORK_BOARD_ACTIVE_POLL_MS : false;
 }
 
+/** What a blocked item waits for; null when it waits for nobody. */
+export function waitOf(
+  item: Pick<WorkItem, "status" | "waiting_on">,
+): WorkWaitingOn | null {
+  if (item.status !== "blocked") return null;
+  switch (item.waiting_on) {
+    case "approval":
+    case "acceptance":
+    case "subtask":
+      return item.waiting_on;
+    default:
+      return "user";
+  }
+}
+
+type MovableItem = Pick<
+  WorkItem,
+  "status" | "running" | "phase" | "parent_id" | "waiting_on"
+>;
+
 /**
  * Whether a card may be dropped on `target`. The server accepts only the
  * manual columns, refuses any edit while the item runs, and a subtask moves
- * with its parent.
+ * with its parent. A finished result is accepted, redone or dropped with its
+ * own buttons, and a proposal that never ran cannot count as done.
  */
-export function canDropOn(
-  item: Pick<WorkItem, "status" | "running" | "phase" | "parent_id">,
-  target: WorkItemStatus,
-): boolean {
+export function canDropOn(item: MovableItem, target: WorkItemStatus): boolean {
   if (item.parent_id) return false;
   if (!isManualStatus(target)) return false;
   if (item.status === target) return false;
+  const wait = waitOf(item);
+  if (wait === "acceptance") return false;
+  if (wait === "approval" && target === "done") return false;
   return !isItemActive(item);
 }
 
-/** Start needs a top-level, idle item in a startable column with an agent or team. */
-export function canStart(
-  item: Pick<
-    WorkItem,
-    "status" | "running" | "phase" | "parent_id" | "assignee_kind" | "assignee"
-  >,
-): boolean {
+/** Whether any column takes the card. */
+export function canDrag(item: MovableItem): boolean {
+  return MANUAL_STATUSES.some((status) => canDropOn(item, status));
+}
+
+type StartableItem = MovableItem & Pick<WorkItem, "assignee_kind" | "assignee">;
+
+/**
+ * Start needs a top-level, idle item in a startable column with an agent or
+ * team. Starting a proposal approves it; a result that waits for acceptance is
+ * accepted or redone instead.
+ */
+export function canStart(item: StartableItem): boolean {
   if (item.parent_id) return false;
   if (isItemActive(item)) return false;
   if (!["backlog", "todo", "blocked"].includes(item.status)) return false;
+  if (waitOf(item) === "acceptance") return false;
   return (
     (item.assignee_kind === "agent" || item.assignee_kind === "team") &&
     Boolean(item.assignee)
@@ -114,10 +157,33 @@ export function canStop(
   return !item.parent_id && isItemActive(item);
 }
 
-export function isWaitingForUser(
-  item: Pick<WorkItem, "status" | "waiting_on">,
-): boolean {
-  return item.status === "blocked" && item.waiting_on === "user";
+export interface WorkItemActionSet {
+  /** Approve a proposal and run it. */
+  approve: boolean;
+  /** Run an item that is not a proposal, or run it again. */
+  start: boolean;
+  stop: boolean;
+  /** Take over the result. */
+  accept: boolean;
+  /** Run again with the user's notes, or with the answer to a question. */
+  redo: boolean;
+  /** Drop a proposal or a result. */
+  decline: boolean;
+}
+
+/** What the user can do with an item in its present state. */
+export function itemActions(item: StartableItem): WorkItemActionSet {
+  const idle = !item.parent_id && !isItemActive(item);
+  const wait = idle ? waitOf(item) : null;
+  const startable = canStart(item);
+  return {
+    approve: startable && wait === "approval",
+    start: startable && wait !== "approval",
+    stop: canStop(item),
+    accept: wait === "acceptance",
+    redo: wait !== null && wait !== "approval",
+    decline: wait === "approval" || wait === "acceptance",
+  };
 }
 
 export function matchesBoardFilter(
@@ -197,11 +263,432 @@ export function positionAfter(column: readonly Pick<WorkItem, "position">[]) {
   return max + 1;
 }
 
-/** The changed-file paths of a history entry; malformed values count as none. */
-export function changedFiles(entry: Pick<WorkHistoryEntry, "changed">) {
-  return Array.isArray(entry.changed)
-    ? entry.changed.filter((path): path is string => typeof path === "string")
+/** The strings of a list; malformed values count as none. */
+export function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
     : [];
+}
+
+/** The changed-file paths of a history entry. */
+export function changedFiles(entry: Pick<WorkHistoryEntry, "changed">) {
+  return stringList(entry.changed);
+}
+
+/** `workspace/app.py` as the artifact routes name it. */
+export function artifactPathOfWorkFile(path: string): string {
+  return `/mnt/user-data/${path.replace(/^\/+/, "")}`;
+}
+
+function lastEntry(
+  history: readonly WorkHistoryEntry[] | null | undefined,
+  ...kinds: string[]
+): WorkHistoryEntry | null {
+  return (
+    [...(history ?? [])]
+      .reverse()
+      .find((entry) => kinds.includes(entry?.kind)) ?? null
+  );
+}
+
+/** Why an attempt was made. */
+export type WorkAttemptCause =
+  | "first"
+  /** The reviewer asked for changes. */
+  | "review"
+  /** The user asked for changes or answered a question. */
+  | "feedback"
+  /** Another part had changed the same files. */
+  | "conflict"
+  /** Started again without new notes. */
+  | "restart";
+
+export interface WorkAttempt {
+  number: number;
+  cause: WorkAttemptCause;
+  /** What the user or the board asked for before this attempt. */
+  causeNotes: string | null;
+  work: WorkHistoryEntry;
+  review: WorkHistoryEntry | null;
+  /** The entry that ended the attempt early: `blocked`, `stopped` or `interrupted`. */
+  ended: WorkHistoryEntry | null;
+}
+
+interface NextAttempt {
+  cause: WorkAttemptCause;
+  notes: string | null;
+}
+
+function readAttempts(history: readonly WorkHistoryEntry[] | null | undefined) {
+  const attempts: WorkAttempt[] = [];
+  let next: NextAttempt | null = null;
+  // False once something after the attempt shows that it was over, so that a
+  // stop of the following run is not counted against it.
+  let open = false;
+  for (const entry of history ?? []) {
+    const current = attempts.at(-1);
+    switch (entry?.kind) {
+      case "work":
+        attempts.push({
+          number: attempts.length + 1,
+          cause: next?.cause ?? (current ? "restart" : "first"),
+          causeNotes: next?.notes ?? null,
+          work: entry,
+          review: null,
+          ended: null,
+        });
+        next = null;
+        open = true;
+        break;
+      case "review":
+        if (current) current.review = entry;
+        if (entry.decision === "CHANGES") {
+          next = { cause: "review", notes: entry.notes ?? null };
+        }
+        break;
+      case "feedback":
+        next = { cause: "feedback", notes: entry.notes ?? null };
+        open = false;
+        break;
+      case "merge_conflict":
+        next = { cause: "conflict", notes: entry.notes ?? null };
+        open = false;
+        break;
+      case "blocked":
+        if (current && open) current.ended = entry;
+        open = false;
+        break;
+      case "stopped":
+      case "interrupted":
+        // A decided review closes the attempt; this ended the next one.
+        if (current && open && !current.review?.decision) current.ended = entry;
+        open = false;
+        break;
+      case "started":
+      case "ready":
+      case "done":
+      case "accepted":
+        open = false;
+        break;
+    }
+  }
+  return { attempts, next };
+}
+
+/**
+ * The numbered attempts of one item, oldest first. An attempt starts at each
+ * `work` entry and takes in the review that followed, what led to it and what
+ * ended it early.
+ */
+export function workAttempts(
+  history: readonly WorkHistoryEntry[] | null | undefined,
+): WorkAttempt[] {
+  return readAttempts(history).attempts;
+}
+
+export interface OpenWorkAttempt {
+  number: number;
+  state: "working" | "reviewing";
+  /** Null while the attempt that is already listed is being reviewed. */
+  cause: WorkAttemptCause | null;
+  causeNotes: string | null;
+}
+
+/** The attempt that runs now; a run enters the history only when it ends. */
+export function openAttempt(
+  item: Pick<WorkItem, "phase" | "history">,
+): OpenWorkAttempt | null {
+  const { attempts, next } = readAttempts(item.history);
+  if (item.phase === "reviewing") {
+    const last = attempts.at(-1);
+    return last && !last.review
+      ? {
+          number: last.number,
+          state: "reviewing",
+          cause: null,
+          causeNotes: null,
+        }
+      : null;
+  }
+  if (item.phase !== "working") return null;
+  return {
+    number: attempts.length + 1,
+    state: "working",
+    cause: next?.cause ?? (attempts.length > 0 ? "restart" : "first"),
+    causeNotes: next?.notes ?? null,
+  };
+}
+
+/**
+ * The parts of an item that somebody works on: its subtasks, without those a
+ * new plan or the user dropped, or the item itself when it has none.
+ */
+export function workParts(item: WorkItemDetail): WorkItem[] {
+  const parts = item.subtasks.filter((part) => part.status !== "cancelled");
+  return parts.length > 0 ? parts : [item];
+}
+
+export interface PartOrder {
+  /** The unfinished siblings this part waits for, without implied ones. */
+  after: WorkItem[];
+  /** Open siblings that may run at the same time. */
+  together: WorkItem[];
+}
+
+/** When a part runs, relative to the open `siblings` (listed in their order). */
+export function partOrder(
+  part: WorkItem,
+  siblings: readonly WorkItem[],
+): PartOrder {
+  const direct = (item: WorkItem): string[] =>
+    Array.isArray(item.depends_on)
+      ? item.depends_on
+      : siblings
+          .slice(
+            0,
+            Math.max(
+              0,
+              siblings.findIndex((s) => s.id === item.id),
+            ),
+          )
+          .map((s) => s.id);
+  const byId = new Map(siblings.map((item) => [item.id, item]));
+  const cache = new Map<string, Set<string>>();
+  const allBefore = (item: WorkItem): Set<string> => {
+    const known = cache.get(item.id);
+    if (known) return known;
+    const found = new Set<string>();
+    // Set before the walk, so that a malformed cycle ends.
+    cache.set(item.id, found);
+    for (const id of direct(item)) {
+      const before = byId.get(id);
+      if (!before) continue;
+      found.add(id);
+      for (const other of allBefore(before)) found.add(other);
+    }
+    return found;
+  };
+  const isOpen = (item: WorkItem) =>
+    item.status !== "done" && item.status !== "cancelled";
+  if (!isOpen(part)) return { after: [], together: [] };
+  const mine = allBefore(part);
+  const waits = siblings.filter((item) => mine.has(item.id) && isOpen(item));
+  return {
+    after: waits.filter(
+      (item) => !waits.some((other) => allBefore(other).has(item.id)),
+    ),
+    together: siblings.filter(
+      (item) =>
+        item.id !== part.id &&
+        isOpen(item) &&
+        !mine.has(item.id) &&
+        !allBefore(item).has(part.id),
+    ),
+  };
+}
+
+/** What the user looks at before accepting a result. */
+export interface WorkResult {
+  files: string[];
+  /** Those of the files that the work deleted. */
+  deleted: string[];
+  /** What the agents wrote at the end, when no file holds the result. */
+  reports: { key: string; title: string; text: string }[];
+  /** The newest review, of the combined result or of a part. */
+  review: WorkHistoryEntry | null;
+  /** The host's verdict on the last attempt of each part that has one. */
+  checks: { key: string; verdict: string }[];
+}
+
+/**
+ * What the reviewer still asks for in a result that waits for acceptance; null
+ * when the reviewer approved it or there was none.
+ */
+export function openObjection(
+  item: Pick<WorkItem, "status" | "waiting_on" | "history">,
+): string | null {
+  if (waitOf(item) !== "acceptance") return null;
+  return lastEntry(item.history, "ready")?.objection ?? null;
+}
+
+export function workResult(item: WorkItemDetail): WorkResult {
+  const parts = workParts(item);
+  const reviews = [
+    lastEntry(item.history, "combined_review", "review"),
+    ...parts.map((part) => lastEntry(part.history, "review")),
+  ].filter((entry) => entry !== null);
+  // An item that did not wait for acceptance has no `ready` entry.
+  const last = lastEntry(item.history, "ready", "done");
+  const files = changedFiles(last ?? {});
+  return {
+    files,
+    deleted: stringList(last?.deleted),
+    reports:
+      files.length > 0
+        ? []
+        : parts.flatMap((part) => {
+            const text = lastEntry(part.history, "work")?.reply?.trim();
+            return text && (part === item || part.status === "done")
+              ? [{ key: part.key, title: part.title, text }]
+              : [];
+          }),
+    review: reviews.sort((a, b) => timeOf(b.at) - timeOf(a.at))[0] ?? null,
+    checks: parts.flatMap((part) => {
+      const verdict = lastEntry(part.history, "work")?.verdict;
+      return verdict ? [{ key: part.key, verdict }] : [];
+    }),
+  };
+}
+
+export interface WorkDelivery {
+  /** False when there was no chat to copy the files into. */
+  delivered: boolean;
+  files: string[];
+  /** Those of the files that were deleted in the chat. */
+  deleted: string[];
+  aside: string[];
+}
+
+/** What accepting the item handed over; null when nobody accepted it. */
+export function workDelivery(
+  item: Pick<WorkItem, "history">,
+): WorkDelivery | null {
+  const entry = lastEntry(item.history, "accepted");
+  return entry
+    ? {
+        delivered: entry.delivered === true,
+        files: stringList(entry.files),
+        deleted: stringList(entry.deleted),
+        aside: stringList(entry.aside),
+      }
+    : null;
+}
+
+export interface ProposalPartDraft {
+  id: string;
+  key: string;
+  title: string;
+  description: string;
+  agent: string | null;
+  model: string | null;
+  reviewer: string | null;
+  removed: boolean;
+}
+
+/** What the user can change about a proposal before approving it. */
+export interface ProposalDraft {
+  title: string;
+  description: string;
+  acceptance: boolean;
+  model: string | null;
+  reviewer: string | null;
+  /** The worker of a proposal without parts; null when the parts name theirs. */
+  agent: string | null;
+  parts: ProposalPartDraft[];
+}
+
+export function proposalDraft(item: WorkItemDetail): ProposalDraft {
+  const parts = item.subtasks.filter((part) => part.status !== "cancelled");
+  const reviewers = new Set(parts.map((part) => part.reviewer_agent));
+  return {
+    title: item.title,
+    description: item.description,
+    acceptance: item.acceptance,
+    model: item.model_name,
+    reviewer:
+      item.reviewer_agent ??
+      (reviewers.size === 1 ? ([...reviewers][0] ?? null) : null),
+    agent:
+      parts.length === 0 && item.assignee_kind === "agent"
+        ? item.assignee
+        : null,
+    parts: parts.map((part) => ({
+      id: part.id,
+      key: part.key,
+      title: part.title,
+      description: part.description,
+      agent: part.assignee_kind === "agent" ? part.assignee : null,
+      model: part.model_name,
+      reviewer: part.reviewer_agent,
+      removed: false,
+    })),
+  };
+}
+
+/** The reviewer is one choice for the whole proposal, parts included. */
+export function withReviewer(
+  draft: ProposalDraft,
+  reviewer: string | null,
+): ProposalDraft {
+  return {
+    ...draft,
+    reviewer,
+    parts: draft.parts.map((part) => ({ ...part, reviewer })),
+  };
+}
+
+export interface WorkItemPatch {
+  itemId: string;
+  payload: WorkItemUpdatePayload;
+}
+
+/** The changes between two drafts as one PATCH per changed item. */
+export function proposalPatches(
+  itemId: string,
+  before: ProposalDraft,
+  after: ProposalDraft,
+): WorkItemPatch[] {
+  const own: WorkItemUpdatePayload = {};
+  if (after.title.trim() !== before.title) own.title = after.title.trim();
+  if (after.description.trim() !== before.description.trim()) {
+    own.description = after.description.trim();
+  }
+  if (after.acceptance !== before.acceptance) own.acceptance = after.acceptance;
+  if (after.model !== before.model) own.model_name = after.model;
+  if (after.reviewer !== before.reviewer) own.reviewer_agent = after.reviewer;
+  if (after.agent && after.agent !== before.agent) {
+    own.assignee_kind = "agent";
+    own.assignee = after.agent;
+  }
+  const patches: WorkItemPatch[] = [{ itemId, payload: own }];
+  for (const part of after.parts) {
+    const old = before.parts.find((other) => other.id === part.id);
+    if (!old || old.removed) continue;
+    const payload: WorkItemUpdatePayload = {};
+    if (part.removed) {
+      payload.status = "cancelled";
+    } else {
+      if (part.title.trim() !== old.title) payload.title = part.title.trim();
+      if (part.description.trim() !== old.description.trim()) {
+        payload.description = part.description.trim();
+      }
+      if (part.agent && part.agent !== old.agent) {
+        payload.assignee_kind = "agent";
+        payload.assignee = part.agent;
+      }
+      if (part.model !== old.model) payload.model_name = part.model;
+      if (part.reviewer !== old.reviewer) {
+        payload.reviewer_agent = part.reviewer;
+      }
+    }
+    patches.push({ itemId: part.id, payload });
+  }
+  return patches.filter(({ payload }) => Object.keys(payload).length > 0);
+}
+
+/** The chats whose work waits for the user. */
+export function threadsWithWaitingWork(
+  entries: readonly Pick<InboxEntry, "kind" | "source_thread_id">[],
+): string[] {
+  return [
+    ...new Set(
+      entries.flatMap((entry) =>
+        entry.kind === "work_item" && entry.source_thread_id
+          ? [entry.source_thread_id]
+          : [],
+      ),
+    ),
+  ];
 }
 
 /** "52K"; malformed counts read as zero. */
@@ -313,6 +800,40 @@ export function matchesRosterQuery(
   return [agent.name, agent.display_name, agent.description].some((value) =>
     (value ?? "").toLowerCase().includes(needle),
   );
+}
+
+/**
+ * A blocked subtask and the item that waits for it are one thing to do. The
+ * item stays, where the user acts, with the subtask's question. Both entries
+ * name the session of the subtask, which is what ties them together.
+ */
+export function mergeSubtaskEntries(
+  entries: readonly InboxEntry[],
+): InboxEntry[] {
+  const merged = new Map<InboxEntry, string | null>();
+  const parents = entries.filter(
+    (entry) => entry.kind === "work_item" && entry.waiting_on === "subtask",
+  );
+  const dropped = new Set<InboxEntry>();
+  for (const parent of parents) {
+    const child = entries.find(
+      (entry) =>
+        entry.kind === "work_item" &&
+        entry.waiting_on !== "subtask" &&
+        Boolean(entry.thread_id) &&
+        entry.thread_id === parent.thread_id,
+    );
+    if (!child) continue;
+    dropped.add(child);
+    merged.set(parent, child.reason ?? parent.reason);
+  }
+  return entries
+    .filter((entry) => !dropped.has(entry))
+    .map((entry) =>
+      merged.has(entry)
+        ? { ...entry, reason: merged.get(entry) ?? null }
+        : entry,
+    );
 }
 
 /** Inbox entries newest first; entries without a time go last. */

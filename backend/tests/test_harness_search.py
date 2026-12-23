@@ -812,6 +812,7 @@ async def test_an_accepted_result_enters_the_conversation_as_files_and_a_turn(st
 
 @pytest.mark.asyncio
 async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_it(runtime, monkeypatch):  # noqa: F811
+    from app.gateway import conversation_delivery
     from app.gateway import harness_search as module
     from vassilflow.runtime import ConflictError
 
@@ -826,7 +827,7 @@ async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_i
 
     stale = await _finished(service, user_id, source, files=changes)
     page.write_text("<p>edited by hand</p>", encoding="utf-8")
-    with pytest.raises(module.DeliveryConflictError) as conflict:
+    with pytest.raises(conversation_delivery.DeliveryConflictError) as conflict:
         await service.deliver(request, user_id, stale, "agg1")
     assert conflict.value.files == ["workspace/index.html"] and page.read_text(encoding="utf-8") == "<p>edited by hand</p>"
     assert not (data / "workspace" / "new.html").exists() and "decision" not in service.get(user_id, stale)
@@ -842,7 +843,7 @@ async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_i
     config.work_board.enabled = True
     entries = (await inbox.__wrapped__(request, config))["entries"]
     assert [(e["kind"], e["id"], e["title"], e["thread_id"]) for e in entries] == [("harness_result", fresh, "Build the page", source)]
-    with pytest.raises(module.ResultUnavailableError, match="no result"):
+    with pytest.raises(conversation_delivery.ResultUnavailableError, match="no result"):
         await service.deliver(request, user_id, fresh, "inv1")
     busy = await runs.start(thread_id=source, input={"messages": [{"role": "user", "content": "wait"}]})
     await asyncio.wait_for(entered.wait(), 10)
@@ -850,7 +851,7 @@ async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_i
         await service.deliver(request, user_id, fresh, "agg1")
     await runs.cancel_and_drain(thread_id=source, run_id=busy.run_id)
 
-    build = module.build_thread_checkpoint_state_mutation_accessor
+    build = conversation_delivery.build_thread_checkpoint_state_mutation_accessor
 
     async def broken(*args, **kwargs):
         accessor, config = await build(*args, **kwargs)
@@ -858,7 +859,7 @@ async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_i
         return SimpleNamespace(aget=accessor.aget, aget_metadata=accessor.aget_metadata, aupdate=failing), config
 
     with monkeypatch.context() as patch:
-        patch.setattr(module, "build_thread_checkpoint_state_mutation_accessor", broken)
+        patch.setattr(conversation_delivery, "build_thread_checkpoint_state_mutation_accessor", broken)
         with pytest.raises(RuntimeError, match="is down"):
             await service.deliver(request, user_id, fresh, "agg1")
     # The agent never learned about the files, so they are as before.
@@ -871,7 +872,7 @@ async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_i
         return await build(*args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(module, "build_thread_checkpoint_state_mutation_accessor", leave)
+        patch.setattr(conversation_delivery, "build_thread_checkpoint_state_mutation_accessor", leave)
         with pytest.raises(asyncio.CancelledError):
             await writing
     assert page.read_text(encoding="utf-8") == "<p>better</p>" and service.get(user_id, fresh)["decision"]["action"] == "accepted"
@@ -880,7 +881,7 @@ async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_i
     # The conversation was deleted meanwhile: it does not come back, and nothing waits for a decision.
     late = await _finished(service, user_id, source, files={"workspace/late.html": "late"})
     await state.thread_store.delete(source, user_id=user_id)
-    with pytest.raises(module.ResultUnavailableError, match="was deleted"):
+    with pytest.raises(conversation_delivery.ResultUnavailableError, match="was deleted"):
         await service.deliver(request, user_id, late, "agg1")
     assert not (data / "workspace" / "late.html").exists() and (await inbox.__wrapped__(request, config))["entries"] == []
 
@@ -889,6 +890,7 @@ async def test_a_result_is_refused_or_undone_when_the_conversation_cannot_take_i
 async def test_a_result_is_what_the_run_left_whatever_happens_to_its_thread(runtime):  # noqa: F811
     import shutil
 
+    from app.gateway import conversation_delivery
     from app.gateway import harness_search as module
     from vassilflow.config.paths import get_paths
 
@@ -908,13 +910,14 @@ async def test_a_result_is_what_the_run_left_whatever_happens_to_its_thread(runt
     # A result with a file missing is refused; the gap must not read as a deletion.
     broken = await _finished(service, user_id, source, files={"workspace/index.html": "<p>better</p>"})
     (service.store.experiment_dir(user_id, broken) / "results" / "agg1" / "workspace" / "index.html").unlink()
-    with pytest.raises(module.ResultUnavailableError, match="no longer complete"):
+    with pytest.raises(conversation_delivery.ResultUnavailableError, match="no longer complete"):
         await service.deliver(request, user_id, broken, "agg1")
     assert (data / "workspace" / "index.html").is_file()
 
 
 @pytest.mark.asyncio
 async def test_a_delivery_that_broke_off_is_completed_and_not_repeated(stores, monkeypatch):
+    from app.gateway import conversation_delivery
     from app.gateway import harness_search as module
 
     runs, state, request, _, _ = stores
@@ -925,11 +928,11 @@ async def test_a_delivery_that_broke_off_is_completed_and_not_repeated(stores, m
     service = module.HarnessSearchService()
     experiment_id = await _finished(service, user_id, source, files={"workspace/index.html": "<p>better</p>"})
     with monkeypatch.context() as patch:
-        patch.setattr(module, "write_history_seed", AsyncMock(side_effect=RuntimeError("event store is down")))
+        patch.setattr(conversation_delivery, "write_history_seed", AsyncMock(side_effect=RuntimeError("event store is down")))
         with pytest.raises(RuntimeError, match="is down"):
             await service.deliver(request, user_id, experiment_id, "agg1")
     # The agent has the turn, so only the same result can still be accepted.
-    with pytest.raises(module.ResultUnavailableError, match="Accept it again"):
+    with pytest.raises(conversation_delivery.ResultUnavailableError, match="Accept it again"):
         await service.decline(user_id, experiment_id)
     page = data / "workspace" / "index.html"
     page.write_text("<p>edited since</p>", encoding="utf-8")

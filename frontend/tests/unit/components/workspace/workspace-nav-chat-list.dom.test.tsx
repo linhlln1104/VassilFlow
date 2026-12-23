@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 const mocks = rs.hoisted(() => ({
   agentsEnabled: { value: true },
   user: { value: null as { permissions: string[] } | null },
+  board: { value: false },
+  inbox: { value: undefined as { entries: unknown[] } | undefined },
   settings: {
     value: {
       navLayout: {
@@ -49,6 +51,18 @@ rs.mock("@/components/workspace/nav-gate", () => ({
   useNavGateContext: () => ({
     user: mocks.user.value,
     staticMode: false,
+    workBoard: mocks.board.value,
+  }),
+}));
+rs.mock("@/core/auth/AuthProvider", () => ({
+  useAuth: () => ({ user: mocks.user.value }),
+}));
+rs.mock("@/core/features/hooks", () => ({
+  useWorkBoardFeature: () => ({ enabled: mocks.board.value }),
+}));
+rs.mock("@/core/work-board/hooks", () => ({
+  useWorkInbox: ({ enabled }: { enabled: boolean }) => ({
+    data: enabled ? mocks.inbox.value : undefined,
   }),
 }));
 rs.mock("@/core/settings/hooks", () => ({
@@ -57,6 +71,7 @@ rs.mock("@/core/settings/hooks", () => ({
 
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { NAV_ITEMS } from "@/components/workspace/nav-registry";
+import { WorkInboxProvider } from "@/components/workspace/work-board/work-inbox-status";
 import { WorkspaceNavChatList } from "@/components/workspace/workspace-nav-chat-list";
 import { enUS } from "@/core/i18n/locales/en-US";
 import { OPEN_SEARCH_EVENT } from "@/core/search/api";
@@ -66,7 +81,9 @@ const runsReader = { permissions: ["runs:read"] };
 function renderNav() {
   return render(
     <SidebarProvider>
-      <WorkspaceNavChatList />
+      <WorkInboxProvider>
+        <WorkspaceNavChatList />
+      </WorkInboxProvider>
     </SidebarProvider>,
   );
 }
@@ -86,6 +103,8 @@ beforeEach(() => {
   switchableEntry.disabledReason = (t) => t.sidebar.featureDisabledTooltip;
   mocks.agentsEnabled.value = true;
   mocks.user.value = null;
+  mocks.board.value = false;
+  mocks.inbox.value = undefined;
   mocks.settings.value = {
     navLayout: {
       version: 1,
@@ -294,4 +313,27 @@ test("closes the mobile drawer for a plain click on a More link", async () => {
   fireEvent.click(await openMoreAgentsLink());
 
   expect(screen.getByTestId("mobile-open").textContent).toBe("false");
+});
+
+test("counts what waits for the user on the Inbox entry", () => {
+  mocks.user.value = runsReader;
+  mocks.settings.value = {
+    navLayout: { version: 1, primary: ["inbox"], more: [] },
+  };
+  mocks.inbox.value = { entries: [{ kind: "thread" }, { kind: "work_item" }] };
+  renderNav();
+  // A server without the board is not asked and shows neither.
+  expect(menuLabels()).not.toContain(enUS.sidebar.inbox);
+  expect(screen.queryByTestId("work-inbox-count")).toBeNull();
+  cleanup();
+
+  mocks.board.value = true;
+  renderNav();
+  const count = screen.getByTestId("work-inbox-count");
+  expect(count.textContent).toContain(enUS.workBoard.inbox.count(2));
+  cleanup();
+
+  mocks.inbox.value = { entries: [] };
+  renderNav();
+  expect(screen.queryByTestId("work-inbox-count")).toBeNull();
 });

@@ -7,13 +7,23 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import case, column, select, table, text, update
+from sqlalchemy import case, column, or_, select, table, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
 from vassilflow.persistence.coordination.model import CoordinationAssignmentRow
 from vassilflow.persistence.json_compat import json_match
-from vassilflow.persistence.thread_meta.base import PROJECT_FILTER_UNSET, THREAD_ARCHIVED_METADATA_KEY, THREAD_PINNED_METADATA_KEY, THREAD_PROJECT_METADATA_KEY, InvalidMetadataFilterError, ThreadMetaStore, _ProjectFilterUnset
+from vassilflow.persistence.thread_meta.base import (
+    BOARD_THREAD_ROLES,
+    PROJECT_FILTER_UNSET,
+    THREAD_ARCHIVED_METADATA_KEY,
+    THREAD_BOARD_ROLE_METADATA_KEY,
+    THREAD_PINNED_METADATA_KEY,
+    THREAD_PROJECT_METADATA_KEY,
+    InvalidMetadataFilterError,
+    ThreadMetaStore,
+    _ProjectFilterUnset,
+)
 from vassilflow.persistence.thread_meta.model import ThreadMetaRow
 from vassilflow.runtime.user_context import AUTO, _AutoSentinel, resolve_user_id
 from vassilflow.utils.time import coerce_iso
@@ -246,6 +256,9 @@ class ThreadMetaRepository(ThreadMetaStore):
             stmt = stmt.where(ThreadMetaRow.status == status)
         if exclude_managed_workers:
             stmt = stmt.where(~ThreadMetaRow.thread_id.in_(select(CoordinationAssignmentRow.thread_id)))
+            # A thread without the key compares to NULL, so the match is counted instead of negated.
+            board = or_(*(json_match(ThreadMetaRow.metadata_json, THREAD_BOARD_ROLE_METADATA_KEY, role) for role in BOARD_THREAD_ROLES))
+            stmt = stmt.where(case((board, 1), else_=0) == 0)
 
         if metadata:
             applied = 0

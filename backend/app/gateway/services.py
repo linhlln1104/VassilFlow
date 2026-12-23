@@ -114,6 +114,7 @@ from vassilflow.runtime.context_keys import (
     PROJECT_CONTEXT_KEY,
     PROJECT_TEST_CONTEXT_KEY,
     STEP_ROLE_CONTEXT_KEY,
+    WORK_CAPABILITY_CONTEXT_KEY,
 )
 from vassilflow.runtime.events.message_identity import MESSAGE_SEQ_KEY
 from vassilflow.runtime.goal import goal_thread_lock
@@ -1316,6 +1317,7 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: frozenset[str] = (
             PROJECT_TEST_CONTEXT_KEY,
             PRIVATE_WORKSPACE_CONTEXT_KEY,
             STEP_ROLE_CONTEXT_KEY,
+            WORK_CAPABILITY_CONTEXT_KEY,
             HARNESS_OVERLAY_CONTEXT_KEY,
             MODEL_ROUTING_CONTEXT_KEY,
             COORDINATION_WORKER_CONTEXT_KEY,
@@ -3340,6 +3342,23 @@ async def start_run_reporting_reuse(
                 except Exception:
                     logger.warning("Scheduler tool capability is unavailable for this run", exc_info=True)
             execution_context = replace(run_ctx, scheduler_capability=scheduler_capability) if scheduler_capability is not None else run_ctx
+            if getattr(getattr(run_ctx.app_config, "work_board", None), "enabled", False) is True:
+                from app.gateway.work_proposals import prepare_work_capability
+
+                try:
+                    work_capability = await prepare_work_capability(
+                        request,
+                        user=user,
+                        thread_id=thread_id,
+                        agent_name=scope_assistant_id,
+                        model_name=model_name,
+                        interaction_policy=resolve_run_interaction_policy(config),
+                        app_config=run_ctx.app_config,
+                    )
+                except Exception:
+                    logger.warning("Proposing work items is unavailable for this run", exc_info=True)
+                else:
+                    execution_context = replace(execution_context, work_capability=work_capability)
             artifact_imports = getattr(request.state, "extension_artifact_imports", None)
             artifact_lifetime = None
             if artifact_imports:

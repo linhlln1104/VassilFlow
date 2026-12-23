@@ -5,25 +5,26 @@ import { getToolCalls } from "@/core/messages/tool-calls";
 import {
   areStreamMetadataSnapshotsEqual,
   extractContentFromMessage,
-  extractTextFromMessage,
   extractReasoningContentFromMessage,
+  extractTextFromMessage,
   findToolCallResult,
+  getAssistantTurnCopyData,
+  getAssistantTurnUsageMessages,
   getBranchableAssistantGroupIds,
   getLatestEditableTurn,
   getMessageCopyData,
   getMessageEditText,
-  getAssistantTurnCopyData,
-  getAssistantTurnUsageMessages,
   getMessageGroups,
-  getStreamMetadataSnapshot,
   getStreamingMessageLookup,
+  getStreamMetadataSnapshot,
   hasContent,
   hasPresentFiles,
-  hasToolCalls,
   hasReasoning,
+  hasToolCalls,
   hasVisibleProcessingSteps,
   isAssistantMessageGroupStreaming,
   isHiddenFromUIMessage,
+  newestWorkProposals,
   parseUploadedFiles,
   SCHEDULED_ORIGIN_KEY,
   scheduledOriginOf,
@@ -2703,4 +2704,90 @@ test("promotes any structured human-input tool result to a standalone card group
     "assistant:clarification",
   ]);
   expect(groups[1]?.messages).toEqual([messages[1]]);
+});
+
+describe("work proposal groups", () => {
+  const propose = (id: string, payload: unknown) =>
+    [
+      {
+        id: `ai-${id}`,
+        type: "ai",
+        content: "",
+        tool_calls: [{ id, name: "propose_work", args: { title: "Report" } }],
+      },
+      {
+        id: `tool-${id}`,
+        type: "tool",
+        name: "propose_work",
+        tool_call_id: id,
+        content: JSON.stringify(payload),
+      },
+    ] as Message[];
+  const proposed = (id: string, title: string) => ({
+    work_item: { id, key: "VF-1", title },
+    state: "waits for the user's approval",
+  });
+  const human = (id: string) =>
+    ({ id, type: "human", content: "Plan the report" }) as Message;
+  const reply = (id: string) =>
+    ({ id, type: "ai", content: "Here is my plan." }) as Message;
+
+  test("a proposal yields a card group before the answer", () => {
+    const groups = getMessageGroups([
+      human("h"),
+      ...propose("c1", proposed("item", "Report")),
+      reply("r"),
+    ]);
+    expect(groups.map((group) => group.type)).toEqual([
+      "human",
+      "assistant:processing",
+      "assistant:work-proposal",
+      "assistant",
+    ]);
+    const card = groups[2];
+    expect(card?.type === "assistant:work-proposal" && card.proposal).toEqual({
+      id: "item",
+      key: "VF-1",
+      title: "Report",
+    });
+  });
+
+  test("a refused proposal yields no card", () => {
+    const groups = getMessageGroups([
+      human("h"),
+      ...propose("c1", { error: "Give at least one part" }),
+      reply("r"),
+    ]);
+    expect(groups.map((group) => group.type)).not.toContain(
+      "assistant:work-proposal",
+    );
+  });
+
+  test("only the newest card of an item is the live one", () => {
+    const groups = getMessageGroups([
+      human("h"),
+      ...propose("c1", proposed("item", "Report")),
+      reply("r"),
+      human("h2"),
+      ...propose("c2", proposed("item", "Short report")),
+      ...propose("c3", proposed("other", "Chart")),
+      reply("r2"),
+    ]);
+    const cards = groups.flatMap((group, index) =>
+      group.type === "assistant:work-proposal"
+        ? [[group.proposal.title, index] as const]
+        : [],
+    );
+    expect(cards.map(([title]) => title)).toEqual([
+      "Report",
+      "Short report",
+      "Chart",
+    ]);
+    expect(newestWorkProposals(groups)).toEqual(
+      new Map([
+        ["item", cards[1]![1]],
+        ["other", cards[2]![1]],
+      ]),
+    );
+  });
 });

@@ -1,9 +1,21 @@
 # Work board
 
-The work board lets a user hand work items to their custom agents and agent
-teams, and see where each item stands. A reviewer agent checks every result
-before it counts as done. It is off by default (`work_board.enabled: false`)
-and needs the database and the local sandbox.
+The work board lets a user hand work items to their agents and agent teams, and
+see where each item stands. The agent of a chat can propose such an item. A
+reviewer agent checks every result, and the user accepts it before it counts as
+done. It is off by default (`work_board.enabled: false`) and needs the database
+and the local sandbox.
+
+An item from a chat goes this way:
+
+1. The agent of the chat proposes the item with its parts, on a card. Nothing
+   runs.
+2. The user approves, edits or drops it.
+3. Each part is done by its agent and checked by the reviewer, on a private copy
+   of the chat's files. The reviewer sends a part back at most
+   `work_board.max_review_rounds` times.
+4. The user accepts the result, sends it back with notes, or drops it. Only an
+   accepted result changes the files of the chat.
 
 ## Columns
 
@@ -12,9 +24,13 @@ and needs the database and the local sandbox.
 | `backlog`, `todo` | the user |
 | `in_progress` | the board, while an agent works or a lead plans |
 | `in_review` | the board, while the reviewer agent reads the result |
-| `blocked` | the board, when the item needs the user |
-| `done` | the board after an approval, or the user |
-| `cancelled` | the user |
+| `blocked` ("Waiting for you") | the board, when the item needs the user |
+| `done` | the board when the user accepts the result, or the user |
+| `cancelled` | the user, also by dropping a proposal or a result |
+
+`waiting_on` says what a blocked item waits for: `approval` (a proposal),
+`acceptance` (a result), `user` (a question or an error), or `subtask` (one of
+its subtasks waits for the user).
 
 A card shows its key (`VF-<n>`, numbered per user), the assignee, the phase
 (`queued`, `working`, `reviewing`, `planning`, `replanning`, `subtask VF-n`, or
@@ -22,29 +38,94 @@ A card shows its key (`VF-<n>`, numbered per user), the assignee, the phase
 the models and tokens it has used so far, and for a team item the done count of
 its subtasks. Subtasks that a new plan replaced are not counted.
 
+## Proposals from a chat
+
+While the board is on, the agent of a chat has two more tools:
+
+- `propose_work` creates an item with one or more parts. Each part names its
+  agent, the parts it waits for, and a model if the user asked for one. The item
+  is `blocked` and waits for `approval`. The tool's description lists the user's
+  agents, their roles in teams, and the configured models. With `revises` the
+  agent changes a proposal of the same chat that still waits; its new parts
+  replace all old ones.
+- `check_work` reads the state of the items that came from this chat.
+
+There is no tool to approve, start, accept or delete. The user does that on the
+card, so text in a file or a web page cannot make agents run. For the same
+reason `propose_work` does not ask for [tool approval](CONFIGURATION.md#hitl-tool-approval).
+
+The Gateway grants these tools per run, only for a chat that a signed-in user
+runs in the browser. Runs from IM channels, schedules, extensions and API tokens
+do not get them, nor do the board's own sessions, so an agent that works on an
+item cannot create more work. A chat may have five proposals waiting at once.
+
+A proposal with several parts belongs to `lead_agent`, the default agent. Its
+parts are the plan, so no lead plans again before the first part starts. A
+proposal with one part is an item for that part's agent.
+
+### Which model a part runs on
+
+In this order: the agent's own model, the model of the part, the model of the
+item, the first model in `config.yaml`. A proposal gets the model of its chat.
+
+## The user accepts the result
+
+A finished item waits for `acceptance`. The user can:
+
+- **accept** it. The changed files go into the chat the item came from, and the
+  chat's agent gets a note with these files and the agents' reports. An item
+  without a chat, or whose chat was deleted, only becomes `done`.
+- **send it back with notes**. The notes reach the agent and the reviewer, and
+  the review rounds start from zero. For an item with subtasks the lead plans
+  subtasks for the notes; the finished ones stay. If a subtask is what waits, the
+  notes go to that subtask.
+- **drop** it. The item is `cancelled` and the chat stays as it is.
+
+A file that the user changed in the chat after the work started is never
+overwritten. Accepting then answers 409 with `code: files_changed` and the list
+of files. With `keep_both` the user's files stay and the agents' versions go to
+`outputs/<key>/` of the chat. A chat that is working on an answer refuses the
+delivery until it has finished.
+
+When the review rounds are used up and the reviewer still asks for changes, the
+result waits for the user as well, with the reviewer's points on the card. The
+user can take it as it is.
+
+`acceptance: false` on an item skips this step: the result is delivered as soon
+as the reviewer approves it. It still waits for the user when files clash or the
+reviewer has open points.
+
+## Sessions
+
+Agents work in threads of their own. These threads belong to their item: they
+are not in the chat list, the project's chats, the search or the `@` menu, and
+the card links to each of them. Deleting an item deletes its subtasks, these
+threads and their files. The chat the item came from stays.
+
 ## One item, one agent
 
-Assign the item to a custom agent and optionally a reviewer agent, and
+Assign the item to an agent and optionally a reviewer agent, and
 optionally name a source thread whose files the work starts from. Starting the
 item:
 
 1. creates the item's home thread, bound to the assigned agent, with a copy of
    the source thread's `workspace`, `uploads` and `outputs` (at most 5,000
-   files or 300 MB). The source thread is never written. A frozen copy of the
-   start stays on the host, so every review sees the whole change since then;
+   files or 300 MB). The source thread is not written before the user accepts
+   the result. A frozen copy of the start stays on the host, so every review
+   sees the whole change since then;
 2. runs the agent there with the item's title and description;
 3. copies the result to a new thread bound to the reviewer, with a brief that
    holds the task, the worker's final reply, the host's own `run.verification`
    checks, and every changed file with its diff;
-4. reads the reviewer's decision: `APPROVE` moves the item to `done`; `CHANGES`
-   sends the reviewer's notes to the worker as a new run on the same thread.
+4. reads the reviewer's decision: `APPROVE` ends the work; `CHANGES` sends the
+   reviewer's notes to the worker as a new run on the same thread.
 
-After `work_board.max_review_rounds` send-backs, or when a run pauses for the
-user, ends in error, or the reviewer gives no decision, the item goes to
-`blocked` with the reason. Answer in the thread if the agent asked something,
-then start the item again: it continues on the same home thread with the last
-review's notes. Without a reviewer an item is done when the worker run
-succeeds, unless the host's syntax checks failed.
+When a run pauses for the user, ends in error, or the reviewer gives no
+decision, the item goes to `blocked` with the reason. Answer on the card or in
+the item's panel. The item then continues on the same home thread with your
+answer and the last review's notes. Without a
+reviewer the work ends when the worker run succeeds, unless the host's syntax
+checks failed.
 
 ## Teams
 
@@ -100,23 +181,20 @@ After that, or with `0`, the subtask blocks the parent. Starting the parent
 again resumes at that subtask.
 
 If only the user can help, the lead asks instead of planning. The item is then
-blocked with the question. Answer in the item's home thread or edit the item's
-description, then start it again: the lead plans first, with the question and
-the current description in front of it.
+blocked with the question. Answer it on the card: the lead plans first, with the
+question, your answer and the item's description in front of it.
 
 Other blocks always wait for the user, because other subtasks would meet the
 same problem: an agent that asked a question, a provider error, a cancelled
 run, or a reviewer that gave no decision.
 
 A worker that asks a question ends its run without doing the work, so the board
-blocks the item with that question and skips the review. Add the answer to the
-item's description, or answer in the worker's thread, then start the item again
-(for a subtask, start its parent; its description also reaches the worker). The
-reviewer is shown what you wrote in the thread. There the agent goes on like in
-any chat, so it may ask for tool approvals: settle them before you start the
-item. When a run
-fails, the blocked reason names the model it ran on and the error. An agent
-without a model of its own runs on the first model in `config.yaml`.
+blocks the item with that question and skips the review. Answer on the card: the
+answer reaches the worker and the reviewer, also when a subtask asked. You can
+also answer in the worker's session and then start the item again; the reviewer
+is shown what you wrote there. In the session the agent goes on like in any
+chat, so it may ask for tool approvals: settle them before you start the item.
+When a run fails, the blocked reason names the model it ran on and the error.
 
 ## Models and tokens
 
@@ -166,8 +244,8 @@ anything, and says so in the prompt of the lead, the worker and the reviewer:
   project on `LocalSandboxProvider`.
 
 The lead then plans no subtask only to run something, and the reviewer does not
-send work back for a run that no agent can do. Such a result is `done` after
-reading alone: the notes name what was not run, and running it is up to you.
+send work back for a run that no agent can do. Such a result was only read: the
+notes name what was not run, and running it is up to you before you accept it.
 
 ### Reviews see the last review
 
@@ -193,6 +271,14 @@ roles. `GET /api/work/inbox` lists what waits on the user:
 
 ## Web interface
 
+A proposal is a card in the chat. It shows each part with its agent, model,
+reviewer, order and state, and has the buttons for the current step: **Approve
+and run**, **Edit** and **Drop** for a proposal, **Stop** while it runs, an answer
+box for a question, and **Accept result**, **Redo** and **Drop** for a result.
+Every attempt can be opened to read the reviewer's notes and to go to the
+session. The card reads its state from the board, so it stays current without a
+model call. A board session has a link back to its item.
+
 When `features.work_board` is true the sidebar shows **Work** and **Inbox**.
 The work pages share four tabs:
 
@@ -200,9 +286,9 @@ The work pages share four tabs:
   filters for agents, teams and your own items, a project filter, the number of
   agents working, and **New item**. A card can be dragged only into Backlog,
   To do, Done or Cancelled, and not while it runs. Clicking a card opens its
-  panel: Start or Start again, Stop, Delete, the blocked reason, the runs and
-  tokens per model, the subtasks, and the history with links to every worker and
-  reviewer thread.
+  panel: the same buttons as the card in the chat, Delete, the result, the runs
+  and tokens per model, the subtasks with their attempts, and the history with
+  links to every worker and reviewer session.
   `?item=<id>` opens a card directly.
 - **Agents** (`/workspace/work/agents`): the roster from `GET /api/work/agents`.
 - **Teams** (`/workspace/work/teams`): create, edit and delete teams.
@@ -234,7 +320,8 @@ The board refreshes every five seconds while any item is running.
   thread, and is blocked only after that. Files the old run still writes stay in
   the same private copy, so the next review sees them.
 - A started item keeps its assignee, because its workspace is bound to that
-  agent. Create a new item to reassign the work.
+  agent. Create a new item to reassign the work. Its subtasks that have not
+  started can still be reassigned.
 - A reviewer cannot write a test of its own. It can run the project's tests.
 - Every step is an ordinary run of the owner with the owner's permissions and
   the deployment's `model_policy`. A review round costs one more run of the

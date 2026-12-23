@@ -33,6 +33,7 @@ import { useNavLayout } from "@/core/settings/hooks";
 import { resolveNavLayout, type NavLayout } from "@/core/settings/nav-layout";
 
 import { NAV_ITEMS, type NavItemDefinition } from "./nav-registry";
+import { WorkInboxCount } from "./work-board/work-inbox-status";
 import { useWorkspaceSidebarExpanded } from "./workspace-sidebar-frame";
 
 // The drag-and-drop dialog pulls in @dnd-kit; keep it out of the first paint.
@@ -130,6 +131,7 @@ function NavItemButton({
       <Link className="text-muted-foreground" href={item.target.href}>
         <Icon />
         <span>{label}</span>
+        {item.key === "inbox" && <WorkInboxCount />}
       </Link>
     </SidebarMenuButton>
   );
@@ -219,6 +221,7 @@ function MoreNavItem({
       >
         <Icon />
         <span>{label}</span>
+        {item.key === "inbox" && <WorkInboxCount />}
       </Link>
     </DropdownMenuItem>
   );

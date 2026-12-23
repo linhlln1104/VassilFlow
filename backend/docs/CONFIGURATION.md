@@ -2665,8 +2665,10 @@ still has them loads, and they do nothing.
 `work_board` turns on the work board, agent teams, the agent roster and the
 inbox (`/api/work/*`, `features.work_board`). It is off by default, needs the
 database and the local sandbox, and runs `max_concurrent_items` items at a
-time. `max_review_rounds` bounds the reviewer's send-backs before an item is
-blocked for the user. `max_replans` (default 1) bounds how often per start a
+time. While it is on, the agent of a chat can propose work items; the user
+approves each one before anything runs, and accepts the result before its files
+reach the chat. `max_review_rounds` bounds the reviewer's send-backs before the
+item waits for the user. `max_replans` (default 1) bounds how often per start a
 team lead may split the open work again after a subtask failed. See [WORK_BOARD.md](WORK_BOARD.md).
 
 ## Harness settings in the web app
@@ -3196,6 +3198,10 @@ These runs cannot wait for an answer. Every other reviewed tool is refused there
 and the agent goes on without it. The work board shows which tools a step was
 refused. List a tool in `allow_tools` to let these runs use it.
 `non_interactive: allow` lifts the review for every tool in them.
+
+`propose_work` and `check_work` run without a card of their own. They start
+nothing: a proposed work item runs only after its owner approves it on the board
+or in the chat. List them in `tools` to review them as well.
 
 Built-in tools that only keep the run's own notes, such as `write_todos` and
 `task_note`, are reviewed too. List them in `allow_tools` to avoid a card for

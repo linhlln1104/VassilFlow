@@ -785,6 +785,16 @@ class TestThreadMetaRepository:
                     # A carried key is only valid while the project row exists.
                     assert await projects.get(membership, user_id="u1") is not None
 
+    @pytest.mark.anyio
+    async def test_agent_sessions_of_the_work_board_stay_out_of_the_chat_list(self, repo):
+        await repo.create("chat", user_id="u1", metadata={"title": "Mine"})
+        await repo.create("other-role", user_id="u1", metadata={"work_board_role": "mine", "work_board_item": "i1"})
+        for role in ("home", "review"):
+            await repo.create(role, user_id="u1", metadata={"work_board_role": role, "work_board_item": "i1"})
+        assert {t["thread_id"] for t in await repo.search(user_id="u1", exclude_managed_workers=True)} == {"chat", "other-role"}
+        assert len(await repo.search(user_id="u1", exclude_managed_workers=True, limit=1, offset=1)) == 1
+        assert len(await repo.search(user_id="u1")) == 4
+
 
 class TestJsonMatchCompilation:
     """Verify compiled SQL for both SQLite and PostgreSQL dialects."""

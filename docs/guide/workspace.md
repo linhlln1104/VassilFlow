@@ -143,6 +143,30 @@ If a background worker’s authorization expires, select **Renew authorization**
 in its panel or full conversation to resume sending messages and replying to
 requests.
 
+## Work items
+
+When the operator turns on the [work board](../../backend/docs/WORK_BOARD.md),
+you can hand larger tasks to your agents and decide at two points.
+
+1. **Ask in a chat.** For a task with several parts the agent shows a card with
+   the parts, who does each, on which model, and in which order. Nothing runs
+   yet. Approve it, edit it, drop it, or tell the agent what to change.
+2. **Watch or leave.** Agents work on their own copy of the chat's files, and a
+   reviewer agent checks every part. The card shows each attempt and why a
+   reviewer sent it back. Their sessions stay inside the work item and do not
+   appear in your chat list.
+3. **Decide on the result.** Accept it to put the files into the chat, send it
+   back with a note, or drop it. If you changed one of the files meanwhile, you
+   are told first: your version stays, and you can save the agents' version next
+   to it.
+
+**Work** in the sidebar shows all items as a board. Everything that needs you is
+in the column **Waiting for you** and in **Inbox**: proposals, results, questions
+and errors. Deleting an item also deletes its agents' sessions; the chat stays.
+
+You can also create an item yourself with **New item**. Turn off **Wait for me to
+accept the result** there if it may go into the chat without your approval.
+
 ## Customize the sidebar menu
 
 Open the **More** entry in the sidebar and choose **Customize menu**. Drag the

@@ -46,6 +46,7 @@ import { TodoList } from "@/components/workspace/todo-list";
 import { TokenUsageIndicator } from "@/components/workspace/token-usage-indicator";
 import { Tooltip } from "@/components/workspace/tooltip";
 import { useActiveGoal } from "@/components/workspace/use-active-goal";
+import { WorkSessionBackLink } from "@/components/workspace/work-board/work-session-back-link";
 import { WorkspaceSidebarTrigger } from "@/components/workspace/workspace-sidebar-trigger";
 import { iconForAgent, useAgent } from "@/core/agents";
 import { useAuth } from "@/core/auth/AuthProvider";
@@ -595,7 +596,8 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
                 </span>
               </div>
 
-              <div className="flex min-w-0 flex-1 items-center text-sm font-medium @max-xs/chat:min-w-20">
+              <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium @max-xs/chat:min-w-20">
+                <WorkSessionBackLink metadata={threadMetadata.data?.metadata} />
                 <ThreadTitle
                   threadId={threadId}
                   thread={thread}

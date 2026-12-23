@@ -437,3 +437,14 @@ async def test_create_with_project_id_fails_closed(store):
 
         # Membership moves report rejection (never a silent unassign).
         assert await store.set_project("t-plain", "p1") is False
+
+
+@pytest.mark.anyio
+@pytest.mark.no_auto_user
+async def test_agent_sessions_of_the_work_board_stay_out_of_the_chat_list(store):
+    with _as_user(USER_A):
+        await store.create("chat")
+        for role in ("home", "review"):
+            await store.create(role, metadata={"work_board_role": role, "work_board_item": "i1"})
+        assert [t["thread_id"] for t in await store.search(exclude_managed_workers=True)] == ["chat"]
+        assert len(await store.search()) == 3

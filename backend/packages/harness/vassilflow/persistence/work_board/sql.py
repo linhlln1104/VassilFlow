@@ -42,6 +42,8 @@ _ITEM_FIELDS = frozenset(
         "active",
         "review_round",
         "history",
+        "acceptance",
+        "model_name",
     }
 )
 _TEAM_FIELDS = frozenset({"name", "description", "lead_agent", "reviewer_agent", "members"})
@@ -65,31 +67,50 @@ class WorkItemRepository:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sf = session_factory
 
-    async def create(self, *, user_id: str, title: str, **fields: Any) -> dict[str, Any]:
+    @staticmethod
+    def _plan_rows(parent: WorkItemRow, subtasks: Sequence[Mapping[str, Any]], *, number: int, position: float, now: datetime) -> list[WorkItemRow]:
+        """Rows for a plan. ``after`` holds the 1-based numbers of the entries a subtask waits for."""
+        ids = [uuid.uuid4().hex for _ in subtasks]
+        rows = []
+        for index, entry in enumerate(subtasks, 1):
+            fields = {key: value for key, value in entry.items() if key != "after"}
+            after = entry.get("after")
+            rows.append(
+                WorkItemRow(
+                    id=ids[index - 1],
+                    user_id=parent.user_id,
+                    number=number + index,
+                    parent_id=parent.id,
+                    position=position + index,
+                    created_at=now,
+                    updated_at=now,
+                    depends_on=None if after is None else [ids[n - 1] for n in after],
+                    **{"project_id": parent.project_id, "priority": parent.priority, "status": "todo", "history": [], **fields},
+                )
+            )
+        return rows
+
+    @staticmethod
+    def _check_plan(subtasks: Sequence[Mapping[str, Any]]) -> None:
+        for fields in subtasks:
+            unknown = set(fields) - _ITEM_FIELDS - {"after"}
+            if unknown:
+                raise ValueError(f"Unknown work item fields: {sorted(unknown)}")
+
+    async def create(self, *, user_id: str, title: str, subtasks: Sequence[Mapping[str, Any]] = (), **fields: Any) -> dict[str, Any]:
+        """Add an item, with its ``subtasks`` in the same transaction; see ``write_plan`` for their form."""
         unknown = set(fields) - _ITEM_FIELDS - {"parent_id"}
         if unknown:
             raise ValueError(f"Unknown work item fields: {sorted(unknown)}")
+        self._check_plan(subtasks)
         for attempt in range(_NUMBER_RETRIES):
             async with self._sf() as session:
                 await _begin_immediate_if_sqlite(session)
-                number = (await session.execute(select(func.max(WorkItemRow.number)).where(WorkItemRow.user_id == user_id))).scalar() or 0
+                number = ((await session.execute(select(func.max(WorkItemRow.number)).where(WorkItemRow.user_id == user_id))).scalar() or 0) + 1
                 now = datetime.now(UTC)
-                row = WorkItemRow(
-                    id=uuid.uuid4().hex,
-                    user_id=user_id,
-                    number=number + 1,
-                    title=title,
-                    description=fields.pop("description", "") or "",
-                    status=fields.pop("status", "backlog"),
-                    priority=fields.pop("priority", "medium"),
-                    position=fields.pop("position", float(number + 1)),
-                    review_round=fields.pop("review_round", 0),
-                    history=fields.pop("history", []),
-                    created_at=now,
-                    updated_at=now,
-                    **fields,
-                )
-                session.add(row)
+                defaults = {"status": "backlog", "priority": "medium", "position": float(number), "review_round": 0, "history": []}
+                row = WorkItemRow(id=uuid.uuid4().hex, user_id=user_id, number=number, title=title, created_at=now, updated_at=now, **{**defaults, **fields, "description": fields.get("description") or ""})
+                session.add_all([row, *self._plan_rows(row, subtasks, number=number, position=0.0, now=now)])
                 try:
                     await session.commit()
                 except IntegrityError:
@@ -101,52 +122,44 @@ class WorkItemRepository:
                 return _to_dict(row)
         raise RuntimeError("unreachable")
 
-    async def write_plan(self, parent_id: str, *, user_id: str, subtasks: Sequence[Mapping[str, Any]], replaces: Collection[str] = ()) -> list[dict[str, Any]] | None:
+    async def write_plan(
+        self, parent_id: str, *, user_id: str, subtasks: Sequence[Mapping[str, Any]], replaces: Collection[str] = (), forget: bool = False, parent_fields: Mapping[str, Any] | None = None, waiting_on: str | None = None
+    ) -> list[dict[str, Any]] | None:
         """Add ``subtasks`` after the parent's existing ones, all or none.
 
-        The open subtasks in ``replaces`` are cancelled in the same transaction.
-        A stop or a crash therefore never leaves half a plan, which a later
-        start would run to the end and report as done. ``after`` in a subtask
-        holds the 1-based numbers of the entries in this plan it waits for; it
-        is stored as their IDs in ``depends_on``. Returns the new subtasks, or
-        None when the parent is missing or foreign.
+        The open subtasks in ``replaces`` are cancelled in the same transaction,
+        or deleted with ``forget``. A stop or a crash therefore never leaves half
+        a plan, which a later start would run to the end and report as done.
+        ``after`` in a subtask holds the 1-based numbers of the entries in this
+        plan it waits for; it is stored as their IDs in ``depends_on``.
+        ``parent_fields`` change the parent as well. With ``waiting_on`` the plan
+        applies only while the parent waits for that. Returns the new subtasks,
+        or None when the parent is missing, foreign or no longer waiting.
         """
-        after = [fields.get("after") for fields in subtasks]
-        subtasks = [{key: value for key, value in fields.items() if key != "after"} for fields in subtasks]
-        for fields in subtasks:
-            unknown = set(fields) - _ITEM_FIELDS
-            if unknown:
-                raise ValueError(f"Unknown work item fields: {sorted(unknown)}")
+        self._check_plan([*subtasks, parent_fields or {}])
         for attempt in range(_NUMBER_RETRIES):
             async with self._sf() as session:
                 await _begin_immediate_if_sqlite(session)
                 parent = await session.get(WorkItemRow, parent_id, with_for_update=True)
-                if parent is None or parent.user_id != user_id:
+                if parent is None or parent.user_id != user_id or (waiting_on is not None and parent.waiting_on != waiting_on):
                     return None
                 now = datetime.now(UTC)
+                for key, value in (parent_fields or {}).items():
+                    setattr(parent, key, value)
+                    parent.updated_at = now
                 number = (await session.execute(select(func.max(WorkItemRow.number)).where(WorkItemRow.user_id == user_id))).scalar() or 0
                 siblings = (await session.execute(select(WorkItemRow).where(WorkItemRow.parent_id == parent_id, WorkItemRow.user_id == user_id))).scalars().all()
                 last = max((row.position for row in siblings), default=0.0)
                 for row in siblings:
-                    if row.id in replaces and row.status not in ("done", "cancelled"):
+                    if row.id not in replaces:
+                        continue
+                    if forget:
+                        await session.delete(row)
+                    elif row.status not in ("done", "cancelled"):
                         row.status, row.phase, row.waiting_on = "cancelled", None, None
                         row.history = [*(row.history or []), {"at": coerce_iso(now), "kind": "replaced"}]
                         row.updated_at = now
-                ids = [uuid.uuid4().hex for _ in subtasks]
-                rows = [
-                    WorkItemRow(
-                        id=ids[index - 1],
-                        user_id=user_id,
-                        number=number + index,
-                        parent_id=parent_id,
-                        position=last + index,
-                        created_at=now,
-                        updated_at=now,
-                        depends_on=None if after[index - 1] is None else [ids[n - 1] for n in after[index - 1]],
-                        **{"project_id": parent.project_id, "priority": parent.priority, "status": "todo", "history": [], **fields},
-                    )
-                    for index, fields in enumerate(subtasks, 1)
-                ]
+                rows = self._plan_rows(parent, subtasks, number=number, position=last, now=now)
                 session.add_all(rows)
                 try:
                     await session.commit()
@@ -165,13 +178,15 @@ class WorkItemRepository:
             row = await session.get(WorkItemRow, item_id)
             return _to_dict(row) if row is not None and row.user_id == user_id else None
 
-    async def list(self, *, user_id: str, project_id: str | None = None, parent_id: str | None = None, top_level: bool = False, statuses: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    async def list(self, *, user_id: str, project_id: str | None = None, parent_id: str | None = None, source_thread_id: str | None = None, top_level: bool = False, statuses: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
         stmt = select(WorkItemRow).where(WorkItemRow.user_id == user_id)
         if project_id is not None:
             stmt = stmt.where(WorkItemRow.project_id == project_id)
         if parent_id is not None:
             stmt = stmt.where(WorkItemRow.parent_id == parent_id)
-        elif top_level:
+        if source_thread_id is not None:
+            stmt = stmt.where(WorkItemRow.source_thread_id == source_thread_id)
+        if top_level:
             stmt = stmt.where(WorkItemRow.parent_id.is_(None))
         if statuses:
             stmt = stmt.where(WorkItemRow.status.in_(statuses))
@@ -208,12 +223,19 @@ class WorkItemRepository:
             await session.refresh(row)
             return _to_dict(row)
 
-    async def append_history(self, item_id: str, *, user_id: str, entry: dict[str, Any], **fields: Any) -> dict[str, Any] | None:
+    async def append_history(self, item_id: str, *, user_id: str, entry: dict[str, Any], expected_waiting: str | None = None, **fields: Any) -> dict[str, Any] | None:
+        """Add a history entry and change fields together.
+
+        With ``expected_waiting`` it raises ``ValueError`` unless the item still
+        waits for that, so that two decisions of the owner cannot both count.
+        """
         async with self._sf() as session:
             await _begin_immediate_if_sqlite(session)
             row = await session.get(WorkItemRow, item_id, with_for_update=True)
             if row is None or row.user_id != user_id:
                 return None
+            if expected_waiting is not None and (row.status, row.waiting_on) != ("blocked", expected_waiting):
+                raise ValueError(f"Work item is {row.status}, waiting on {row.waiting_on}")
             row.history = [*(row.history or []), {"at": coerce_iso(datetime.now(UTC)), **entry}]
             for key, value in fields.items():
                 if key not in _ITEM_FIELDS:

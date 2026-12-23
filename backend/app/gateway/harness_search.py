@@ -17,30 +17,25 @@ one turn with the request and the answer.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import shutil
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
 from vassilflow_extension_api.agent_runs import AgentRunError
 
+from app.gateway import conversation_delivery
+from app.gateway.conversation_delivery import ResultUnavailableError
 from app.gateway.extension_agent_runs import start_when_free
-from app.gateway.history_seed import reserve_history_write, write_history_seed
-from app.gateway.hitl_approval import reject_new_run_when_approval_pending
-from app.gateway.services import build_thread_checkpoint_state_mutation_accessor, ensure_checkpoint_history_seeded
 from vassilflow.config.app_config import get_app_config
 from vassilflow.config.paths import get_paths
 from vassilflow.harness_search import evidence, overlay, surface
 from vassilflow.harness_search.loop import Experiment, Rollout, SessionReply
 from vassilflow.harness_search.selection import RunView
 from vassilflow.harness_search.store import NO_PROJECT, HarnessSearchStore, new_id, now
-from vassilflow.runtime.context_keys import checkpoint_agent_binding_metadata
-from vassilflow.runtime.goal import goal_thread_lock
-from vassilflow.runtime.journal import build_checkpoint_history_seed_events
 from vassilflow.utils.file_io import await_drained
 
 logger = logging.getLogger(__name__)
@@ -82,18 +77,6 @@ def _undecided(label: str | None = None) -> Callable[[Mapping[str, Any]], None]:
             raise ResultUnavailableError(f"Accepting {begun} did not finish. Accept it again to complete it.")
 
     return check
-
-
-class ResultUnavailableError(ValueError):
-    """The experiment holds no such result to deliver."""
-
-
-class DeliveryConflictError(RuntimeError):
-    """The conversation's files changed since the experiment started."""
-
-    def __init__(self, files: list[str]) -> None:
-        super().__init__("These files changed in the conversation since the experiment started: " + ", ".join(files[:20]))
-        self.files = files
 
 
 class AgentRunsDriver:
@@ -514,86 +497,21 @@ class HarnessSearchService:
         return await await_drained(self._deliver(request, user_id, record, view, result_dir, seed_dir))
 
     async def _deliver(self, request: Any, user_id: str, record: Mapping[str, Any], view: Mapping[str, Any], result_dir: Path, seed_dir: Path) -> dict[str, Any]:
-        thread_id, experiment_id, label = record["source_thread_id"], record["experiment_id"], view["label"]
-        source_dir = get_paths().sandbox_user_data_dir(thread_id, user_id=user_id)
+        experiment_id, label = record["experiment_id"], view["label"]
         messages = [HumanMessage(content=record["task"], id=f"{experiment_id}-{label}-request")]
         if view["final_text"].strip():
             messages.append(AIMessage(content=view["final_text"], id=f"{experiment_id}-{label}-answer"))
-        async with goal_thread_lock(thread_id):
-            # A thread older than the event feed gets its history there first, or this turn would hide it.
-            await ensure_checkpoint_history_seeded(request, thread_id=thread_id, assistant_id=None)
-            async with reserve_history_write(request, thread_id, user_id) as reservation:
-                await reject_new_run_when_approval_pending(request, thread_id)
-                # A delete may have won since the caller's access was checked.
-                if not await request.app.state.thread_store.check_access(thread_id, user_id, require_existing=True):
-                    raise ResultUnavailableError("The conversation was deleted")
-                accessor, config = await build_thread_checkpoint_state_mutation_accessor(request, thread_id=thread_id, as_node="harness_search")
-
-                async def told() -> bool:
-                    """Whether the agent's state already holds the turn."""
-                    values = getattr(await accessor.aget(config), "values", None) or {}
-                    return any(getattr(message, "id", None) == messages[0].id for message in values.get("messages") or [])
-
-                begun = await told()
-                await self._update(user_id, experiment_id, check=_undecided(label), delivering=label)
-                if not begun:
-                    try:
-                        await self._write_result(user_id, experiment_id, view, messages, accessor, config, told, result_dir=result_dir, source_dir=source_dir, seed_dir=seed_dir)
-                    except BaseException:
-                        # Nothing of it stayed, so every decision is open again.
-                        await self._update(user_id, experiment_id, delivering=None)
-                        raise
-                shown = await request.app.state.run_event_store.list_messages(thread_id, limit=200, user_id=None)
-                if not any(isinstance(event.get("content"), Mapping) and event["content"].get("id") == messages[0].id for event in shown):
-                    events = build_checkpoint_history_seed_events(messages, thread_id=thread_id, run_id_prefix="")
-                    # The host's turns have a number for a run id; this one belongs to the result alone.
-                    turn = f"checkpoint-seed-{thread_id}-{int(hashlib.sha256(messages[0].id.encode()).hexdigest()[:15], 16)}"
-                    await write_history_seed(request, [{**event, "run_id": turn} for event in events], reservation=reservation, seed_kind="checkpoint", thread=reservation.thread if reservation else None)
-                return await self._update(user_id, experiment_id, delivering=None, decision={"action": "accepted", "label": label, "files": view["changed"], "at": now()})
-
-    async def _write_result(
-        self,
-        user_id: str,
-        experiment_id: str,
-        view: Mapping[str, Any],
-        messages: list[Any],
-        accessor: Any,
-        config: Mapping[str, Any],
-        told: Callable[[], Awaitable[bool]],
-        *,
-        result_dir: Path,
-        source_dir: Path,
-        seed_dir: Path,
-    ) -> None:
-        """The files and the agent's state, both or neither."""
-        changed = view["changed"]
-        attempts = self.store.experiment_dir(user_id, experiment_id) / "replaced"
-
-        def write_files() -> Path:
-            if conflicts := evidence.merge_conflicts(changed, evidence.changed_files(seed_dir, source_dir), result_dir, source_dir):
-                raise DeliveryConflictError(conflicts)
-            # An attempt that broke off keeps its folder: it may hold the only originals.
-            kept_dir = attempts / str(sum(1 for _ in attempts.iterdir()) + 1 if attempts.is_dir() else 1)
-            evidence.put_changes(changed, result_dir, source_dir, kept_dir)
-            return kept_dir
-
-        try:
-            kept_dir = await asyncio.to_thread(write_files)
-        except evidence.UnsafeTargetError as exc:
-            raise ResultUnavailableError(f"This result does not fit into the conversation's files: {exc}") from exc
-        artifacts = [path for path in view.get("artifacts") or [] if (source_dir / path.removeprefix("/mnt/user-data/")).is_file()]
-        try:
-            binding = checkpoint_agent_binding_metadata(await accessor.aget_metadata(config))
-            await accessor.aupdate({**config, "metadata": binding}, {"messages": messages, "artifacts": artifacts}, as_node="harness_search")
-        except BaseException:
-            try:
-                if await told():
-                    return
-            except Exception:
-                logger.warning("Could not read the state of the conversation after a failed write; its files go back", exc_info=True)
-            # The agent does not know about the files, so they go back.
-            await asyncio.to_thread(evidence.undo_changes, changed, source_dir, kept_dir)
-            raise
+        kept = self.store.experiment_dir(user_id, experiment_id) / "replaced"
+        result = conversation_delivery.Result(node="harness_search", messages=lambda _: messages, changed=view["changed"], files=result_dir, seed=seed_dir, kept=kept, artifacts=view.get("artifacts") or [])
+        return await conversation_delivery.deliver(
+            request,
+            user_id,
+            record["source_thread_id"],
+            result,
+            begin=lambda: self._update(user_id, experiment_id, check=_undecided(label), delivering=label),
+            undone=lambda: self._update(user_id, experiment_id, delivering=None),
+            finish=lambda _: self._update(user_id, experiment_id, delivering=None, decision={"action": "accepted", "label": label, "files": view["changed"], "at": now()}),
+        )
 
 
 def get_harness_search_service(app: Any) -> HarnessSearchService:

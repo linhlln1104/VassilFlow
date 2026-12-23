@@ -268,6 +268,10 @@ class _BoundAgentRuns:
         finally:
             reset_current_user(token)
 
+    def host_request(self, permission: str, thread_id: str | None = None):
+        """Host-only: a request of this user for a host service that acts for them outside a route."""
+        return self._request(permission, thread_id)
+
     async def configuration_evidence(self, *, thread_id, run_id):
         import copy
 

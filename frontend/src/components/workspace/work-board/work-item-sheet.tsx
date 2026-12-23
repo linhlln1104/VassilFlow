@@ -1,14 +1,8 @@
 "use client";
 
-import {
-  ExternalLinkIcon,
-  Loader2Icon,
-  PlayIcon,
-  SquareIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -28,51 +22,47 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
-import { pathOfThread } from "@/core/threads/utils";
 import { formatTimeAgo } from "@/core/utils/datetime";
 import {
   assigneeName,
-  canStart,
-  canStop,
   changedFiles,
   excerpt,
   formatTokens,
   historyNewestFirst,
   isItemActive,
-  isWaitingForUser,
+  pathOfWorkItem,
+  stringList,
+  waitOf,
+  workAttempts,
 } from "@/core/work-board/board";
 import {
   useDeleteWorkItem,
-  useStartWorkItem,
-  useStopWorkItem,
+  useUpdateWorkItem,
   useWorkItem,
 } from "@/core/work-board/hooks";
 import type {
   WorkHistoryEntry,
   WorkItem,
   WorkItemDetail,
+  WorkItemUpdatePayload,
 } from "@/core/work-board/types";
 
 import type { WorkLookups } from "./use-work-lookups";
-import { AssigneeLabel, PriorityIcon, UsageLabel } from "./work-item-card";
-
-function errorDescription(error: unknown): string | undefined {
-  return error instanceof Error ? error.message : undefined;
-}
-
-function ThreadLink({ threadId, label }: { threadId: string; label: string }) {
-  return (
-    <Link
-      href={pathOfThread(threadId)}
-      className="text-foreground inline-flex items-center gap-1 text-xs underline-offset-2 hover:underline"
-    >
-      <ExternalLinkIcon aria-hidden className="size-3.5" />
-      {label}
-    </Link>
-  );
-}
+import { WorkItemActions } from "./work-item-actions";
+import { SessionLink, WorkAttemptList } from "./work-item-attempts";
+import { AssigneeLabel, PriorityIcon } from "./work-item-card";
+import { WorkItemEditDialog } from "./work-item-edit-dialog";
+import { WorkPartList } from "./work-item-parts";
+import { WorkItemDelivery, WorkItemResult } from "./work-item-result";
+import {
+  errorDescription,
+  verdictLabel,
+  WorkStateBadge,
+} from "./work-item-state";
+import { ModelSelect } from "./work-pickers";
 
 function historyTitle(entry: WorkHistoryEntry, t: Translations): string {
   const h = t.workBoard.history;
@@ -115,18 +105,21 @@ function historyTitle(entry: WorkHistoryEntry, t: Translations): string {
       return h.stopped;
     case "interrupted":
       return h.interrupted;
+    case "proposed":
+      return h.proposed;
+    case "approved":
+      return h.userApproved;
+    case "ready":
+      return h.ready;
+    case "accepted":
+      return entry.by_itself ? h.acceptedByItself : h.accepted;
+    case "declined":
+      return h.declined;
+    case "feedback":
+      return h.feedback;
     default:
       return h.unknown(String(entry.kind));
   }
-}
-
-/** Keys of the unfinished siblings a subtask waits for, or "". */
-function waitsFor(child: WorkItem, siblings: readonly WorkItem[]): string {
-  const ids = Array.isArray(child.depends_on) ? child.depends_on : [];
-  return siblings
-    .filter((item) => ids.includes(item.id) && item.status !== "done")
-    .map((item) => item.key)
-    .join(", ");
 }
 
 function decisionLabel(decision: string | null | undefined, t: Translations) {
@@ -157,11 +150,14 @@ function HistoryEntryView({
   }
   if (entry.kind === "work") {
     if (entry.status) meta.push(h.runStatus(entry.status));
-    if (entry.verdict) meta.push(h.verdict(entry.verdict));
+    if (entry.verdict) meta.push(h.verdict(verdictLabel(entry.verdict, t)));
   }
-  if (entry.kind === "work" || entry.kind === "done") {
-    if (files.length > 0) meta.push(h.changedFiles(files.length));
+  if (files.length > 0) meta.push(h.changedFiles(files.length));
+  if (entry.kind === "accepted" && entry.delivered) {
+    meta.push(h.delivered(stringList(entry.files).length));
   }
+  const aside = stringList(entry.aside);
+  if (aside.length > 0) meta.push(h.aside(aside.join(", ")));
   if (entry.kind === "merged" && Array.isArray(entry.files)) {
     meta.push(h.changedFiles(entry.files.length));
   }
@@ -181,7 +177,7 @@ function HistoryEntryView({
   const text =
     entry.kind === "work"
       ? entry.reply
-      : isReview || entry.kind === "merge_conflict"
+      : isReview || entry.kind === "merge_conflict" || entry.kind === "feedback"
         ? entry.notes
         : entry.kind === "blocked" || entry.kind === "replanned"
           ? entry.reason
@@ -215,7 +211,9 @@ function HistoryEntryView({
         </span>
       </div>
       {meta.length > 0 && (
-        <p className="text-muted-foreground text-xs">{meta.join(" · ")}</p>
+        <p className="text-muted-foreground text-xs break-words">
+          {meta.join(" · ")}
+        </p>
       )}
       {refused && (
         <p className="text-foreground text-xs break-words">
@@ -231,7 +229,7 @@ function HistoryEntryView({
         </p>
       )}
       {typeof entry.thread_id === "string" && entry.thread_id && (
-        <ThreadLink
+        <SessionLink
           threadId={entry.thread_id}
           label={t.workBoard.sheet.openThread}
         />
@@ -309,6 +307,39 @@ function DeleteItemDialog({
   );
 }
 
+/** The callout of a blocked item: what the user decides on, or why it stopped. */
+function WaitNotice({
+  item,
+  lookups,
+}: {
+  item: WorkItemDetail;
+  lookups: WorkLookups;
+}) {
+  const { t } = useI18n();
+  const p = t.workBoard.proposal;
+  const wait = waitOf(item);
+  if (!wait) return null;
+  return (
+    <div
+      role="status"
+      className="border-run-attention/50 flex flex-col gap-2 rounded-lg border p-3 text-sm"
+    >
+      <p className="font-medium">{t.workBoard.waits[wait]}</p>
+      {wait === "approval" && (
+        <p className="text-muted-foreground">
+          {p.approvalNote} {item.acceptance ? p.acceptanceOn : p.acceptanceOff}
+        </p>
+      )}
+      {wait === "acceptance" && (
+        <WorkItemResult item={item} lookups={lookups} />
+      )}
+      {(wait === "user" || wait === "subtask") && item.blocked_reason && (
+        <p className="break-words whitespace-pre-wrap">{item.blocked_reason}</p>
+      )}
+    </div>
+  );
+}
+
 function ItemDetail({
   item,
   lookups,
@@ -320,16 +351,12 @@ function ItemDetail({
 }) {
   const { t, locale } = useI18n();
   const s = t.workBoard.sheet;
-  const start = useStartWorkItem();
-  const stop = useStopWorkItem();
+  const update = useUpdateWorkItem();
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const startable = canStart(item);
-  const stoppable = canStop(item);
-  const needsAssignee =
-    !item.parent_id &&
-    !isItemActive(item) &&
-    ["backlog", "todo", "blocked"].includes(item.status) &&
-    !startable;
+  const [editOpen, setEditOpen] = useState(false);
+  const modelId = useId();
+  const active = isItemActive(item);
+  const closed = item.status === "done" || item.status === "cancelled";
   const reviewer = item.reviewer_agent
     ? (lookups.agentNames.get(item.reviewer_agent) ?? item.reviewer_agent)
     : null;
@@ -337,102 +364,60 @@ function ItemDetail({
     ? (lookups.projectNames.get(item.project_id) ?? item.project_id)
     : null;
   const history = historyNewestFirst(item.history);
+  const change = (payload: WorkItemUpdatePayload) =>
+    update.mutate(
+      { itemId: item.id, payload },
+      {
+        onError: (error) =>
+          toast.error(s.updateFailed, { description: errorDescription(error) }),
+      },
+    );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-6">
-      <div className="flex flex-wrap items-center gap-2">
-        {stoppable ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={stop.isPending}
-            onClick={() =>
-              stop.mutate(item.id, {
-                onSuccess: () => toast.success(s.stopped),
-                onError: (error) =>
-                  toast.error(s.stopFailed, {
-                    description: errorDescription(error),
-                  }),
-              })
-            }
+      <WaitNotice item={item} lookups={lookups} />
+      {item.parent_id ? (
+        <p className="text-sm">
+          {/* A subtask is started, answered and accepted with its item. */}
+          <Link
+            href={pathOfWorkItem(item.parent_id)}
+            className="font-medium underline-offset-2 hover:underline"
           >
-            {stop.isPending ? (
-              <Loader2Icon className="motion-safe:animate-spin" />
-            ) : (
-              <SquareIcon />
-            )}
-            {stop.isPending ? s.stopping : s.stop}
-          </Button>
-        ) : (
-          !item.parent_id && (
+            {s.openParent}
+          </Link>
+        </p>
+      ) : (
+        <WorkItemActions
+          key={item.id}
+          item={item}
+          onEdit={() => setEditOpen(true)}
+          trailing={
             <Button
+              variant="ghost"
               size="sm"
-              disabled={!startable || start.isPending}
-              onClick={() =>
-                start.mutate(item.id, {
-                  onSuccess: () => toast.success(s.started),
-                  onError: (error) =>
-                    toast.error(s.startFailed, {
-                      description: errorDescription(error),
-                    }),
-                })
-              }
+              className="ml-auto"
+              disabled={active}
+              title={active ? s.stopBeforeDelete : undefined}
+              onClick={() => setDeleteOpen(true)}
             >
-              {start.isPending ? (
-                <Loader2Icon className="motion-safe:animate-spin" />
-              ) : (
-                <PlayIcon />
-              )}
-              {start.isPending
-                ? s.starting
-                : item.status === "blocked"
-                  ? s.resume
-                  : s.start}
+              <Trash2Icon />
+              {s.delete}
             </Button>
-          )
-        )}
-        {!item.parent_id && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
-            disabled={isItemActive(item)}
-            title={isItemActive(item) ? s.stopBeforeDelete : undefined}
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2Icon />
-            {s.delete}
-          </Button>
-        )}
-      </div>
-      {needsAssignee && (
-        <p className="text-muted-foreground text-xs">{s.startNeedsAssignee}</p>
+          }
+        />
       )}
 
-      {item.status === "blocked" && (
-        <div
-          role="status"
-          className="border-destructive/40 flex flex-col gap-1 rounded-lg border p-3"
-        >
-          <p className="text-destructive text-sm font-medium">
-            {s.blockedReason}
-          </p>
-          {item.blocked_reason && (
-            <p className="text-sm break-words whitespace-pre-wrap">
-              {item.blocked_reason}
-            </p>
-          )}
-          {isWaitingForUser(item) && (
-            <p className="text-muted-foreground text-xs">{s.waitingForYou}</p>
-          )}
-        </div>
+      {item.status === "done" && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">{t.workBoard.result.title}</h3>
+          <WorkItemDelivery item={item} />
+        </section>
       )}
 
       <dl className="flex flex-col gap-2">
         <DetailRow label={s.status}>
-          {t.workBoard.columns[item.status]}
+          <WorkStateBadge item={item} />
         </DetailRow>
-        {item.phase && <DetailRow label={s.phase}>{item.phase}</DetailRow>}
         <DetailRow label={s.priority}>
           <span className="inline-flex items-center gap-1.5">
             <PriorityIcon priority={item.priority} />
@@ -446,6 +431,37 @@ function ItemDetail({
           />
         </DetailRow>
         <DetailRow label={s.reviewer}>{reviewer ?? s.noReviewer}</DetailRow>
+        <DetailRow label={s.model}>
+          <ModelSelect
+            id={modelId}
+            value={item.model_name}
+            onChange={(model_name) => change({ model_name })}
+            models={lookups.models}
+            defaultLabel={
+              item.parent_id
+                ? t.workBoard.dialog.modelInherit
+                : t.workBoard.dialog.modelDefault
+            }
+            disabled={active || closed || update.isPending}
+            ariaLabel={s.model}
+          />
+        </DetailRow>
+        {!item.parent_id && (
+          <DetailRow label={s.acceptance}>
+            <Switch
+              checked={item.acceptance}
+              onCheckedChange={(acceptance) => change({ acceptance })}
+              // The result is already waiting, or there is none to wait for.
+              disabled={
+                active ||
+                closed ||
+                waitOf(item) === "acceptance" ||
+                update.isPending
+              }
+              aria-label={s.acceptance}
+            />
+          </DetailRow>
+        )}
         {project && <DetailRow label={s.project}>{project}</DetailRow>}
         {item.usage && item.usage.models.length > 0 && (
           <DetailRow label={s.usage}>
@@ -467,12 +483,12 @@ function ItemDetail({
         )}
         {item.home_thread_id && (
           <DetailRow label={s.homeThread}>
-            <ThreadLink threadId={item.home_thread_id} label={s.openThread} />
+            <SessionLink threadId={item.home_thread_id} label={s.openThread} />
           </DetailRow>
         )}
         {item.source_thread_id && (
           <DetailRow label={s.sourceThread}>
-            <ThreadLink threadId={item.source_thread_id} label={s.openThread} />
+            <SessionLink threadId={item.source_thread_id} label={s.openChat} />
           </DetailRow>
         )}
       </dl>
@@ -490,54 +506,21 @@ function ItemDetail({
           {item.subtasks.length === 0 ? (
             <p className="text-muted-foreground text-sm">{s.noSubtasks}</p>
           ) : (
-            <ul className="flex flex-col divide-y rounded-lg border">
-              {item.subtasks.map((child) => (
-                <li
-                  key={child.id}
-                  className="flex min-w-0 flex-col gap-0.5 px-3 py-2"
-                >
-                  <div className="flex min-w-0 items-center gap-2 text-sm">
-                    <span className="text-muted-foreground font-mono text-xs">
-                      {child.key}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      {child.title}
-                    </span>
-                    <span className="text-muted-foreground shrink-0 text-xs">
-                      {t.workBoard.columns[child.status]}
-                    </span>
-                  </div>
-                  <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
-                    <AssigneeLabel
-                      item={child}
-                      name={assigneeName(
-                        child,
-                        lookups.agentNames,
-                        lookups.teamNames,
-                      )}
-                    />
-                    {child.phase && <span>{child.phase}</span>}
-                    {child.status !== "done" &&
-                      waitsFor(child, item.subtasks) && (
-                        <span>
-                          {t.workBoard.history.after(
-                            waitsFor(child, item.subtasks),
-                          )}
-                        </span>
-                      )}
-                    <UsageLabel usage={child.usage} />
-                    {/* A subtask's question is answered in its own thread. */}
-                    {child.home_thread_id && (
-                      <ThreadLink
-                        threadId={child.home_thread_id}
-                        label={s.openThread}
-                      />
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <div className="rounded-lg border">
+              <WorkPartList
+                item={item}
+                parts={item.subtasks}
+                lookups={lookups}
+              />
+            </div>
           )}
+        </section>
+      )}
+
+      {workAttempts(item.history).length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">{t.workBoard.attempts.title}</h3>
+          <WorkAttemptList item={item} names={lookups.agentNames} />
         </section>
       )}
 
@@ -558,6 +541,12 @@ function ItemDetail({
         )}
       </section>
 
+      <WorkItemEditDialog
+        item={item}
+        lookups={lookups}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+      />
       <DeleteItemDialog
         item={item}
         open={deleteOpen}

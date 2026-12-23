@@ -1,7 +1,8 @@
-import { throwGatewayApiError } from "@/core/api/errors";
+import { parseGatewayApiError, throwGatewayApiError } from "@/core/api/errors";
 import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
 
+import { stringList } from "./board";
 import type {
   AgentRoster,
   AgentTeam,
@@ -114,6 +115,65 @@ export async function stopWorkItem(itemId: string): Promise<WorkItem> {
   return readJson<WorkItem>(
     await fetch(itemUrl(itemId, "/stop"), { method: "POST" }),
     "Failed to stop the work item",
+  );
+}
+
+/**
+ * Accepting would overwrite files that the user changed in the chat since the
+ * item started. Nothing was copied; `keepBoth` saves the item's version of
+ * them in a folder of its own.
+ */
+export class WorkFilesChangedError extends Error {
+  readonly files: readonly string[];
+
+  constructor(message: string, files: readonly string[]) {
+    super(message);
+    this.name = "WorkFilesChangedError";
+    this.files = files;
+  }
+}
+
+export async function acceptWorkItem(
+  itemId: string,
+  { keepBoth = false }: { keepBoth?: boolean } = {},
+): Promise<WorkItem> {
+  const response = await fetch(itemUrl(itemId, "/accept"), {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ keep_both: keepBoth }),
+  });
+  if (response.ok) return (await response.json()) as WorkItem;
+  const body: unknown = await response.json().catch(() => null);
+  const error = parseGatewayApiError(
+    body,
+    response.status,
+    `Failed to accept the result: ${response.statusText}`,
+  );
+  if (error.code === "files_changed") {
+    const files = (body as { detail: { files?: unknown } }).detail.files;
+    throw new WorkFilesChangedError(error.message, stringList(files));
+  }
+  throw error;
+}
+
+export async function redoWorkItem(
+  itemId: string,
+  notes: string,
+): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(itemUrl(itemId, "/redo"), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ notes }),
+    }),
+    "Failed to run the item again",
+  );
+}
+
+export async function declineWorkItem(itemId: string): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(itemUrl(itemId, "/decline"), { method: "POST" }),
+    "Failed to drop the item",
   );
 }
 

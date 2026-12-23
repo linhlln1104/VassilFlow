@@ -38,8 +38,13 @@ import {
   useDeleteAgentTeam,
   useSaveAgentTeam,
 } from "@/core/work-board/hooks";
-import type { AgentTeam, RosterAgent } from "@/core/work-board/types";
+import type { AgentTeam } from "@/core/work-board/types";
 
+import {
+  agentNameMap,
+  agentOptions,
+  type AgentOption,
+} from "./use-work-lookups";
 import { WorkPageFrame } from "./work-page-frame";
 import { AgentSelect, Field } from "./work-pickers";
 
@@ -62,7 +67,7 @@ function TeamForm({
   onSaved,
 }: {
   team: AgentTeam | null;
-  agents: readonly RosterAgent[];
+  agents: readonly AgentOption[];
   onCancel: () => void;
   onSaved: () => void;
 }) {
@@ -391,10 +396,8 @@ function TeamsContent({
   const tt = t.workBoard.teams;
   const teams = useAgentTeams();
   const roster = useAgentRoster();
-  const agents = roster.data?.agents ?? [];
-  const agentNames = new Map(
-    agents.map((agent) => [agent.name, agent.display_name || agent.name]),
-  );
+  const agents = agentOptions(roster.data?.agents ?? [], t);
+  const agentNames = agentNameMap(agents);
   const [deleting, setDeleting] = useState<AgentTeam | null>(null);
   const list = teams.data ?? [];
 
@@ -418,17 +421,10 @@ function TeamsContent({
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyTitle>{tt.emptyTitle}</EmptyTitle>
-            <EmptyDescription>
-              {roster.isSuccess && agents.length === 0
-                ? tt.needAgents
-                : tt.emptyDescription}
-            </EmptyDescription>
+            <EmptyDescription>{tt.emptyDescription}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button
-              disabled={roster.isSuccess && agents.length === 0}
-              onClick={() => setRequest({ mode: "create" })}
-            >
+            <Button onClick={() => setRequest({ mode: "create" })}>
               <PlusIcon />
               {tt.newTeam}
             </Button>
@@ -461,9 +457,6 @@ function TeamsContent({
             </DialogTitle>
             <DialogDescription>{tt.dialogDescription}</DialogDescription>
           </DialogHeader>
-          {roster.isSuccess && agents.length === 0 && (
-            <p className="text-muted-foreground text-sm">{tt.needAgents}</p>
-          )}
           {request && (
             <TeamForm
               key={request.mode === "edit" ? request.team.id : "new"}

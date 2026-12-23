@@ -10,9 +10,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/core/i18n/hooks";
 import { NONE_VALUE } from "@/core/work-board/board";
-import type { AgentTeam, RosterAgent } from "@/core/work-board/types";
+import type { AgentTeam } from "@/core/work-board/types";
+
+import type { AgentOption, WorkLookups } from "./use-work-lookups";
 
 export function Field({
   id,
@@ -54,7 +57,7 @@ export function AssigneeSelect({
   id: string;
   value: string;
   onChange: (value: string) => void;
-  agents: readonly RosterAgent[];
+  agents: readonly AgentOption[];
   teams: readonly AgentTeam[];
 }) {
   const { t } = useI18n();
@@ -111,7 +114,7 @@ export function AgentSelect({
   id: string;
   value: string;
   onChange: (value: string) => void;
-  agents: readonly RosterAgent[];
+  agents: readonly AgentOption[];
   noneLabel?: string;
   placeholder?: string;
   ariaLabel?: string;
@@ -123,6 +126,12 @@ export function AgentSelect({
       </SelectTrigger>
       <SelectContent>
         {noneLabel && <SelectItem value={NONE_VALUE}>{noneLabel}</SelectItem>}
+        {/* The chosen agent stays readable while the list loads or if it is gone. */}
+        {value &&
+          value !== NONE_VALUE &&
+          !agents.some((agent) => agent.name === value) && (
+            <SelectItem value={value}>{value}</SelectItem>
+          )}
         {agents.map((agent) => (
           <SelectItem key={agent.name} value={agent.name}>
             {agent.display_name || agent.name}
@@ -130,5 +139,90 @@ export function AgentSelect({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/**
+ * The model of an item or a part; null is shown as `defaultLabel`. A chosen
+ * model that the server no longer lists stays visible under its raw name.
+ */
+export function ModelSelect({
+  id,
+  value,
+  onChange,
+  models,
+  defaultLabel,
+  disabled,
+  ariaLabel,
+  describedBy,
+}: {
+  id: string;
+  value: string | null;
+  onChange: (value: string | null) => void;
+  models: WorkLookups["models"];
+  defaultLabel: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+  describedBy?: string;
+}) {
+  return (
+    <Select
+      value={value ?? NONE_VALUE}
+      onValueChange={(next) => onChange(next === NONE_VALUE ? null : next)}
+      disabled={disabled}
+    >
+      <SelectTrigger
+        id={id}
+        className="w-full min-w-0 *:data-[slot=select-value]:truncate"
+        aria-label={ariaLabel}
+        aria-describedby={describedBy}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE_VALUE}>{defaultLabel}</SelectItem>
+        {value !== null && !models.some((model) => model.name === value) && (
+          <SelectItem value={value}>{value}</SelectItem>
+        )}
+        {models.map((model) => (
+          <SelectItem key={model.name} value={model.name}>
+            {model.display_name || model.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** Whether the result waits for the user before it counts as done. */
+export function AcceptanceSwitch({
+  id,
+  checked,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const d = t.workBoard.dialog;
+  return (
+    <div className="flex items-start gap-3">
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-describedby={`${id}-hint`}
+        className="mt-0.5"
+      />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <label htmlFor={id} className="text-sm font-medium">
+          {d.acceptance}
+        </label>
+        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+          {d.acceptanceHint}
+        </p>
+      </div>
+    </div>
   );
 }

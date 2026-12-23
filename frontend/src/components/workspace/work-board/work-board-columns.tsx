@@ -19,8 +19,8 @@ import { toast } from "sonner";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   assigneeName,
+  canDrag,
   canDropOn,
-  isItemActive,
   isManualStatus,
   positionAfter,
   subtaskProgress,
@@ -44,8 +44,7 @@ function cardProps(item: WorkItem, { allItems, lookups }: CardContext) {
     projectName: item.project_id
       ? (lookups.projectNames.get(item.project_id) ?? null)
       : null,
-    progress:
-      item.assignee_kind === "team" ? subtaskProgress(item.id, allItems) : null,
+    progress: subtaskProgress(item.id, allItems),
   };
 }
 
@@ -59,7 +58,7 @@ function DraggableCard({
   onOpen: (item: WorkItem) => void;
 }) {
   const { t } = useI18n();
-  const draggable = !isItemActive(item);
+  const draggable = canDrag(item);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: item.id,
     data: { item },
@@ -72,7 +71,7 @@ function DraggableCard({
       {...listeners}
       role="button"
       tabIndex={0}
-      // The card still opens its sheet while the board drives the item.
+      // A card that cannot move still opens its sheet.
       aria-disabled={undefined}
       aria-label={t.workBoard.card.open(item.key, item.title)}
       data-testid={`work-item-card-${item.key}`}
@@ -155,7 +154,7 @@ function BoardColumn({
 
 /**
  * The Kanban columns. A card can be dropped only on Backlog, To do, Done and
- * Cancelled, and only while the board is not driving it; the server enforces
+ * Cancelled, and only while `canDropOn` allows it; the server enforces
  * the same rules and its refusal is shown as a toast.
  */
 export function WorkBoardColumns({

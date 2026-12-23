@@ -31,7 +31,7 @@ from vassilflow.persistence.postgres_schema import build_asyncpg_connect_args
 from vassilflow.persistence.user.im_notifications import DISABLED_BY_OWNER, ImNotificationPreferencesRepository
 
 _FEISHU_ORIGIN = {"provider": "feishu", "account_id": "ou_owner", "chat_id": "oc_private"}
-HEAD = "0071_project_data_policy"
+HEAD = "0072_work_item_acceptance"
 
 
 @pytest_asyncio.fixture(params=["sqlite", "postgres"])
@@ -395,7 +395,8 @@ async def test_coordination_migration_matches_model_and_downgrades(database):
     script = ScriptDirectory.from_config(config)
     assert script.get_current_head() == HEAD
     assert bootstrap._get_head_revision() == HEAD
-    assert script.get_revision(HEAD).down_revision == "0070_work_item_dependencies"
+    assert script.get_revision(HEAD).down_revision == "0071_project_data_policy"
+    assert script.get_revision("0071_project_data_policy").down_revision == "0070_work_item_dependencies"
     assert script.get_revision("0070_work_item_dependencies").down_revision == "0069_work_board"
     assert script.get_revision("0069_work_board").down_revision == "0068_coordination_parent_thread"
     assert script.get_revision("0068_coordination_parent_thread").down_revision == provider_backoff_revision

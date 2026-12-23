@@ -329,14 +329,15 @@ async def test_rejected_goal_installation_never_claims_an_existing_equal_goal(mo
     assert await goal.read_thread_goal(checkpointer, "occupied") == original
 
 
-def test_scheduler_capability_is_injected_only_by_host_and_never_serialized():
-    host = object()
-    config = {"configurable": {"__scheduler_capability": "forged"}, "context": {"__scheduler_capability": "forged"}}
-    context = worker._build_runtime_context("thread", "run", config["context"], scheduler_capability=host)
+@pytest.mark.parametrize("name", ["scheduler_capability", "work_capability"])
+def test_run_capabilities_are_injected_only_by_host_and_never_serialized(name):
+    host, key = object(), f"__{name}"
+    config = {"configurable": {key: "forged"}, "context": {key: "forged"}}
+    context = worker._build_runtime_context("thread", "run", config["context"], **{name: host})
     worker._install_runtime_context(config, context)
-    assert context["__scheduler_capability"] is host
-    assert "__scheduler_capability" not in config["configurable"]
+    assert context[key] is host
+    assert key not in config["configurable"]
     worker._release_run_scoped_references([config], context, None)
-    assert "__scheduler_capability" not in context
-    assert "__scheduler_capability" not in config["context"]
-    assert "__scheduler_capability" not in worker._build_runtime_context("thread", "run", {"__scheduler_capability": host})
+    assert key not in context
+    assert key not in config["context"]
+    assert key not in worker._build_runtime_context("thread", "run", {key: host})

@@ -37,6 +37,9 @@ PRIVATE_WORKSPACE_CONTEXT_KEY: Final[str] = "__vassilflow_private_workspace"
 # then goes without the tools that only a chat, or only a writer, needs
 # (``agents/step_role.py``). Pinned and stripped like the overlay.
 STEP_ROLE_CONTEXT_KEY: Final[str] = "__vassilflow_step_role"
+# Host object through which an interactive chat proposes work items to its owner.
+# The worker sets it; a client value is refused like every other key here.
+WORK_CAPABILITY_CONTEXT_KEY: Final[str] = "__work_capability"
 # The strategy that picks this run's model, with what admission knows about the
 # run. The Gateway pins it; clients ask for one through ``model_strategy``.
 MODEL_ROUTING_CONTEXT_KEY: Final[str] = "__vassilflow_model_routing"

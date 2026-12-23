@@ -3,6 +3,7 @@ import { describe, expect, it } from "@rstest/core";
 import {
   assigneeName,
   BOARD_COLUMNS,
+  canDrag,
   canDropOn,
   canStart,
   canStop,
@@ -13,17 +14,34 @@ import {
   formatTokens,
   groupItemsIntoColumns,
   historyNewestFirst,
+  itemActions,
   matchesRosterQuery,
+  mergeSubtaskEntries,
   NONE_VALUE,
+  openAttempt,
+  partOrder,
   positionAfter,
+  proposalDraft,
+  proposalPatches,
   sortInboxEntries,
   sortRoster,
   subtaskProgress,
+  threadsWithWaitingWork,
   usageModels,
+  waitOf,
+  withReviewer,
+  workAttempts,
+  workDelivery,
+  workParts,
+  workResult,
   WORK_BOARD_ACTIVE_POLL_MS,
   workItemsRefetchInterval,
 } from "@/core/work-board/board";
-import type { WorkItem } from "@/core/work-board/types";
+import type {
+  InboxEntry,
+  WorkHistoryEntry,
+  WorkItem,
+} from "@/core/work-board/types";
 
 function item(overrides: Partial<WorkItem> = {}): WorkItem {
   return {
@@ -45,6 +63,8 @@ function item(overrides: Partial<WorkItem> = {}): WorkItem {
     phase: null,
     waiting_on: null,
     blocked_reason: null,
+    acceptance: true,
+    model_name: null,
     history: [],
     running: false,
     created_at: "2026-12-01T00:00:00Z",
@@ -345,5 +365,355 @@ describe("roster and inbox order", () => {
         { id: "new", updated_at: "2026-12-03T00:00:00Z" },
       ]).map((entry) => entry.id),
     ).toEqual(["new", "old", "none"]);
+  });
+});
+
+describe("what a blocked item allows", () => {
+  const blocked = (waiting_on: string | null, more: Partial<WorkItem> = {}) =>
+    item({
+      status: "blocked",
+      waiting_on,
+      assignee_kind: "agent",
+      assignee: "lead_agent",
+      ...more,
+    });
+  const allowed = (target: WorkItem) =>
+    Object.entries(itemActions(target))
+      .filter(([, value]) => value)
+      .map(([name]) => name);
+
+  it("offers the decision that each wait asks for", () => {
+    expect(allowed(blocked("approval"))).toEqual(["approve", "decline"]);
+    expect(allowed(blocked("acceptance"))).toEqual([
+      "accept",
+      "redo",
+      "decline",
+    ]);
+    expect(allowed(blocked("user"))).toEqual(["start", "redo"]);
+    expect(allowed(blocked("subtask"))).toEqual(["start", "redo"]);
+  });
+
+  it("reads an unknown or missing reason as a question to the user", () => {
+    expect(waitOf(blocked("something_new"))).toBe("user");
+    expect(waitOf(blocked(null))).toBe("user");
+    expect(waitOf(item({ status: "todo", waiting_on: "user" }))).toBeNull();
+  });
+
+  it("offers nothing on a subtask and only Stop while it runs", () => {
+    expect(allowed(blocked("user", { parent_id: "p" }))).toEqual([]);
+    expect(
+      allowed(blocked("approval", { status: "in_progress", phase: "queued" })),
+    ).toEqual(["stop"]);
+  });
+
+  it("cannot start a result, which is accepted or sent back", () => {
+    expect(canStart(blocked("acceptance"))).toBe(false);
+    expect(canStart(blocked("approval"))).toBe(true);
+  });
+
+  it("keeps a result in its column and a proposal out of Done", () => {
+    expect(canDrag(blocked("acceptance"))).toBe(false);
+    const proposal = blocked("approval");
+    expect(canDrag(proposal)).toBe(true);
+    expect(
+      ([...BOARD_COLUMNS, "cancelled"] as const).filter((status) =>
+        canDropOn(proposal, status),
+      ),
+    ).toEqual(["backlog", "todo", "cancelled"]);
+  });
+});
+
+describe("attempts", () => {
+  const at = "2026-12-01T00:00:00Z";
+  const entry = (kind: string, more: Partial<WorkHistoryEntry> = {}) =>
+    ({ at, kind, ...more }) as WorkHistoryEntry;
+
+  const history = [
+    entry("proposed"),
+    entry("approved"),
+    entry("work", { round: 1, thread_id: "work", status: "success" }),
+    entry("review", {
+      round: 1,
+      agent: "checker",
+      decision: "CHANGES",
+      notes: "No header",
+    }),
+    entry("work", { round: 2, thread_id: "work", status: "success" }),
+    entry("review", { round: 2, agent: "checker", decision: "APPROVE" }),
+    entry("ready", { changed: ["outputs/report.md"] }),
+    entry("feedback", { notes: "Shorter, please" }),
+    entry("started"),
+    entry("work", { round: 1, thread_id: "work", status: "success" }),
+  ];
+
+  it("numbers every run of the work and says what led to it", () => {
+    expect(
+      workAttempts(history).map((attempt) => [
+        attempt.number,
+        attempt.cause,
+        attempt.causeNotes,
+        attempt.review?.decision ?? null,
+      ]),
+    ).toEqual([
+      [1, "first", null, "CHANGES"],
+      [2, "review", "No header", "APPROVE"],
+      [3, "feedback", "Shorter, please", null],
+    ]);
+  });
+
+  it("counts a merge conflict as the reason for the next attempt", () => {
+    const attempts = workAttempts([
+      entry("work"),
+      entry("review", { decision: "APPROVE" }),
+      entry("merge_conflict", { notes: "VF-2 changed app.py first" }),
+      entry("work"),
+    ]);
+    expect(attempts[1]).toMatchObject({
+      cause: "conflict",
+      causeNotes: "VF-2 changed app.py first",
+    });
+  });
+
+  it("keeps the block that ended an attempt, and no later one", () => {
+    const [first, second] = workAttempts([
+      entry("work"),
+      entry("blocked", { reason: "Which address?" }),
+      entry("feedback", { notes: "a@example.com" }),
+      entry("started"),
+      entry("work"),
+      entry("review", { decision: "CHANGES" }),
+      entry("stopped"),
+    ]);
+    expect(first?.ended?.reason).toBe("Which address?");
+    expect(second?.ended).toBeNull();
+  });
+
+  it("names the attempt that runs now", () => {
+    expect(openAttempt(item({ phase: "working", history: [] }))).toMatchObject({
+      number: 1,
+      state: "working",
+      cause: "first",
+    });
+    expect(openAttempt(item({ phase: "reviewing", history }))).toMatchObject({
+      number: 3,
+      state: "reviewing",
+    });
+    expect(openAttempt(item({ phase: null, history }))).toBeNull();
+  });
+
+  it("survives a missing history", () => {
+    expect(workAttempts(null)).toEqual([]);
+  });
+
+  it("gives the last report of every finished part when no file changed", () => {
+    const work = (reply: string) => entry("work", { reply });
+    const part = (id: string, more: Partial<WorkItem>) =>
+      item({ id, key: `VF-${id}`, title: id, parent_id: "p", ...more });
+    const detail = {
+      ...item({ id: "p", history: [entry("ready", { changed: [] })] }),
+      subtasks: [
+        part("1", { status: "done", history: [work("Draft"), work("Final")] }),
+        part("2", { status: "blocked", history: [work("Not done")] }),
+      ],
+    };
+    expect(workResult(detail).reports).toEqual([
+      { key: "VF-1", title: "1", text: "Final" },
+    ]);
+    const single = {
+      ...item({ history: [work("Answer"), entry("ready", { changed: [] })] }),
+      subtasks: [],
+    };
+    expect(workResult(single).reports.map((r) => r.text)).toEqual(["Answer"]);
+    single.history = [work("Answer"), entry("ready", { changed: ["a.md"] })];
+    expect(workResult(single).reports).toEqual([]);
+  });
+
+  it("reads the result and where its files went", () => {
+    const detail = {
+      ...item({
+        history: [
+          ...history,
+          entry("ready", {
+            changed: ["outputs/report.md", 3 as never],
+            deleted: ["outputs/old.md"],
+          }),
+        ],
+      }),
+      subtasks: [],
+    };
+    expect(workResult(detail).files).toEqual(["outputs/report.md"]);
+    expect(workResult(detail).deleted).toEqual(["outputs/old.md"]);
+    expect(workResult(detail).review?.decision).toBe("APPROVE");
+    expect(workDelivery(detail)).toBeNull();
+    expect(
+      workDelivery({
+        history: [
+          entry("accepted", {
+            files: ["outputs/report.md"],
+            deleted: ["outputs/old.md"],
+            delivered: true,
+            aside: ["outputs/VF-1/app.py"],
+          }),
+        ],
+      }),
+    ).toEqual({
+      delivered: true,
+      files: ["outputs/report.md"],
+      deleted: ["outputs/old.md"],
+      aside: ["outputs/VF-1/app.py"],
+    });
+  });
+});
+
+describe("parts of an item", () => {
+  const part = (id: string, more: Partial<WorkItem> = {}) =>
+    item({ id, key: `VF-${id}`, parent_id: "p", ...more });
+  const ids = (items: readonly WorkItem[]) => items.map((i) => i.id);
+
+  it("leaves out dropped subtasks and falls back to the item", () => {
+    const parent = item({ id: "p" });
+    expect(
+      ids(
+        workParts({
+          ...parent,
+          subtasks: [part("a"), part("b", { status: "cancelled" })],
+        }),
+      ),
+    ).toEqual(["a"]);
+    expect(ids(workParts({ ...parent, subtasks: [] }))).toEqual(["p"]);
+  });
+
+  it("says what each part waits for and what may run with it", () => {
+    const parts = [
+      part("a", { depends_on: [] }),
+      part("b", { depends_on: [] }),
+      part("c", { depends_on: ["a", "b"] }),
+      // Null waits for everything before it; the implied parts stay out.
+      part("d", { depends_on: null }),
+    ];
+    const order = parts.map((p) => {
+      const { after, together } = partOrder(p, parts);
+      return [ids(after), ids(together)];
+    });
+    expect(order).toEqual([
+      [[], ["b"]],
+      [[], ["a"]],
+      [["a", "b"], []],
+      [["c"], []],
+    ]);
+  });
+
+  it("does not wait for a finished part", () => {
+    const parts = [
+      part("a", { depends_on: [], status: "done" }),
+      part("b", { depends_on: ["a"] }),
+    ];
+    expect(partOrder(parts[1]!, parts)).toEqual({ after: [], together: [] });
+  });
+});
+
+describe("editing a proposal", () => {
+  const proposal = {
+    ...item({
+      id: "p",
+      title: "Report",
+      assignee_kind: "agent",
+      assignee: "lead_agent",
+      reviewer_agent: "checker",
+    }),
+    subtasks: [
+      item({
+        id: "a",
+        title: "Write",
+        parent_id: "p",
+        assignee_kind: "agent",
+        assignee: "writer",
+        reviewer_agent: "checker",
+      }),
+      item({ id: "b", title: "Draw", parent_id: "p" }),
+    ],
+  };
+
+  it("sends nothing when nothing changed", () => {
+    const draft = proposalDraft(proposal);
+    expect(proposalPatches("p", draft, { ...draft })).toEqual([]);
+  });
+
+  it("sends one change per touched item", () => {
+    const before = proposalDraft(proposal);
+    const after = {
+      ...before,
+      title: "Short report",
+      acceptance: false,
+      parts: [
+        { ...before.parts[0]!, agent: "lead_agent", model: "small" },
+        { ...before.parts[1]!, title: "ignored", removed: true },
+      ],
+    };
+    expect(proposalPatches("p", before, after)).toEqual([
+      { itemId: "p", payload: { title: "Short report", acceptance: false } },
+      {
+        itemId: "a",
+        payload: {
+          assignee_kind: "agent",
+          assignee: "lead_agent",
+          model_name: "small",
+        },
+      },
+      { itemId: "b", payload: { status: "cancelled" } },
+    ]);
+  });
+
+  it("gives a new reviewer to every part that has another one", () => {
+    const before = proposalDraft(proposal);
+    expect(proposalPatches("p", before, withReviewer(before, null))).toEqual([
+      { itemId: "p", payload: { reviewer_agent: null } },
+      { itemId: "a", payload: { reviewer_agent: null } },
+    ]);
+  });
+});
+
+describe("the inbox", () => {
+  const entry = (more: Partial<InboxEntry>): InboxEntry => ({
+    kind: "work_item",
+    id: "x",
+    title: "Item",
+    reason: null,
+    updated_at: null,
+    ...more,
+  });
+
+  it("shows a blocked subtask once, as the item that waits for it", () => {
+    const merged = mergeSubtaskEntries([
+      entry({
+        id: "p",
+        waiting_on: "subtask",
+        thread_id: "s",
+        source_thread_id: "chat",
+        reason: "Subtask VF-2 is blocked",
+      }),
+      entry({
+        id: "a",
+        waiting_on: "user",
+        thread_id: "s",
+        reason: "Which address?",
+      }),
+      entry({ id: "other", waiting_on: "approval", thread_id: null }),
+    ]);
+    expect(merged.map((e) => [e.id, e.reason])).toEqual([
+      ["p", "Which address?"],
+      ["other", null],
+    ]);
+  });
+
+  it("names each chat whose work waits once", () => {
+    expect(
+      threadsWithWaitingWork([
+        entry({ source_thread_id: "chat" }),
+        entry({ source_thread_id: "chat" }),
+        entry({ source_thread_id: null }),
+        entry({ kind: "thread", source_thread_id: "thread" }),
+      ]),
+    ).toEqual(["chat"]);
   });
 });

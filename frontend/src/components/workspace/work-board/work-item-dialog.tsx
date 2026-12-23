@@ -32,7 +32,13 @@ import { useCreateWorkItem } from "@/core/work-board/hooks";
 import type { WorkItem, WorkItemPriority } from "@/core/work-board/types";
 
 import type { WorkLookups } from "./use-work-lookups";
-import { AgentSelect, AssigneeSelect, Field } from "./work-pickers";
+import {
+  AcceptanceSwitch,
+  AgentSelect,
+  AssigneeSelect,
+  Field,
+  ModelSelect,
+} from "./work-pickers";
 
 interface FormState {
   title: string;
@@ -42,6 +48,8 @@ interface FormState {
   status: "backlog" | "todo";
   assignee: string;
   reviewer: string;
+  model: string | null;
+  acceptance: boolean;
   sourceThreadId: string;
 }
 
@@ -54,6 +62,8 @@ function initialState(projectId: string | null): FormState {
     status: "todo",
     assignee: NONE_VALUE,
     reviewer: NONE_VALUE,
+    model: null,
+    acceptance: true,
     sourceThreadId: "",
   };
 }
@@ -94,6 +104,8 @@ function WorkItemForm({
         assignee_kind: choice.kind,
         assignee: choice.assignee,
         reviewer_agent: state.reviewer === NONE_VALUE ? null : state.reviewer,
+        model_name: state.model,
+        acceptance: state.acceptance,
         source_thread_id: state.sourceThreadId.trim() || null,
       },
       {
@@ -211,9 +223,24 @@ function WorkItemForm({
           />
         </Field>
       </div>
-      {lookups.agents.length === 0 && (
+      {!lookups.hasCustomAgents && (
         <p className="text-muted-foreground text-xs">{d.noAgents}</p>
       )}
+      <Field id={id("model")} label={d.model} hint={d.modelHint}>
+        <ModelSelect
+          id={id("model")}
+          value={state.model}
+          onChange={(value) => set("model", value)}
+          models={lookups.models}
+          defaultLabel={d.modelDefault}
+          describedBy={`${id("model")}-hint`}
+        />
+      </Field>
+      <AcceptanceSwitch
+        id={id("acceptance")}
+        checked={state.acceptance}
+        onChange={(checked) => set("acceptance", checked)}
+      />
       <Field id={id("source")} label={d.sourceThread} hint={d.sourceThreadHint}>
         <Input
           id={id("source")}

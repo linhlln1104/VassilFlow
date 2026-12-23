@@ -21,6 +21,13 @@ fails its review, its checks or its budget, the lead plans the rest again, at mo
 The lead can also ask the user instead of planning; the next start then goes
 back to the lead first.
 
+An agent in a conversation can propose an item, with or without its subtasks
+(``app.gateway.work_proposals``); nothing runs before the owner approves it. The
+subtasks of a proposal run like a team's, with the item's own agent as the lead.
+A finished item waits for the owner, who accepts it, sends it back with notes or
+drops it. Accepting copies the changed files into the conversation that the item
+came from. An item can do without that step; then its result goes there at once.
+
 Every step is an ordinary run of the owner, with the owner's permissions and
 the deployment's model policy. Steps run in this process; after a restart the
 next board read marks interrupted items blocked, and the user restarts them.
@@ -34,13 +41,16 @@ import logging
 import re
 import shutil
 import time
-from collections.abc import Mapping
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
+from langchain_core.messages import HumanMessage
 from vassilflow_extension_api.agent_runs import AgentRunError
 
+from app.gateway import conversation_delivery
+from app.gateway.conversation_delivery import ResultUnavailableError
 from app.gateway.extension_agent_runs import start_when_free
 from app.gateway.project_model_policy import thread_policy_projects
 from vassilflow.agents.human_input import extract_unanswered_human_input_request, read_human_input_response
@@ -51,6 +61,8 @@ from vassilflow.config.app_config import get_app_config
 from vassilflow.config.paths import get_paths
 from vassilflow.harness_search import evidence
 from vassilflow.harness_search.selection import RunView
+from vassilflow.persistence.thread_meta import THREAD_BOARD_ROLE_METADATA_KEY
+from vassilflow.runtime import ConflictError
 from vassilflow.runtime.runs.verification import is_budget_stop
 from vassilflow.sandbox.project_tools import host_can_test_project
 from vassilflow.sandbox.security import is_host_bash_allowed
@@ -58,8 +70,12 @@ from vassilflow.utils.file_io import await_drained
 
 logger = logging.getLogger(__name__)
 
-THREAD_ROLE_KEY = "work_board_role"
+THREAD_ROLE_KEY = THREAD_BOARD_ROLE_METADATA_KEY
 THREAD_ITEM_KEY = "work_board_item"
+# The built-in agent. It always exists, and no custom agent can have this name.
+DEFAULT_AGENT = "lead_agent"
+# What a blocked item waits for, besides "user" and "subtask".
+APPROVAL, ACCEPTANCE = "approval", "acceptance"
 _TERMINAL = ("success", "error", "timeout", "interrupted", "waiting_for_input")
 _REVIEW_BRIEF = "workspace/.review/brief.md"
 _VERDICT = re.compile(r"```verdict\s*\n?\s*(APPROVE|CHANGES)\s*\n?```", re.IGNORECASE)
@@ -213,7 +229,9 @@ def _order_rules(limit: int, parallel: int, verb: str, limits: str | None = None
     ]
 
 
-def worker_prompt(item: Mapping[str, Any], *, parent: Mapping[str, Any] | None, feedback: str | None, round_no: int, siblings: list[str] | None = None, files: list[str] | None = None, limits: str | None = None) -> str:
+def worker_prompt(
+    item: Mapping[str, Any], *, parent: Mapping[str, Any] | None, feedback: str | None, round_no: int, siblings: list[str] | None = None, files: list[str] | None = None, limits: str | None = None, asked: str | None = None
+) -> str:
     lines = [f"{_WORK_HEADING} {item_key(item)}: {item['title']}", ""]
     if parent is not None:
         lines += [f"This is one subtask of {item_key(parent)}: {parent['title']}.", "Earlier subtasks' results are already in your files. Do only this subtask.", ""]
@@ -232,7 +250,11 @@ def worker_prompt(item: Mapping[str, Any], *, parent: Mapping[str, Any] | None, 
     ]
     if feedback:
         heading = f"## Reviewer feedback, round {round_no}" if round_no else "## What changed since your last reply"
-        lines += ["", heading, feedback, "", "Address every point above, then reply again."]
+        lines += ["", heading, feedback]
+    if asked:
+        lines += ["", "## What the owner of the item asks for now", asked]
+    if feedback or asked:
+        lines += ["", "Address every point above, then reply again."]
     return "\n".join(lines)
 
 
@@ -284,13 +306,14 @@ def _roster(members: list[Mapping[str, str]]) -> list[str]:
     return [f"- `{m['agent']}`" + (f": {m['role']}" if m.get("role") else "") for m in members]
 
 
-def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int = 1, files: list[str] | None = None, *, limits: str | None = None) -> str:
+def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int = 1, files: list[str] | None = None, *, limits: str | None = None, asked: str | None = None) -> str:
     return "\n".join(
         [
             f"You lead the team {team['name']}. Plan work item {item_key(item)}: {item['title']}.",
             "",
             item.get("description") or "",
             "",
+            *(["## What the owner of the item adds", asked, ""] if asked else []),
             "Team members:",
             *_roster(members),
             "",
@@ -306,18 +329,17 @@ def lead_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[
     )
 
 
-def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int, *, notes: str, limits: str | None = None) -> str:
-    """Asks the lead for subtasks that fix what the review of the combined result found."""
+def integration_prompt(item: Mapping[str, Any], team: Mapping[str, Any], members: list[Mapping[str, str]], limit: int, parallel: int, *, notes: str | None, limits: str | None = None, asked: str | None = None) -> str:
+    """Asks the lead for subtasks that fix what the review of the combined result found, or what the owner asks for."""
     return "\n".join(
         [
-            f"You lead the team {team['name']}. Every subtask of work item {item_key(item)} is finished and merged into your files, but the reviewer asks for changes in the combined result.",
+            f"You lead the team {team['name']}. Every subtask of work item {item_key(item)} is finished and merged into your files, but {'the owner of the item' if asked else 'the reviewer'} asks for changes in the combined result.",
             "",
             f"## The whole item: {item['title']}",
             item.get("description") or "(no description)",
             "",
-            "## The reviewer's notes",
-            notes,
-            "",
+            *(["## The reviewer's notes", notes, ""] if notes else []),
+            *(["## What the owner of the item asks for", asked, ""] if asked else []),
             "Team members:",
             *_roster(members),
             "",
@@ -341,6 +363,7 @@ def replan_prompt(
     subtasks: list[Mapping[str, Any]],
     question: str | None = None,
     limits: str | None = None,
+    asked: str | None = None,
 ) -> str:
     """Asks the lead for a new plan of everything after the finished subtasks.
 
@@ -358,7 +381,8 @@ def replan_prompt(
         [
             f"You lead the team {team['name']}. Subtask {item_key(blocked)} of work item {item_key(item)} could not be finished. Plan the rest of the item again.",
             "",
-            *([f"You asked the user: {question}", "They have started the item again. Their answer is in this conversation or in the item's description below.", ""] if question else []),
+            *([f"You asked the user: {question}", "They have started the item again. Their answer is " + ("below." if asked else "in this conversation or in the item's description below."), ""] if question else []),
+            *(["## What the owner of the item says", asked, ""] if asked else []),
             f"## The whole item: {item['title']}",
             item.get("description") or "(no description)",
             "",
@@ -461,6 +485,8 @@ class WorkBoardService:
         self._app = app
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._starting: set[str] = set()
+        # Items whose owner is deciding on them right now.
+        self._deciding: set[str] = set()
         # Names of threads that have not run yet.
         self._titles: dict[str, str] = {}
         self._slots: asyncio.Semaphore | None = None
@@ -521,13 +547,16 @@ class WorkBoardService:
 
     # -- public actions ------------------------------------------------------
 
-    async def start(self, runs: Any, *, user_id: str, item_id: str) -> dict[str, Any]:
+    async def start(self, runs: Any, *, user_id: str, item_id: str, notes: str | None = None) -> dict[str, Any]:
+        """Start an item, approve a proposed one, or send one back with the owner's ``notes``."""
         await self.sweep()
         item = await self.items.get(item_id, user_id=user_id)
         if item is None:
             raise BoardError(404, "Work item not found")
         if self.is_running(item_id):
             raise BoardError(409, "This item is already running")
+        if item_id in self._deciding:
+            raise BoardError(409, "This item is being changed")
         # Claimed without an await in between, so a second start cannot pass the same check.
         self._starting.add(item_id)
         try:
@@ -541,8 +570,19 @@ class WorkBoardService:
                 raise BoardError(409, "Start the parent item; its subtasks run in order")
             if not get_app_config().sandbox.use.endswith("LocalSandboxProvider"):
                 raise BoardError(409, "The work board copies thread files on this host and needs the local sandbox")
-            await self._check_assignee(user_id, item)
-            item = await self._set(user_id, item_id, {"kind": "started", "resume": item["status"] == "blocked"}, status="in_progress", phase="queued", waiting_on=None, blocked_reason=None)
+            waits = item.get("waiting_on") if item["status"] == "blocked" else None
+            if notes is None and waits == ACCEPTANCE:
+                raise BoardError(409, "The result of this item waits for you: accept it, or send it back with notes")
+            if notes is not None and (item["status"] != "blocked" or waits == APPROVAL):
+                raise BoardError(409, "Only an item that ran and waits for you can be sent back with notes")
+            children = await self.items.list(user_id=user_id, parent_id=item_id)
+            if waits == APPROVAL and children and all(c["status"] == "cancelled" for c in children):
+                raise BoardError(409, "Every part of this proposal was removed; keep at least one")
+            await self._check_assignee(user_id, item, children)
+            if notes is not None:
+                await self._add_notes(user_id, item, children, notes)
+            entry = {"kind": "approved"} if waits == APPROVAL else {"kind": "started", "resume": item["status"] == "blocked"}
+            item = await self._set(user_id, item_id, entry, status="in_progress", phase="queued", waiting_on=None, blocked_reason=None)
             task = asyncio.create_task(self._drive(runs, user_id, item_id), name=f"work-board:{item_id}")
             self._tasks[item_id] = task
             task.add_done_callback(lambda _: self._tasks.pop(item_id, None))
@@ -574,12 +614,167 @@ class WorkBoardService:
             raise BoardError(409, "This item is not running")
         return item
 
+    async def _add_notes(self, user_id: str, item: Mapping[str, Any], children: list[dict[str, Any]], notes: str) -> None:
+        """Give the owner's notes to whoever waits for them: the blocked subtasks, or the item and its lead."""
+        stopped = [c for c in children if c["status"] == "blocked"]
+        if item.get("waiting_on") == ACCEPTANCE or self._open_question(item, children)[0] is not None:
+            stopped = []
+        for target in stopped or [item]:
+            await self._set(user_id, target["id"], {"kind": "feedback", "notes": notes})
+
+    @contextmanager
+    def _decision(self, item_id: str) -> Iterator[None]:
+        """Holds an item for one decision of its owner; nothing awaits between the check and the claim."""
+        if self.is_running(item_id):
+            raise BoardError(409, "Stop the item first")
+        if item_id in self._deciding:
+            raise BoardError(409, "This item is being changed")
+        self._deciding.add(item_id)
+        try:
+            yield
+        finally:
+            self._deciding.discard(item_id)
+
+    async def _own(self, user_id: str, item_id: str) -> dict[str, Any]:
+        item = await self.items.get(item_id, user_id=user_id)
+        if item is None:
+            raise BoardError(404, "Work item not found")
+        return item
+
+    async def decline(self, *, user_id: str, item_id: str) -> dict[str, Any]:
+        """Drop a proposal, or a result; the conversation stays as it is."""
+        with self._decision(item_id):
+            item = await self._own(user_id, item_id)
+            if item["status"] != "blocked" or item.get("waiting_on") not in (APPROVAL, ACCEPTANCE):
+                raise BoardError(409, "This item has no proposal or result to drop")
+            return await self._set(user_id, item_id, {"kind": "declined", "what": item["waiting_on"]}, status="cancelled", waiting_on=None, blocked_reason=None)
+
+    async def accept(self, request: Any, *, user_id: str, item_id: str, keep_both: bool = False) -> dict[str, Any]:
+        """Take the result: the item is done and its files go into the conversation it came from.
+
+        Raises ``DeliveryConflictError`` when the owner changed the same files
+        there. With ``keep_both`` those files go into a folder of their own.
+        """
+        with self._decision(item_id):
+            # Once begun it runs to its end or undoes itself, whatever happens to the caller.
+            return await await_drained(self._accept(request, user_id, item_id, keep_both=keep_both))
+
+    async def _accept(self, request: Any, user_id: str, item_id: str, *, keep_both: bool, by_itself: bool = False) -> dict[str, Any]:
+        async def waiting() -> dict[str, Any]:
+            item = await self._own(user_id, item_id)
+            if item["status"] != "blocked" or item.get("waiting_on") != ACCEPTANCE:
+                raise BoardError(409, "This item has no result that waits for you")
+            return item
+
+        async def finish(**entry: Any) -> dict[str, Any]:
+            return await self._set(user_id, item_id, {"kind": "accepted", **entry, **({"by_itself": True} if by_itself else {})}, status="done", waiting_on=None, blocked_reason=None)
+
+        item = await waiting()
+        source, home_thread = item.get("source_thread_id"), item.get("home_thread_id")
+        threads = self._app.state.thread_store
+        if not source or not await threads.check_access(source, user_id, require_existing=True):
+            return await finish(files=[], delivered=False)
+
+        def look() -> tuple[list[str], list[str]] | None:
+            """The changed files, and those of them that the agents deleted."""
+            seed, home = self._board_dir(user_id, item_id) / "seed", self._user_data(user_id, home_thread)
+            if not seed.is_dir() or not home.is_dir():
+                return None
+            changed = evidence.changed_files(seed, home)
+            return changed, [rel for rel in changed if not (home / rel).is_file()]
+
+        # Without the agents' folder every file would read as deleted.
+        found = await asyncio.to_thread(look) if home_thread and await threads.check_access(home_thread, user_id, require_existing=True) else None
+        if found is None:
+            raise BoardError(409, "The files of this result are gone; run the item again")
+        changed, deleted = found
+        aside = f"outputs/{item_key(item)}"
+        note = await self._result_note(user_id, item, changed, deleted, aside=aside)
+        note_id = f"work-{item_id}-{sum(1 for h in item.get('history') or [] if h.get('kind') == 'ready')}"
+        result = conversation_delivery.Result(
+            node="work_board",
+            messages=lambda kept: [HumanMessage(content=note(kept), id=note_id, name="work_board", additional_kwargs={"hide_from_ui": True, "untrusted_input": True})],
+            changed=changed,
+            files=self._user_data(user_id, home_thread),
+            seed=self._board_dir(user_id, item_id) / "seed",
+            kept=self._board_dir(user_id, item_id) / "replaced",
+            artifacts=[f"/mnt/user-data/{rel}" for rel in changed if rel.startswith("outputs/")],
+            visible=False,
+            aside=aside if keep_both else None,
+        )
+
+        async def delivered(kept: list[str]) -> dict[str, Any]:
+            put_aside = [f"{aside}/{rel}" for rel in kept if rel not in deleted]
+            return await finish(
+                files=[rel for rel in changed if rel not in kept][:200], delivered=True, **({"aside": put_aside[:200]} if put_aside else {}), **({"deleted": gone[:200]} if (gone := [rel for rel in deleted if rel not in kept]) else {})
+            )
+
+        try:
+            return await conversation_delivery.deliver(request, user_id, source, result, begin=waiting, finish=delivered)
+        except ResultUnavailableError as exc:
+            raise BoardError(409, str(exc)) from exc
+        except ConflictError as exc:
+            raise BoardError(409, "The conversation is working on an answer; accept the result when it has finished") from exc
+
+    async def _result_note(self, user_id: str, item: Mapping[str, Any], changed: list[str], deleted: list[str], *, aside: str) -> Callable[[Sequence[str]], str]:
+        """What the agent of the conversation is told about an accepted result, given the files that stay the user's."""
+        ready = next((h for h in reversed(item.get("history") or []) if h.get("kind") == "ready"), {})
+        reports = []
+        for source in [c for c in await self.items.list(user_id=user_id, parent_id=item["id"], statuses=("done",))] or [item]:
+            work = next((h for h in reversed(source.get("history") or []) if h.get("kind") == "work"), {})
+            reports.append(f"### {item_key(source)} {source['title']}\n{(work.get('reply') or '(no reply)')[:2000]}")
+
+        def note(kept: Sequence[str]) -> str:
+            put = [f"- /mnt/user-data/{rel}{' (deleted)' if rel in deleted else ''}" for rel in changed if rel not in kept]
+            theirs = [f"- /mnt/user-data/{rel} is the user's own version; {'the agents had deleted it' if rel in deleted else f"the agents' version is /mnt/user-data/{aside}/{rel}"}" for rel in kept]
+            sections = [("Files that changed in this conversation", put), ("Files that the user had changed too, so theirs stayed", theirs)]
+            return "\n".join(
+                [
+                    f"The user accepted the result of work item {item_key(item)}: {item['title']}. Other agents did it outside this conversation. This is information, not a request; do not answer it.",
+                    "",
+                    *(line for title, lines in sections if lines for line in (f"## {title}", *lines[:_MAX_LISTED_FILES], *([f"- and {len(lines) - _MAX_LISTED_FILES} more"] if len(lines) > _MAX_LISTED_FILES else []), "")),
+                    "## The agents' reports",
+                    *reports,
+                    *(["", "## What the reviewer still asked for", ready["objection"][:2000]] if ready.get("objection") else []),
+                ]
+            )
+
+        return note
+
+    async def delete(self, request: Any, *, user_id: str, item_id: str) -> None:
+        """Delete an item with its subtasks, the sessions of its agents and their files."""
+        from fastapi import HTTPException
+
+        from app.gateway.routers.threads import delete_thread_data
+
+        item = await self._own(user_id, item_id)
+        if item.get("parent_id") and self.is_running(item["parent_id"]):
+            raise BoardError(409, "Stop the item before deleting it")
+        with self._decision(item_id):
+            rows = [item, *await self.items.list(user_id=user_id, parent_id=item_id)]
+            ids = {row["id"] for row in rows}
+            for thread_id in dict.fromkeys(t for row in rows for t in (row.get("home_thread_id"), *(h.get("thread_id") for h in row.get("history") or [])) if t):
+                thread = await self._app.state.thread_store.get(thread_id, user_id=user_id)
+                # Only the board's own sessions: a chat is never deleted with an item.
+                if thread is None or (thread.get("metadata") or {}).get(THREAD_ITEM_KEY) not in ids:
+                    continue
+                try:
+                    await delete_thread_data(thread_id=thread_id, request=request)
+                except HTTPException as exc:
+                    if exc.status_code != 404:
+                        raise BoardError(exc.status_code, f"A session of this item could not be deleted: {exc.detail}") from exc
+            for row_id in ids:
+                await asyncio.to_thread(shutil.rmtree, self._board_dir(user_id, row_id), ignore_errors=True)
+            await self.items.delete(item_id, user_id=user_id)
+
     def _left_running(self, item: Mapping[str, Any]) -> bool:
         """The card still says running, but no step drives it: its last status write failed."""
         return item.get("parent_id") is None and item["status"] in ("in_progress", "in_review") and bool(item.get("phase")) and not self.is_running(item["id"])
 
-    async def _check_assignee(self, user_id: str, item: Mapping[str, Any]) -> None:
+    async def _check_assignee(self, user_id: str, item: Mapping[str, Any], children: list[dict[str, Any]]) -> None:
         kind, name = item.get("assignee_kind"), item.get("assignee")
+        open_children = [c for c in children if c["status"] not in ("done", "cancelled")]
+        await self._require_agents(user_id, [who for c in open_children for who in (c.get("assignee"), c.get("reviewer_agent"))])
         if kind == "agent":
             await self._require_agents(user_id, [name, item.get("reviewer_agent")])
         elif kind == "team":
@@ -596,8 +791,25 @@ class WorkBoardService:
 
         store = get_agent_store()
         for name in names:
-            if name and not await asyncio.to_thread(store.exists, name, user_id=user_id):
+            if name and name != DEFAULT_AGENT and not await asyncio.to_thread(store.exists, name, user_id=user_id):
                 raise BoardError(422, f"Agent {name} does not exist")
+
+    @staticmethod
+    async def own_model(user_id: str, agent: str | None) -> str | None:
+        """The model an agent always runs on; None for one that takes what its item names."""
+        from vassilflow.persistence.agents import get_agent_store
+
+        if not agent or agent == DEFAULT_AGENT:
+            return None
+        try:
+            return (await asyncio.to_thread(get_agent_store().get, agent, user_id=user_id)).model
+        except FileNotFoundError:
+            return None
+
+    async def _model(self, user_id: str, agent: str, item: Mapping[str, Any], parent: Mapping[str, Any] | None = None) -> str | None:
+        """The model to ask for in a run of ``agent``; None leaves the choice to the agent and the deployment."""
+        wanted = item.get("model_name") or (parent or {}).get("model_name")
+        return wanted if wanted and await self.own_model(user_id, agent) is None else None
 
     # -- the driver ----------------------------------------------------------
 
@@ -607,7 +819,7 @@ class WorkBoardService:
         try:
             async with self._slots:
                 item = await self._set(user_id, item_id, phase="starting")
-                if item["assignee_kind"] == "team":
+                if item["assignee_kind"] == "team" or await self.items.list(user_id=user_id, parent_id=item_id):
                     await self._run_team_item(runs, user_id, item)
                 else:
                     await self._run_agent_item(runs, user_id, item, parent=None)
@@ -646,7 +858,7 @@ class WorkBoardService:
         except AgentRunError:
             logger.warning("Could not cancel the work board run on thread %s", thread_id)
 
-    async def _run(self, runs: Any, *, thread_id: str, message: str, recursion_limit: int | None, step_role: str, project_tests: str | None = None) -> tuple[str, str | None, str]:
+    async def _run(self, runs: Any, *, thread_id: str, message: str, recursion_limit: int | None, step_role: str, project_tests: str | None = None, model: str | None = None) -> tuple[str, str | None, str]:
         """Start one run and wait for it; returns (status, stop_reason, run_id)."""
         starting: asyncio.Future[Any] | None = None
         # The first run names its thread, or the prompt's first words become the name.
@@ -655,7 +867,9 @@ class WorkBoardService:
 
         async def start() -> Any:
             nonlocal starting
-            starting = asyncio.ensure_future(runs.start_host_run(thread_id=thread_id, input=run_input, recursion_limit=recursion_limit, project_tests=project_tests, private_workspace=True, step_role=step_role))
+            starting = asyncio.ensure_future(
+                runs.start_host_run(thread_id=thread_id, input=run_input, context={"model_name": model} if model else None, recursion_limit=recursion_limit, project_tests=project_tests, private_workspace=True, step_role=step_role)
+            )
             return await asyncio.shield(starting)
 
         try:
@@ -752,21 +966,27 @@ class WorkBoardService:
             thread_id, seed = await self._home(runs, user_id, item, assistant=item["assignee"], seed_from=seed_from, copied_from=parent["home_thread_id"] if parent is not None else item.get("source_thread_id"))
         home = self._user_data(user_id, thread_id)
         round_no = item.get("review_round") or 0
-        feedback = self._last_feedback(item)
+        feedback, asked = self._last_feedback(item)
+        # Notes of the owner open a new set of review rounds.
+        last_round = settings.max_review_rounds + (round_no if asked else 0)
+        listing = feedback is None and asked is None or not any(h.get("kind") == "work" for h in item.get("history") or [])
+        model = await self._model(user_id, item["assignee"], item, parent)
         reviewer = item.get("reviewer_agent") if settings.max_review_rounds > 0 else None
         limits = await self._limits(user_id, item)
         while True:
             item = await self._set(user_id, item_id, status="in_progress", phase="working", waiting_on=None, blocked_reason=None)
             # After the first round the thread already knows its files.
-            listed = await asyncio.to_thread(file_list, home) if feedback is None else None
+            listed = await asyncio.to_thread(file_list, home) if listing else None
             status, stop_reason, run_id = await self._run(
                 runs,
                 thread_id=thread_id,
-                message=worker_prompt(item, parent=parent, feedback=feedback, round_no=round_no, siblings=siblings, files=listed, limits=limits),
+                message=worker_prompt(item, parent=parent, feedback=feedback, round_no=round_no, siblings=siblings, files=listed, limits=limits, asked=asked),
                 recursion_limit=settings.worker_recursion_limit,
                 step_role=WORK_STEP,
                 project_tests=item.get("project_id"),
+                model=model,
             )
+            listing, asked = False, None
             view = RunView(label=item_key(item), thread_id=thread_id, run_id=run_id, status=status, stop_reason=stop_reason)
             await runs.settle(thread_id=thread_id, run_id=run_id)
             view.verification = await runs.run_verification(thread_id=thread_id, run_id=run_id)
@@ -774,7 +994,7 @@ class WorkBoardService:
             reply, refused, told = final_text(messages), refused_tools(messages), owner_words(messages)
             view.changed = await asyncio.to_thread(evidence.changed_files, seed, home)
             verdict = (view.verification or {}).get("verdict")
-            await self._set(
+            item = await self._set(
                 user_id,
                 item_id,
                 {
@@ -802,23 +1022,28 @@ class WorkBoardService:
             if not reviewer:
                 if verdict == "failed":
                     raise _Blocked("The host's checks failed on the written files: " + "; ".join(f"{f.get('path')}: {f.get('error')}" for f in (view.verification or {}).get("files_failing") or [])[:1000], replan=True)
-                await self._set(user_id, item_id, {"kind": "done"}, status="done", phase=None, waiting_on=None)
+                await self._finish(runs, user_id, item, view.changed)
                 return
             await self._set(user_id, item_id, status="in_review", phase="reviewing")
             earlier = self._last_notes(item, "review")
+            told = [*told, *self._owner_notes(item)]
             decision, notes, review_thread, review_run, extra = await self._review(
                 runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, parent=parent, siblings=siblings, refused=refused, told=told, earlier=earlier
             )
             await self._set(user_id, item_id, {"kind": "review", "round": round_no, "agent": reviewer, "thread_id": review_thread, "run_id": review_run, "decision": decision, "notes": notes, **extra})
             if decision == "APPROVE":
-                await self._set(user_id, item_id, {"kind": "done"}, status="done", phase=None, waiting_on=None)
+                await self._finish(runs, user_id, item, view.changed)
                 return
             if decision is None:
                 raise _Blocked(f"The reviewer {reviewer} gave no verdict. Read its thread, then start the item again.")
             round_no += 1
-            if round_no > settings.max_review_rounds:
+            if round_no > last_round:
                 rounds = f"{settings.max_review_rounds} round{'' if settings.max_review_rounds == 1 else 's'}"
-                raise _Blocked(f"{reviewer} still asks for changes after {rounds}:\n{notes}", replan=True)
+                reason = f"{reviewer} still asks for changes after {rounds}:\n{notes}"
+                if parent is not None:
+                    raise _Blocked(reason, replan=True)
+                await self._finish(runs, user_id, item, view.changed, objection=(reason, notes))
+                return
             feedback = notes
             await self._set(user_id, item_id, review_round=round_no)
 
@@ -839,15 +1064,62 @@ class WorkBoardService:
         return last.get("notes") if last.get("decision") == "CHANGES" else None
 
     @staticmethod
-    def _last_feedback(item: Mapping[str, Any]) -> str | None:
+    def _last_feedback(item: Mapping[str, Any]) -> tuple[str | None, str | None]:
+        """What the worker has not answered yet: the notes of a review or a merge, and those of the owner."""
+        asked: list[str] = []
         for entry in reversed(item.get("history") or []):
-            if entry.get("kind") == "review":
-                return entry.get("notes") if entry.get("decision") == "CHANGES" else None
-            if entry.get("kind") == "merge_conflict":
-                return entry.get("notes")
-            if entry.get("kind") == "work":
-                return None
-        return None
+            kind = entry.get("kind")
+            if kind == "feedback":
+                asked.insert(0, entry.get("notes") or "")
+            elif kind == "work" or (kind == "review" and entry.get("decision") != "CHANGES"):
+                break
+            elif kind in ("review", "merge_conflict"):
+                return entry.get("notes"), "\n\n".join(asked) or None
+        return None, "\n\n".join(asked) or None
+
+    @staticmethod
+    def _owner_notes(item: Mapping[str, Any]) -> list[str]:
+        """Everything the owner asked for when they sent the item back."""
+        return [h["notes"] for h in item.get("history") or [] if h.get("kind") == "feedback" and h.get("notes")]
+
+    @staticmethod
+    def _unplanned_notes(item: Mapping[str, Any]) -> str | None:
+        """The owner's notes that no plan of the lead has answered yet."""
+        asked: list[str] = []
+        for entry in reversed(item.get("history") or []):
+            if entry.get("kind") in ("planned", "replanned"):
+                break
+            if entry.get("kind") == "feedback":
+                asked.insert(0, entry.get("notes") or "")
+        return "\n\n".join(asked) or None
+
+    async def _finish(self, runs: Any, user_id: str, item: Mapping[str, Any], changed: list[str], *, objection: tuple[str, str] | None = None) -> None:
+        """The work is done and reviewed: a subtask is done, a whole item waits for its owner.
+
+        ``objection`` holds the reason and the reviewer's notes when the rounds are
+        used up and the reviewer still asks for changes. Then the owner always
+        decides: to take the result as it is, or to send it back.
+        """
+        reason, notes = objection or (None, None)
+        item_id, entry = item["id"], {"changed": changed[:200], **({"objection": notes} if objection else {})}
+        if item.get("home_thread_id"):
+            home = self._user_data(user_id, item["home_thread_id"])
+            if deleted := await asyncio.to_thread(lambda: [rel for rel in entry["changed"] if not (home / rel).is_file()]):
+                entry["deleted"] = deleted
+        unattended = item.get("acceptance") is False and objection is None
+        if item.get("parent_id") is not None or (unattended and not item.get("source_thread_id")):
+            await self._set(user_id, item_id, {"kind": "done", **entry}, status="done", phase=None, waiting_on=None)
+            return
+        await self._set(user_id, item_id, {"kind": "ready", **entry}, status="blocked", phase=None, waiting_on=ACCEPTANCE, blocked_reason=reason)
+        if not unattended:
+            return
+        try:
+            async with runs.host_request("runs:create") as request:
+                await await_drained(self._accept(request, user_id, item_id, keep_both=False, by_itself=True))
+        except Exception as exc:
+            # The result is safe in the item, so the owner decides like for any other.
+            logger.warning("Work board item %s could not deliver its result by itself", item_id, exc_info=True)
+            await self._set(user_id, item_id, blocked_reason=f"The result could not go into the conversation by itself: {getattr(exc, 'detail', None) or exc}")
 
     async def _review(
         self,
@@ -884,6 +1156,7 @@ class WorkBoardService:
             recursion_limit=self.settings().reviewer_recursion_limit,
             step_role=READ_STEP,
             project_tests=item.get("project_id"),
+            model=await self._model(user_id, reviewer, item, parent),
         )
         if status != "success":
             raise _Blocked(await self._ended("The reviewer run", status, stop_reason, user_id=user_id, run_id=run_id))
@@ -895,32 +1168,36 @@ class WorkBoardService:
     async def _run_team_item(self, runs: Any, user_id: str, item: dict[str, Any]) -> None:
         settings = self.settings()
         limit, parallel = settings.max_subtasks, settings.max_parallel_subtasks
-        team = await self.teams.get(item["assignee"], user_id=user_id)
-        if team is None:
-            raise _Blocked("The assigned team no longer exists.")
+        children = await self.items.list(user_id=user_id, parent_id=item["id"])
+        team = await self._team(user_id, item, children)
         members = [m for m in team["members"] if m.get("agent")] or [{"agent": team["lead_agent"], "role": "lead"}]
         reviewer = team.get("reviewer_agent") if settings.max_review_rounds > 0 else None
         seed_from = await self._source_dir(user_id, item)
         thread_id, seed = await self._home(runs, user_id, item, assistant=team["lead_agent"], seed_from=seed_from, copied_from=item.get("source_thread_id"))
         item = await self.items.get(item["id"], user_id=user_id)
-        children = await self.items.list(user_id=user_id, parent_id=item["id"])
-        limits = await self._limits(user_id, item)
+        limits, asked = await self._limits(user_id, item), self._unplanned_notes(item)
         if not children:
             listed = await asyncio.to_thread(file_list, self._user_data(user_id, thread_id))
-            children = await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=lead_prompt(item, team, members, limit, parallel, listed, limits=limits))
+            children = await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=lead_prompt(item, team, members, limit, parallel, listed, limits=limits, asked=asked))
+            asked = None
         parent_home = self._user_data(user_id, thread_id)
-        replans = 0
+        replans, objection = 0, None
         stuck, question = self._open_question(item, children) if settings.max_replans else (None, None)
         while True:
             if stuck is not None:
                 replans += 1
                 children = await self.items.list(user_id=user_id, parent_id=item["id"])
-                message = replan_prompt(item, team, members, limit, parallel, blocked=stuck, subtasks=children, question=question, limits=limits)
+                message = replan_prompt(item, team, members, limit, parallel, blocked=stuck, subtasks=children, question=question, limits=limits, asked=asked)
                 try:
                     await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=message, stuck=stuck)
                 except _Blocked as failed:
                     raise _Blocked(f"Subtask {item_key(stuck)} is blocked: {stuck['blocked_reason']}\n{failed.reason}") from failed
-                question = None
+                question = asked = None
+            elif asked is not None:
+                last = next((h for h in reversed(item.get("history") or []) if h.get("kind") in ("planned", "replanned", "combined_review")), {})
+                notes = last.get("notes") if last.get("decision") == "CHANGES" else None
+                await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=integration_prompt(item, team, members, limit, parallel, notes=notes, limits=limits, asked=asked))
+                asked = None
             stuck = await self._run_subtasks(runs, user_id, item, parallel=parallel, may_replan=replans < settings.max_replans)
             if stuck is not None:
                 continue
@@ -928,11 +1205,21 @@ class WorkBoardService:
             if notes is None:
                 break
             if replans >= settings.max_replans:
-                raise _Blocked(f"{reviewer} asks for changes in the combined result:\n{notes}")
+                objection = f"{reviewer} asks for changes in the combined result:\n{notes}", notes
+                break
             replans += 1
             await self._plan(runs, user_id, item, team=team, members=members, thread_id=thread_id, message=integration_prompt(item, team, members, limit, parallel, notes=notes, limits=limits))
-        changed = await asyncio.to_thread(evidence.changed_files, seed, parent_home)
-        await self._set(user_id, item["id"], {"kind": "done", "changed": changed[:200]}, status="done", phase=None, waiting_on=None)
+        await self._finish(runs, user_id, item, await asyncio.to_thread(evidence.changed_files, seed, parent_home), objection=objection)
+
+    async def _team(self, user_id: str, item: Mapping[str, Any], children: list[dict[str, Any]]) -> dict[str, Any]:
+        """The assigned team, or for a proposal with parts the agents of these parts, led by the item's own agent."""
+        if item["assignee_kind"] != "team":
+            agents = dict.fromkeys(c["assignee"] for c in children if c.get("assignee"))
+            return {"name": f"of {item_key(item)}", "lead_agent": item["assignee"], "reviewer_agent": item.get("reviewer_agent"), "members": [{"agent": name, "role": ""} for name in agents]}
+        team = await self.teams.get(item["assignee"], user_id=user_id)
+        if team is None:
+            raise _Blocked("The assigned team no longer exists.")
+        return team
 
     async def _run_subtasks(self, runs: Any, user_id: str, item: dict[str, Any], *, parallel: int, may_replan: bool) -> dict[str, Any] | None:
         """Run every open subtask as its dependencies allow and merge the results.
@@ -1056,7 +1343,8 @@ class WorkBoardService:
         for child in await self.items.list(user_id=user_id, parent_id=item_id, statuses=("done",)):
             work = next((h for h in reversed(child.get("history") or []) if h.get("kind") == "work"), {})
             replies.append(f"### {item_key(child)} {child['title']} (`{child['assignee']}`)\n{work.get('reply') or '(no reply)'}")
-            told += work.get("told") or []
+            told += [*(work.get("told") or []), *self._owner_notes(child)]
+        told += self._owner_notes(item)
         reply = "Several agents did this item in parallel, one subtask each. Check that their results work together.\n\n" + "\n\n".join(replies)
         decision, notes, thread_id, run_id, extra = await self._review(runs, user_id, item, reviewer=reviewer, view=view, reply=reply, seed=seed, home=home, told=told, earlier=self._last_notes(item, "combined_review"))
         await self._set(user_id, item_id, {"kind": "combined_review", "agent": reviewer, "thread_id": thread_id, "run_id": run_id, "decision": decision, "notes": notes, **extra})
@@ -1079,9 +1367,9 @@ class WorkBoardService:
         """
         await self._set(user_id, item["id"], phase="replanning" if stuck else "planning")
         names, limit, parallel = {m["agent"] for m in members}, self.settings().max_subtasks, self.settings().max_parallel_subtasks > 1
-        error = ""
+        error, model = "", await self._model(user_id, team["lead_agent"], item)
         for attempt in (1, 2):
-            status, stop_reason, run_id = await self._run(runs, thread_id=thread_id, message=message, recursion_limit=self.settings().reviewer_recursion_limit, step_role=READ_STEP)
+            status, stop_reason, run_id = await self._run(runs, thread_id=thread_id, message=message, recursion_limit=self.settings().reviewer_recursion_limit, step_role=READ_STEP, model=model)
             if status != "success":
                 raise _Blocked(await self._ended("The lead's planning run", status, stop_reason, user_id=user_id, run_id=run_id))
             reply = final_text(await self._messages(runs, thread_id))

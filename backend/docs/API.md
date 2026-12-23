@@ -1965,15 +1965,18 @@ without a database. Details are in [WORK_BOARD.md](WORK_BOARD.md).
 | Method and path | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/work/items?project_id=` | `runs:read` | Every item of the caller, subtasks included, each with its `usage` per model, and `agents_working` |
-| `POST /api/work/items` | `runs:create` | Create an item: `title`, `description`, `project_id`, `status` (`backlog` or `todo`), `priority`, `assignee_kind` (`agent`, `team`, `user`), `assignee`, `reviewer_agent`, `source_thread_id` |
-| `GET /api/work/items/{id}` | `runs:read` | One item with its `usage`, `subtasks` and `history`; history entries of a run carry its `model` and `total_tokens` |
-| `PATCH /api/work/items/{id}` | `runs:create` | Edit it, or move it to `backlog`, `todo`, `done` or `cancelled`; `409` while it runs |
-| `DELETE /api/work/items/{id}` | `runs:create` | Delete it and its subtasks |
-| `POST /api/work/items/{id}/start` | `runs:create` | Run the assigned agent or team; `202`, `409` when running or not startable |
+| `POST /api/work/items` | `runs:create` | Create an item: `title`, `description`, `project_id`, `status` (`backlog` or `todo`), `priority`, `assignee_kind` (`agent`, `team`, `user`), `assignee` (`lead_agent` is the default agent), `reviewer_agent`, `source_thread_id`, `acceptance` (default `true`), `model_name` |
+| `GET /api/work/items/{id}` | `runs:read` | One item with its `usage`, `subtasks`, `history`, and the `assignee_model` that it and each subtask run on; history entries of a run carry its `model` and `total_tokens` |
+| `PATCH /api/work/items/{id}` | `runs:create` | Edit it, or move it to `backlog`, `todo`, `done` or `cancelled`; `409` while it or its parent runs, and for a new status while its result waits for `acceptance` |
+| `DELETE /api/work/items/{id}` | `runs:create`, `threads:delete` | Delete it, its subtasks, and the threads and files of their agents |
+| `POST /api/work/items/{id}/start` | `runs:create` | Run the assigned agent or team, or approve a proposal; `202`, `409` when running or not startable |
+| `POST /api/work/items/{id}/redo` | `runs:create` | Send a result back, or answer a stopped item: `{"notes"}`; `202` |
+| `POST /api/work/items/{id}/accept` | `runs:create` | Accept the result and put its files into the source thread: `{"keep_both"}`; `409` with `detail.code` `files_changed` and `detail.files` when the owner changed the same files |
+| `POST /api/work/items/{id}/decline` | `runs:create` | Drop a proposal or a result; the item is `cancelled` |
 | `POST /api/work/items/{id}/stop` | `runs:create` | Cancel the current run; the item returns to `todo` |
 | `GET`, `POST /api/work/teams`; `PATCH`, `DELETE /api/work/teams/{id}` | `runs:read`, `runs:create` | Agent teams: `name`, `description`, `lead_agent`, `reviewer_agent`, `members[{agent, role}]` |
 | `GET /api/work/agents` | `runs:read` | Custom agents with run counts, last activity, current items and team roles |
-| `GET /api/work/inbox` | `runs:read` | Blocked items, threads waiting for an answer, harness search results to review |
+| `GET /api/work/inbox` | `runs:read` | Blocked items (`waiting_on`: `approval`, `acceptance`, `user`, `subtask`), threads waiting for an answer, harness search results to review |
 
 ### Scheduled Tasks
 

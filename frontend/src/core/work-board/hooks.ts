@@ -1,8 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { refreshDeliveredThread } from "@/core/threads/delivery";
+
 import {
+  acceptWorkItem,
   createAgentTeam,
   createWorkItem,
+  declineWorkItem,
   deleteAgentTeam,
   deleteWorkItem,
   fetchAgentRoster,
@@ -10,14 +14,20 @@ import {
   fetchWorkInbox,
   fetchWorkItem,
   fetchWorkItems,
+  redoWorkItem,
   startWorkItem,
   stopWorkItem,
   updateAgentTeam,
   updateWorkItem,
 } from "./api";
-import { workItemsRefetchInterval } from "./board";
+import {
+  mergeSubtaskEntries,
+  WORK_INBOX_POLL_MS,
+  workItemsRefetchInterval,
+} from "./board";
 import type {
   AgentTeamPayload,
+  InboxEntry,
   WorkItemCreatePayload,
   WorkItemUpdatePayload,
 } from "./types";
@@ -113,6 +123,44 @@ export function useStopWorkItem() {
   });
 }
 
+/** Fails with `WorkFilesChangedError` when the user has to decide about files. */
+export function useAcceptWorkItem() {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: ({
+      itemId,
+      keepBoth,
+    }: {
+      itemId: string;
+      keepBoth?: boolean;
+    }) => acceptWorkItem(itemId, { keepBoth }),
+    onSuccess: (item) => {
+      if (item.source_thread_id) {
+        refreshDeliveredThread(queryClient, item.source_thread_id);
+      }
+    },
+    onSettled: () => invalidate(),
+  });
+}
+
+export function useRedoWorkItem() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: ({ itemId, notes }: { itemId: string; notes: string }) =>
+      redoWorkItem(itemId, notes),
+    onSettled: () => invalidate(),
+  });
+}
+
+export function useDeclineWorkItem() {
+  const invalidate = useInvalidateBoard();
+  return useMutation({
+    mutationFn: (itemId: string) => declineWorkItem(itemId),
+    onSettled: () => invalidate(),
+  });
+}
+
 export function useAgentTeams({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: TEAMS_KEY,
@@ -144,13 +192,20 @@ export function useDeleteAgentTeam() {
   });
 }
 
-/** The roster; refreshes every few seconds while an agent is working. */
-export function useAgentRoster({ enabled = true }: { enabled?: boolean } = {}) {
+/**
+ * The roster; refreshes every few seconds while an agent is working, unless
+ * the caller only needs the agents' names.
+ */
+export function useAgentRoster({
+  enabled = true,
+  live = true,
+}: { enabled?: boolean; live?: boolean } = {}) {
   return useQuery({
     queryKey: ROSTER_KEY,
     queryFn: fetchAgentRoster,
     enabled,
     refetchInterval: ({ state }) =>
+      live &&
       (state.data?.agents ?? []).some((agent) => agent.state === "working")
         ? 5000
         : false,
@@ -158,10 +213,24 @@ export function useAgentRoster({ enabled = true }: { enabled?: boolean } = {}) {
   });
 }
 
-export function useWorkInbox({ enabled = true }: { enabled?: boolean } = {}) {
+// At module level, so that the merged entries keep their identity.
+const selectInbox = ({ entries }: { entries: InboxEntry[] }) => ({
+  entries: mergeSubtaskEntries(entries),
+});
+
+/** The inbox. The sidebar passes `poll`; the inbox page reads the same cache. */
+export function useWorkInbox({
+  enabled = true,
+  poll = false,
+}: { enabled?: boolean; poll?: boolean } = {}) {
   return useQuery({
     queryKey: INBOX_KEY,
     queryFn: fetchWorkInbox,
+    select: selectInbox,
     enabled,
+    // A server without the board answers 404; the next poll asks again.
+    retry: false,
+    refetchInterval: poll ? WORK_INBOX_POLL_MS : false,
+    refetchIntervalInBackground: false,
   });
 }
