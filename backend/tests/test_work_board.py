@@ -1908,6 +1908,38 @@ def test_a_plan_leaves_what_runs_alone():
     with pytest.raises(ValueError, match="was finished in the meantime"):
         replan({"key": "VF-2", "note": "Also in red"}, ended={"api"})
     assert replan({"key": "VF-2"}, ended={"api"})[0]["busy"]
+    # The lead hears of all of them at once.
+    with pytest.raises(work_board.FinishedMeanwhile, match="VF-2, VF-3 were finished"):
+        replan({"key": "VF-2", "note": "Also in red"}, {"key": "VF-3", "note": "In blue"}, busy={"api", "page"}, ended={"api", "page"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("late", "accepted"), [(("VF-2", "VF-3"), True), (("VF-2", "VF-2", "VF-2"), False)])
+async def test_subtasks_that_end_while_the_lead_plans_do_not_use_up_its_tries(board, monkeypatch, late, accepted):
+    from vassilflow.config.app_config import get_app_config
+
+    get_app_config().work_board.max_parallel_subtasks = 3
+    runs, state, user_id, service, _ = board
+    item = await _team_item(state, user_id, acceptance=True)
+
+    async def tell(words):
+        return await service.tell(runs, user_id=user_id, item_id=item["id"], notes=words)
+
+    real, left = work_board.parse_replan, list(late)
+
+    def parse(*args, **kwargs):
+        if left:
+            raise work_board.FinishedMeanwhile([left.pop(0)])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(work_board, "parse_replan", parse)
+    again = _shop_plan({"key": "VF-3"})
+    state.chat_model = SideBySide(tell, ("API layer", "# Work item", "Faster"), plan=_plan(("API layer", "backend", []), ("Page", "builder", [1])), adds=[again], replans=[again] * 3, held={"API layer": "Your plan was rejected"})
+    parent, _ = await _run_item(board, item["id"])
+    refused = [h["attempt"] for h in parent["history"] if h["kind"] == "plan_rejected"]
+    # Each subtask is excused once, so a lead that repeats itself still comes to an end.
+    assert refused == ([1, 1] if accepted else [1, 1, 2])
+    assert parent["waiting_on"] == ("acceptance" if accepted else "user"), parent["blocked_reason"]
 
 
 @pytest.mark.asyncio

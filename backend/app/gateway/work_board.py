@@ -266,6 +266,14 @@ def parse_subtasks(text: str, members: set[str], limit: int, *, parallel: bool =
     return plan
 
 
+class FinishedMeanwhile(ValueError):
+    """A plan has notes for agents whose subtasks ended while the lead was planning."""
+
+    def __init__(self, keys: Sequence[str]) -> None:
+        self.keys = tuple(keys)
+        super().__init__(f"{', '.join(keys)} {'was' if len(keys) == 1 else 'were'} finished in the meantime. Put what you noted for {'it' if len(keys) == 1 else 'them'} into a new subtask")
+
+
 def parse_replan(
     text: str, members: set[str], limit: int, unfinished: Sequence[Mapping[str, Any]], *, parallel: bool = False, in_place: bool = False, busy: Collection[str] = (), ended: Collection[str] = ()
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -296,6 +304,8 @@ def parse_replan(
     keys = [str(entry.get("key") or "").strip().upper() for entry in entries]
     places_of = {key: place for place, key in enumerate(known)}
     left_out = [key for key in known if key not in keys]
+    if late := [key for entry, key in zip(entries, keys, strict=True) if key in known and known[key]["id"] in ended and known[key]["id"] in busy and str(entry.get("note") or "").strip()]:
+        raise FinishedMeanwhile(late)
     for index, (entry, key) in enumerate(zip(entries, keys, strict=True), 1):
         # Up to the next listed subtask, or up to the dropped one that a new subtask at the end replaces.
         until = next((places_of[k] for k in keys[index - 1 :] if k in known), max((places_of[k] for k in keys[: index - 1] if k in known and known[k]["id"] in dropped), default=len(known)))
@@ -313,8 +323,6 @@ def parse_replan(
             if part["id"] in busy:
                 if "drop" in entry or any(value and value != part.get(name) for name, value in _subtask_fields(entry).items()):
                     raise ValueError(f"{key} is being worked on right now, so it stays as it is. Say in `note` what its agent should do as well, or plan a new subtask after it")
-                if note and part["id"] in ended:
-                    raise ValueError(f"{key} was finished in the meantime. Put what you noted for it into a new subtask")
                 order.append({"id": part["id"], "fields": {}, "busy": True, **({"note": note} if note else {})})
                 numbers[index] = numbers[key] = len(order)
                 asked_after.append((index, None))
@@ -2778,7 +2786,8 @@ class WorkBoardService:
         by_team = {"assignee_kind": "agent", "reviewer_agent": team.get("reviewer_agent")}
         error, model = "", await self._model(user_id, team["lead_agent"], item)
         message += beside_section(await self._beside(user_id, item))
-        for attempt in (1, 2):
+        attempt, late = 1, set()
+        while attempt <= 2:
             status, stop_reason, run_id = await self._run(runs, thread_id=thread_id, message=message, recursion_limit=self.settings().reviewer_recursion_limit, step_role=READ_STEP, model=model)
             if status != "success":
                 raise await self._ended("lead", status, stop_reason, user_id=user_id, run_id=run_id)
@@ -2805,6 +2814,11 @@ class WorkBoardService:
                 error = str(exc)
                 await self._set(user_id, item["id"], {"kind": "plan_rejected", "attempt": attempt, "run_id": run_id, "error": error})
                 message = f"Your plan was rejected: {error}. Reply again with a valid ```subtasks block."
+                # The lead could not know that a subtask ended while it planned, so each one is excused once.
+                if isinstance(exc, FinishedMeanwhile) and not late.issuperset(exc.keys):
+                    late.update(exc.keys)
+                else:
+                    attempt += 1
                 continue
             if not stuck and not adding:
                 added = await self.items.write_plan(item["id"], user_id=user_id, subtasks=[{**entry, **by_team} for entry in plan])
