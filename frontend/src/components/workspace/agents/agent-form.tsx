@@ -81,9 +81,9 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <details className="group rounded-lg border">
+    <details className="group/section rounded-lg border">
       <summary className="focus-visible:ring-ring/50 flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-3 focus-visible:ring-[3px] focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-        <ChevronRightIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-90" />
+        <ChevronRightIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open/section:rotate-90" />
         <span className="flex min-w-0 flex-col">
           <span className="text-sm font-medium">{title}</span>
           <span className="text-muted-foreground text-xs">{hint}</span>
