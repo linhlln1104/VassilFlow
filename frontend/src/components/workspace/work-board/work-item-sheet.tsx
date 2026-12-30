@@ -2,18 +2,10 @@
 
 import { Trash2Icon } from "lucide-react";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Sheet,
   SheetContent,
@@ -29,26 +21,24 @@ import { formatTimeAgo } from "@/core/utils/datetime";
 import {
   assigneeName,
   changedFiles,
+  checksOutcome,
   excerpt,
   formatTokens,
   historyNewestFirst,
   isItemActive,
   pathOfWorkItem,
   planChange,
+  readChecks,
   readStop,
   stringList,
+  waitedKeys,
   waitOf,
   workAttempts,
   workPoints,
 } from "@/core/work-board/board";
-import {
-  useDeleteWorkItem,
-  useUpdateWorkItem,
-  useWorkItem,
-} from "@/core/work-board/hooks";
+import { useUpdateWorkItem, useWorkItem } from "@/core/work-board/hooks";
 import type {
   WorkHistoryEntry,
-  WorkItem,
   WorkItemDetail,
   WorkItemUpdatePayload,
 } from "@/core/work-board/types";
@@ -58,19 +48,24 @@ import { WorkItemActions, WorkPartTake } from "./work-item-actions";
 import { decisionTitle, WorkAttemptList } from "./work-item-attempts";
 import { AssigneeLabel, PriorityIcon } from "./work-item-card";
 import { WorkItemEditDialog } from "./work-item-edit-dialog";
+import { WorkItemLeft } from "./work-item-left";
 import { WorkPartList } from "./work-item-parts";
 import {
   WorkBlockedReason,
+  WorkWaitNote,
   WorkPointList,
   WorkStopText,
 } from "./work-item-reason";
 import { WorkItemDelivery, WorkItemResult } from "./work-item-result";
 import {
   errorDescription,
+  pagesText,
   SessionLink,
+  testsText,
   verdictLabel,
   WorkStateBadge,
 } from "./work-item-state";
+import { WorkItemsDeleteDialog } from "./work-items-delete-dialog";
 import { ModelSelect } from "./work-pickers";
 
 function historyTitle(
@@ -82,11 +77,16 @@ function historyTitle(
   const round = typeof entry.round === "number" ? entry.round : 1;
   switch (entry.kind) {
     case "started":
+      if (entry.by_itself) return h.startedByItself;
       return entry.resume ? h.resumed : h.started;
+    case "waits":
+      return h.waits(waitedKeys(entry));
     case "work":
       return h.work(round);
     case "review":
       return h.review(round);
+    case "checks":
+      return h.checks;
     case "done":
       return h.done;
     case "blocked":
@@ -100,6 +100,7 @@ function historyTitle(
         typeof entry.attempt === "number" ? entry.attempt : 1,
       );
     case "replanned":
+      if (entry.by_owner) return h.planTookNotes;
       if (planChange(entry)) {
         return h.planChanged(typeof entry.key === "string" ? entry.key : "");
       }
@@ -115,6 +116,8 @@ function historyTitle(
       return h.mergeConflict;
     case "combined_review":
       return h.combinedReview;
+    case "tidy":
+      return h.tidy(stringList(entry.keys).join(", "));
     case "stopped":
       return h.stopped;
     case "interrupted":
@@ -130,7 +133,12 @@ function historyTitle(
     case "declined":
       return h.declined;
     case "feedback":
-      return h.feedback;
+      if (entry.by_lead) return h.addedByLead;
+      return entry.live ? h.added : h.feedback;
+    case "follows":
+      return h.follows(entry.key ?? "");
+    case "followed":
+      return h.followed(entry.key ?? "", stringList(entry.points).length);
     default:
       return decisionTitle(entry, names, t) ?? h.unknown(String(entry.kind));
   }
@@ -153,6 +161,9 @@ function HistoryEntryView({
   const { t, locale } = useI18n();
   const h = t.workBoard.history;
   const isReview = entry.kind === "review" || entry.kind === "combined_review";
+  const isRun = entry.kind === "checks";
+  const outcome = isRun ? checksOutcome(entry) : null;
+  const run = isRun ? readChecks(entry.checks) : null;
   const agent =
     typeof entry.agent === "string"
       ? (lookups.agentNames.get(entry.agent) ?? entry.agent)
@@ -165,6 +176,14 @@ function HistoryEntryView({
   if (entry.kind === "work") {
     if (entry.status) meta.push(h.runStatus(entry.status));
     if (entry.verdict) meta.push(h.verdict(verdictLabel(entry.verdict, t)));
+  }
+  const c = t.workBoard.checks;
+  if (isRun && entry.by_owner) meta.push(c.byOwner);
+  if (run && run.tests.state !== "not_run") {
+    meta.push(`${c.tests}: ${testsText(run.tests, t)}`);
+  }
+  if (run?.pages && run.pages.state !== "not_run") {
+    meta.push(`${c.pages}: ${pagesText(run.pages, t)}`);
   }
   if (files.length > 0) meta.push(h.changedFiles(files.length));
   if (entry.kind === "accepted" && entry.delivered) {
@@ -194,28 +213,39 @@ function HistoryEntryView({
   }
   const stop = entry.kind === "blocked" ? readStop(entry.stop) : null;
   const points =
-    isReview || entry.kind === "taken" ? workPoints(entry.points) : [];
+    isReview || isRun || entry.kind === "taken" || entry.kind === "tidy"
+      ? workPoints(entry.points)
+      : [];
   const refused = Array.isArray(entry.refused_tools)
     ? entry.refused_tools.map(String).join(", ")
     : "";
   const text =
     entry.kind === "work"
       ? entry.reply
-      : isReview || entry.kind === "merge_conflict" || entry.kind === "feedback"
+      : isRun
         ? points.length > 0
           ? null
-          : entry.notes
-        : // A stop has words of its own, and the part of a changed plan too.
-          (entry.kind === "blocked" && !stop) ||
-            (entry.kind === "replanned" && !plan) ||
-            entry.kind === "continued" ||
-            entry.kind === "replaced"
-          ? entry.reason
-          : entry.kind === "plan_rejected"
-            ? entry.error
-            : entry.kind === "needs_user"
-              ? entry.question
-              : null;
+          : run?.tests.state === "not_run"
+            ? testsText(run.tests, t)
+            : entry.notes
+        : isReview ||
+            entry.kind === "merge_conflict" ||
+            entry.kind === "feedback"
+          ? points.length > 0
+            ? null
+            : entry.notes
+          : // A stop has words of its own, and the part of a changed plan too.
+            (entry.kind === "blocked" && !stop) ||
+              (entry.kind === "replanned" && !plan) ||
+              entry.kind === "continued" ||
+              entry.kind === "replaced"
+            ? entry.reason
+            : entry.kind === "plan_rejected"
+              ? entry.error
+              : entry.kind === "needs_user"
+                ? entry.question
+                : null;
+  const decided = isRun ? outcome === "passed" : entry.decision === "APPROVE";
   const textLabel = entry.kind === "work" ? h.reply : isReview ? h.notes : null;
   return (
     <li className="relative flex flex-col gap-1 border-l pb-4 pl-4 last:pb-0">
@@ -227,15 +257,15 @@ function HistoryEntryView({
         <span className="text-sm font-medium">
           {historyTitle(entry, lookups.agentNames, t)}
         </span>
-        {isReview && (
+        {(isReview || outcome) && (
           <span
             className={
-              entry.decision === "APPROVE"
+              decided
                 ? "text-foreground text-xs font-medium"
                 : "text-muted-foreground text-xs font-medium"
             }
           >
-            {decisionLabel(entry.decision, t)}
+            {outcome ? c.outcomes[outcome] : decisionLabel(entry.decision, t)}
           </span>
         )}
         <span className="text-muted-foreground text-xs">
@@ -301,60 +331,6 @@ function DetailRow({
   );
 }
 
-function DeleteItemDialog({
-  item,
-  open,
-  onOpenChange,
-  onDeleted,
-}: {
-  item: WorkItem;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onDeleted: () => void;
-}) {
-  const { t } = useI18n();
-  const s = t.workBoard.sheet;
-  const remove = useDeleteWorkItem();
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{s.deleteTitle(item.key)}</DialogTitle>
-          <DialogDescription>{s.deleteBody}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={remove.isPending}
-          >
-            {t.common.cancel}
-          </Button>
-          <Button
-            variant="destructive"
-            disabled={remove.isPending}
-            onClick={() =>
-              remove.mutate(item.id, {
-                onSuccess: () => {
-                  toast.success(s.deleted);
-                  onOpenChange(false);
-                  onDeleted();
-                },
-                onError: (error) =>
-                  toast.error(s.deleteFailed, {
-                    description: errorDescription(error),
-                  }),
-              })
-            }
-          >
-            {remove.isPending ? s.deleting : s.delete}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** The callout of a blocked item: what the user decides on, or why it stopped. */
 function WaitNotice({
   item,
@@ -367,6 +343,13 @@ function WaitNotice({
   const p = t.workBoard.proposal;
   const wait = waitOf(item);
   if (!wait) return null;
+  if (wait === "items") {
+    return (
+      <div role="status" className="rounded-lg border p-3 text-sm">
+        <WorkWaitNote item={item} />
+      </div>
+    );
+  }
   return (
     <div
       role="status"
@@ -374,9 +357,13 @@ function WaitNotice({
     >
       <p className="font-medium">{t.workBoard.waits[wait]}</p>
       {wait === "approval" && (
-        <p className="text-muted-foreground">
-          {p.approvalNote} {item.acceptance ? p.acceptanceOn : p.acceptanceOff}
-        </p>
+        <>
+          <p className="text-muted-foreground">
+            {p.approvalNote}{" "}
+            {item.acceptance ? p.acceptanceOn : p.acceptanceOff}
+          </p>
+          <WorkWaitNote item={item} approved={false} />
+        </>
       )}
       {wait === "acceptance" && (
         <WorkItemResult item={item} lookups={lookups} />
@@ -405,8 +392,13 @@ function ItemDetail({
   const modelId = useId();
   const active = isItemActive(item);
   const closed = item.status === "done" || item.status === "cancelled";
-  const reviewer = item.reviewer_agent
-    ? (lookups.agentNames.get(item.reviewer_agent) ?? item.reviewer_agent)
+  // A team brings its own reviewer.
+  const reviewerName =
+    item.assignee_kind === "team"
+      ? lookups.teams.find(({ id }) => id === item.assignee)?.reviewer_agent
+      : item.reviewer_agent;
+  const reviewer = reviewerName
+    ? (lookups.agentNames.get(reviewerName) ?? reviewerName)
     : null;
   const project = item.project_id
     ? (lookups.projectNames.get(item.project_id) ?? item.project_id)
@@ -424,6 +416,13 @@ function ItemDetail({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-6">
       <WaitNotice item={item} lookups={lookups} />
+      {item.status === "done" && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">{t.workBoard.result.title}</h3>
+          <WorkItemDelivery item={item} />
+        </section>
+      )}
+      {item.status === "done" && <WorkItemLeft item={item} />}
       {item.parent_id ? (
         <>
           <WorkPartTake part={item} />
@@ -441,6 +440,7 @@ function ItemDetail({
         <WorkItemActions
           key={item.id}
           item={item}
+          lookups={lookups}
           onEdit={() => setEditOpen(true)}
           trailing={
             <Button
@@ -456,13 +456,6 @@ function ItemDetail({
             </Button>
           }
         />
-      )}
-
-      {item.status === "done" && (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">{t.workBoard.result.title}</h3>
-          <WorkItemDelivery item={item} />
-        </section>
       )}
 
       <dl className="flex flex-col gap-2">
@@ -537,6 +530,20 @@ function ItemDetail({
             <SessionLink threadId={item.home_thread_id} label={s.openThread} />
           </DetailRow>
         )}
+        {item.follows && (
+          <DetailRow label={t.workBoard.follow.ofLabel}>
+            {item.follows.id ? (
+              <Link
+                href={pathOfWorkItem(item.follows.id)}
+                className="font-mono text-xs underline-offset-2 hover:underline"
+              >
+                {item.follows.key}
+              </Link>
+            ) : (
+              <span className="font-mono text-xs">{item.follows.key}</span>
+            )}
+          </DetailRow>
+        )}
         {item.source_thread_id && (
           <DetailRow label={s.sourceThread}>
             <SessionLink threadId={item.source_thread_id} label={s.openChat} />
@@ -598,12 +605,13 @@ function ItemDetail({
         open={editOpen}
         onOpenChange={setEditOpen}
       />
-      <DeleteItemDialog
-        item={item}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        onDeleted={onClose}
-      />
+      {deleteOpen && (
+        <WorkItemsDeleteDialog
+          items={[item]}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={onClose}
+        />
+      )}
     </div>
   );
 }
@@ -613,10 +621,13 @@ export function WorkItemSheet({
   itemId,
   onOpenChange,
   lookups,
+  footer,
 }: {
   itemId: string | null;
   onOpenChange: (open: boolean) => void;
   lookups: WorkLookups;
+  /** Stays in view below the item. */
+  footer?: ReactNode;
 }) {
   const { t } = useI18n();
   const s = t.workBoard.sheet;
@@ -654,6 +665,7 @@ export function WorkItemSheet({
             <Skeleton className="h-40 w-full" />
           </div>
         )}
+        {footer && <div className="flex flex-col border-t p-4">{footer}</div>}
       </SheetContent>
     </Sheet>
   );

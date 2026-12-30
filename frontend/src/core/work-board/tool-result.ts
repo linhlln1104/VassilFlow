@@ -1,12 +1,14 @@
 /**
  * The board's chat tools as the chat reads them. `propose_work` answers with
- * JSON that names the item it created or revised, or with `{"error": …}`;
+ * JSON that names the item it created or revised, or with `{"error": …}`, and
+ * `tell_work` names the item that got the user's words the same way.
  * `check_work` is a plain text read and needs only a label.
  */
 
 import { parseToolResultRecord } from "@/core/messages/tool-result";
 
 export const PROPOSE_WORK_TOOL_NAME = "propose_work";
+export const TELL_WORK_TOOL_NAME = "tell_work";
 export const CHECK_WORK_TOOL_NAME = "check_work";
 
 /** What the card shows until the live item has loaded, and after a deletion. */
@@ -16,7 +18,7 @@ export interface ProposedWork {
   title: string;
 }
 
-/** The proposed item of a `propose_work` result; null for errors and anything else. */
+/** The item of a `propose_work` or `tell_work` result; null for errors and anything else. */
 export function parseProposeWorkResult(content: unknown): ProposedWork | null {
   const value = parseToolResultRecord(content);
   if (!value || "error" in value) return null;

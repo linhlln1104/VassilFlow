@@ -1,12 +1,20 @@
+import { foldText } from "../agents/naming";
+
 import type {
+  AgentTeam,
   InboxEntry,
+  WorkBase,
   ManualWorkItemStatus,
+  WorkChecks,
+  WorkCheckState,
   WorkHistoryEntry,
   WorkItem,
   WorkItemDetail,
   WorkItemPriority,
   WorkItemStatus,
   WorkItemUpdatePayload,
+  WorkLeftPoint,
+  WorkPageError,
   WorkPoint,
   WorkResultPoint,
   WorkStop,
@@ -53,6 +61,7 @@ const ACTIVE_PHASES = new Set([
   "starting",
   "working",
   "reviewing",
+  "checking",
   "planning",
   "replanning",
 ]);
@@ -71,6 +80,11 @@ export function pathOfWorkItem(itemId: string): string {
   return `/workspace/work?item=${encodeURIComponent(itemId)}`;
 }
 
+/** The same item without leaving the inbox. */
+export function pathOfInboxItem(itemId: string): string {
+  return `/workspace/work/inbox?item=${encodeURIComponent(itemId)}`;
+}
+
 export type BoardFilter = "all" | "agents" | "teams" | "mine";
 
 export function isManualStatus(status: string): status is ManualWorkItemStatus {
@@ -87,8 +101,9 @@ export function isItemActive(item: Pick<WorkItem, "running" | "phase">) {
 
 export function isActivePhase(phase: string | null | undefined): boolean {
   if (!phase) return false;
-  // "subtask VF-3", or "subtasks VF-3, VF-4" when several run at once.
-  return ACTIVE_PHASES.has(phase) || /^subtasks? /.test(phase);
+  // "subtask VF-3", or "subtasks VF-3, VF-4" when several run at once, or
+  // "tidy VF-3" while the rare faults of merged subtasks are fixed.
+  return ACTIVE_PHASES.has(phase) || /^(subtasks?|tidy) /.test(phase);
 }
 
 /** Items are read every few seconds while any of them has a phase. */
@@ -98,9 +113,18 @@ export function workItemsRefetchInterval(
   return (items ?? []).some(isItemActive) ? WORK_BOARD_ACTIVE_POLL_MS : false;
 }
 
+/** The unfinished items that this one builds on. */
+export function openBases(item: Pick<WorkItem, "waits_for">): WorkBase[] {
+  return (item.waits_for ?? []).filter(({ state }) => state === "open");
+}
+
+export function baseKeys(bases: readonly Pick<WorkBase, "key">[]): string {
+  return bases.map(({ key }) => key).join(", ");
+}
+
 /** What a blocked item waits for; null when it waits for nobody. */
 export function waitOf(
-  item: Pick<WorkItem, "status" | "waiting_on">,
+  item: Pick<WorkItem, "status" | "waiting_on" | "waits_for">,
 ): WorkWaitingOn | null {
   if (item.status !== "blocked") return null;
   switch (item.waiting_on) {
@@ -108,6 +132,9 @@ export function waitOf(
     case "acceptance":
     case "subtask":
       return item.waiting_on;
+    case "items":
+      // With nothing left to wait for it did not start, so its owner has to.
+      return openBases(item).length > 0 ? "items" : "user";
     default:
       return "user";
   }
@@ -115,7 +142,7 @@ export function waitOf(
 
 type MovableItem = Pick<
   WorkItem,
-  "status" | "running" | "phase" | "parent_id" | "waiting_on"
+  "status" | "running" | "phase" | "parent_id" | "waiting_on" | "waits_for"
 >;
 
 /**
@@ -130,6 +157,7 @@ export function canDropOn(item: MovableItem, target: WorkItemStatus): boolean {
   if (item.status === target) return false;
   const wait = waitOf(item);
   if (wait === "acceptance") return false;
+  if (wait === "items") return target === "backlog" || target === "cancelled";
   if (wait === "approval" && target === "done") return false;
   return !isItemActive(item);
 }
@@ -139,7 +167,70 @@ export function canDrag(item: MovableItem): boolean {
   return MANUAL_STATUSES.some((status) => canDropOn(item, status));
 }
 
-type StartableItem = MovableItem & Pick<WorkItem, "assignee_kind" | "assignee">;
+/** Whether the user can drop the item now. Its board service refuses the others. */
+export function canCancel(item: StartableItem): boolean {
+  return itemActions(item).decline || canDropOn(item, "cancelled");
+}
+
+/** Finished subtasks have no cards of their own while their item is open. */
+export function doneSubtasks(
+  parentId: string,
+  items: readonly WorkItem[],
+): number {
+  return items.filter(
+    (item) => item.parent_id === parentId && item.status === "done",
+  ).length;
+}
+
+/** The other items that wait for the result of one of these. */
+export function itemsWaitingFor(
+  ids: ReadonlySet<string>,
+  items: readonly WorkItem[],
+): WorkItem[] {
+  return items.filter(
+    (item) =>
+      !ids.has(item.id) &&
+      waitOf(item) === "items" &&
+      openBases(item).some(({ id }) => ids.has(id)),
+  );
+}
+
+/**
+ * A test for the words of a search, or undefined when there are none. It reads
+ * only what a card shows, because a whole filtered column can be deleted.
+ */
+export function searchWork(
+  query: string,
+  nameOf: (item: WorkItem) => string | null,
+): ((item: WorkItem) => boolean) | undefined {
+  const words = foldText(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return undefined;
+  return (item) => {
+    const text = foldText([item.key, item.title, nameOf(item) ?? ""].join(" "));
+    return words.every((word) => text.includes(word));
+  };
+}
+
+/** The column that shows an item. One that waits for other items needs nothing from the user. */
+export function columnOf(item: WorkItem): WorkItemStatus {
+  return waitOf(item) === "items" ? "todo" : item.status;
+}
+
+/** A part as its item stands: one that stopped goes on when the item, which waits for other work, does. */
+export function partOf(parent: WorkItem, part: WorkItem): WorkItem {
+  return part.status === "blocked" && waitOf(parent) === "items"
+    ? {
+        ...part,
+        waiting_on: "items",
+        waits_for: parent.waits_for,
+        can_take: false,
+      }
+    : part;
+}
+
+type StartableItem = MovableItem &
+  Pick<WorkItem, "assignee_kind" | "assignee"> &
+  Partial<Pick<WorkItem, "history">>;
 
 /**
  * Start needs a top-level, idle item in a startable column with an agent or
@@ -168,12 +259,14 @@ export interface WorkItemActionSet {
   approve: boolean;
   /** Run an item that is not a proposal, or run it again. */
   start: boolean;
+  /** Run an item now that waits for others, without their results. */
+  runNow: boolean;
   stop: boolean;
   /** Take over the result. */
   accept: boolean;
   /** Run again with the user's notes, or with the answer to a question. */
   redo: boolean;
-  /** Drop a proposal or a result. */
+  /** Drop a proposal, a result, or work that waits for other work. */
   decline: boolean;
 }
 
@@ -184,11 +277,18 @@ export function itemActions(item: StartableItem): WorkItemActionSet {
   const startable = canStart(item);
   return {
     approve: startable && wait === "approval",
-    start: startable && wait !== "approval",
+    start: startable && wait !== "approval" && wait !== "items",
+    runNow: startable && wait === "items",
     stop: canStop(item),
     accept: wait === "acceptance",
-    redo: wait !== null && wait !== "approval",
-    decline: wait === "approval" || wait === "acceptance",
+    redo: wait !== null && wait !== "approval" && wait !== "items",
+    decline:
+      wait === "approval" ||
+      wait === "acceptance" ||
+      wait === "items" ||
+      (wait === "user" &&
+        workStop({ ...item, history: item.history ?? null })?.code ===
+          "base_gone"),
   };
 }
 
@@ -240,10 +340,13 @@ function compareCards(a: WorkItem, b: WorkItem): number {
 
 /**
  * Groups items into their columns. With `showSubtasks`, a subtask is a card of
- * its own while its parent is open; a finished or dropped parent stands for all
- * of them, unless the user `opened` it. A subtask passes the filter with its
- * parent. It comes right after the parent, or first in a column that the parent
- * is not in.
+ * its own while it and its parent are open. The parent stands for its finished
+ * subtasks, and a finished or dropped parent for all of them, unless the user
+ * `opened` it: then the finished ones come right after it. The others come
+ * after the parent too, or first in a column that the parent is not in.
+ *
+ * A subtask passes the filter with its parent. A search also finds a parent by
+ * its subtasks, and then shows those that it found.
  */
 export function groupItemsIntoColumns(
   items: readonly WorkItem[],
@@ -251,7 +354,12 @@ export function groupItemsIntoColumns(
   {
     showSubtasks = false,
     opened,
-  }: { showSubtasks?: boolean; opened?: ReadonlySet<string> } = {},
+    matches,
+  }: {
+    showSubtasks?: boolean;
+    opened?: ReadonlySet<string>;
+    matches?: (item: WorkItem) => boolean;
+  } = {},
 ): Record<WorkItemStatus, WorkItem[]> {
   const columns = Object.fromEntries(
     ALL_COLUMNS.map((status) => [status, [] as WorkItem[]]),
@@ -259,26 +367,42 @@ export function groupItemsIntoColumns(
   for (const item of items) {
     if (item.parent_id) continue;
     if (!matchesBoardFilter(item, filter)) continue;
-    const column = columns[item.status];
+    if (
+      matches &&
+      !matches(item) &&
+      !subtasksOf(item.id, items).some(matches)
+    ) {
+      continue;
+    }
+    const column = columns[columnOf(item)];
     if (column) column.push(item);
   }
   for (const status of ALL_COLUMNS) {
     columns[status].sort(compareCards);
   }
 
-  const parents = ALL_COLUMNS.flatMap((status) => columns[status]).filter(
-    (parent) =>
-      isFinished(parent) ? opened?.has(parent.id) === true : showSubtasks,
-  );
+  const shows = (parent: WorkItem, part: WorkItem): boolean => {
+    if (matches && !matches(parent)) return matches(part);
+    if (isFinished(parent) || part.status === "done") {
+      return opened?.has(parent.id) === true;
+    }
+    return showSubtasks;
+  };
+  const parents = ALL_COLUMNS.flatMap((status) => columns[status]);
   // Placed last to first, so that the first parent's subtasks end up on top.
   for (const parent of parents.reverse()) {
-    const parts = subtasksOf(parent.id, items);
+    const home = columnOf(parent);
+    const parts = subtasksOf(parent.id, items)
+      .filter((part) => shows(parent, part))
+      .map((part) => partOf(parent, part));
+    const placeOf = (part: WorkItem) =>
+      part.status === "done" ? home : columnOf(part);
     for (const status of ALL_COLUMNS) {
       const column = columns[status];
       column.splice(
         column.indexOf(parent) + 1,
         0,
-        ...parts.filter((part) => part.status === status),
+        ...parts.filter((part) => placeOf(part) === status),
       );
     }
   }
@@ -339,6 +463,14 @@ const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 const countOf = (value: unknown) =>
   typeof value === "number" && value > 0 ? Math.floor(value) : 0;
 
+/** The keys of the items that a `waits` entry names. */
+export function waitedKeys(entry: Pick<WorkHistoryEntry, "items">): string {
+  return recordsOf(entry.items)
+    .map(({ key }) => textOf(key))
+    .filter(Boolean)
+    .join(", ");
+}
+
 function recordsOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value)
     ? value.filter(
@@ -361,6 +493,70 @@ export function workPoints(value: unknown): WorkPoint[] {
     .filter(({ problem, proof, fix }) =>
       [problem, proof, fix].some((text) => text.trim()),
     );
+}
+
+const CHECK_STATES: readonly WorkCheckState[] = ["passed", "failed", "not_run"];
+
+/** An unknown state counts as not run: it must not read as a pass. */
+const checkState = (value: unknown): WorkCheckState =>
+  CHECK_STATES.find((state) => state === value) ?? "not_run";
+
+const pageErrors = (value: unknown): WorkPageError[] =>
+  recordsOf(value).map(({ page, text }) => ({
+    page: textOf(page),
+    text: textOf(text),
+  }));
+
+/** The server's run of a result; null on entries that have none. */
+export function readChecks(value: unknown): WorkChecks | null {
+  const [raw] = recordsOf([value]);
+  const [tests] = recordsOf([raw?.tests]);
+  if (!tests) return null;
+  const [pages] = recordsOf([raw?.pages]);
+  return {
+    tests: {
+      state: checkState(tests.state),
+      why: textOf(tests.why),
+      detail: textOf(tests.detail),
+      folder: textOf(tests.folder),
+      passed: countOf(tests.passed),
+      failed: countOf(tests.failed),
+      oldFailures: stringList(tests.old_failures),
+      removed: stringList(tests.removed),
+      skipped: stringList(tests.skipped),
+      failedTests: stringList(tests.failed_tests),
+      unstable: stringList(tests.unstable),
+      missing: stringList(tests.missing),
+      offline: stringList(tests.offline),
+      unclear: stringList(tests.unclear),
+    },
+    pages: pages
+      ? {
+          state: checkState(pages.state),
+          why: textOf(pages.why),
+          detail: textOf(pages.detail),
+          opened: stringList(pages.opened),
+          problems: pageErrors(pages.problems),
+          unsure: pageErrors(pages.unsure),
+          old: pageErrors(pages.old),
+        }
+      : null,
+  };
+}
+
+/** How a run by the server ended. `returned`: the agent got the work back. */
+export type WorkChecksOutcome = "returned" | WorkCheckState;
+
+export function checksOutcome(
+  entry: Pick<WorkHistoryEntry, "decision" | "checks">,
+): WorkChecksOutcome {
+  if (entry.decision === "CHANGES") return "returned";
+  if (entry.decision === "APPROVE") return "passed";
+  // Without a decision nobody was sent back, but something may have failed.
+  const checks = readChecks(entry.checks);
+  const states = [checks?.tests.state, checks?.pages?.state];
+  if (states.includes("failed")) return "failed";
+  return states.includes("passed") ? "passed" : "not_run";
 }
 
 const WORKERS = ["worker", "reviewer", "lead"] as const;
@@ -425,6 +621,7 @@ export function readStop(value: unknown): WorkStop | null {
       return { code: raw.code };
     case "plan_rejected":
       return { code: raw.code, error: textOf(raw.error) };
+    case "base_gone":
     case "subtasks": {
       const keys = stringList(raw.keys);
       return keys.length > 0 ? { code: raw.code, keys } : null;
@@ -436,7 +633,7 @@ export function readStop(value: unknown): WorkStop | null {
 
 /** Why the item waits for the user; null when only `blocked_reason` says it. */
 export function workStop(
-  item: Pick<WorkItem, "status" | "waiting_on" | "history"> & {
+  item: Pick<WorkItem, "status" | "waiting_on" | "waits_for" | "history"> & {
     subtasks?: readonly Pick<WorkItem, "key" | "status">[];
   },
 ): WorkStop | null {
@@ -496,6 +693,34 @@ export interface PlanChange {
   dropped: { key: string; reason: string }[];
 }
 
+export interface OwnerAddition {
+  text: string;
+  /** A plan, or a finished run of a single agent, had these words. */
+  takenIn: boolean;
+}
+
+/** What the user added in the chat while the item was open, oldest first. */
+export function ownerAdditions(
+  item: Pick<WorkItem, "history">,
+): OwnerAddition[] {
+  const notes: WorkHistoryEntry[] = [];
+  let heard = 0;
+  for (const entry of item.history ?? []) {
+    if (entry?.kind === "feedback") notes.push(entry);
+    else if (
+      entry?.kind === "planned" ||
+      entry?.kind === "replanned" ||
+      (entry?.kind === "work" && entry.status === "success" && !entry.question)
+    ) {
+      heard = entry.heard ?? notes.length;
+    }
+  }
+  return notes.flatMap((entry, index) => {
+    const text = (entry.said ?? entry.notes ?? "").trim();
+    return entry.live && text ? [{ text, takenIn: index < heard }] : [];
+  });
+}
+
 /** What a new plan changed; null for entries that do not say it. */
 export function planChange(entry: WorkHistoryEntry): PlanChange | null {
   if (!Array.isArray(entry.kept) && !Array.isArray(entry.dropped)) return null;
@@ -531,12 +756,16 @@ export type WorkAttemptCause =
   | "first"
   /** The reviewer asked for changes. */
   | "review"
+  /** The server ran the result and found it broken. */
+  | "checks"
   /** The user asked for changes or answered a question. */
   | "feedback"
   /** Another part had changed the same files. */
   | "conflict"
   /** The lead changed the plan and kept the part. */
   | "plan"
+  /** The one round for the rare faults of an approved result. */
+  | "tidy"
   /** Started again without new notes. */
   | "restart";
 
@@ -547,8 +776,17 @@ export interface WorkAttempt {
   causeNotes: string | null;
   work: WorkHistoryEntry;
   review: WorkHistoryEntry | null;
+  /** The server's newest run of it; `sentBack` says that it replaced a review. */
+  checks: WorkHistoryEntry | null;
+  /** It had the round for rare faults, so those still named are left. */
+  tidied: boolean;
   /** The entry that ended the attempt early: `blocked`, `stopped` or `interrupted`. */
   ended: WorkHistoryEntry | null;
+}
+
+/** The server found the attempt broken, so that no reviewer was asked. */
+export function sentBack({ checks }: Pick<WorkAttempt, "checks">): boolean {
+  return checks?.decision === "CHANGES";
 }
 
 interface NextAttempt {
@@ -562,29 +800,67 @@ function readAttempts(history: readonly WorkHistoryEntry[] | null | undefined) {
   // False once something after the attempt shows that it was over, so that a
   // stop of the following run is not counted against it.
   let open = false;
+  let tidied = false;
+  // The user can write while an attempt runs, and the lead can pass that on;
+  // only a later attempt then had it.
+  const said: { text: string; byLead: boolean }[] = [];
+  let heard = 0;
+  const wordsOf = (from: number, to?: number): NextAttempt => {
+    const words = said.slice(from, to);
+    return {
+      cause: words.every(({ byLead }) => byLead) ? "plan" : "feedback",
+      notes: words.map(({ text }) => text).join("\n\n"),
+    };
+  };
+  const unheard = (): NextAttempt | null =>
+    heard < said.length ? wordsOf(heard) : null;
   for (const entry of history ?? []) {
     const current = attempts.at(-1);
     switch (entry?.kind) {
-      case "work":
+      case "work": {
+        const had = Math.min(entry.heard ?? said.length, said.length);
+        if (had > heard) next = wordsOf(heard, had);
+        heard = Math.max(heard, had);
         attempts.push({
           number: attempts.length + 1,
           cause: next?.cause ?? (current ? "restart" : "first"),
           causeNotes: next?.notes ?? null,
           work: entry,
           review: null,
+          checks: null,
+          tidied,
           ended: null,
         });
-        next = null;
+        next = unheard();
         open = true;
         break;
+      }
       case "review":
         if (current) current.review = entry;
         if (entry.decision === "CHANGES") {
           next = { cause: "review", notes: entry.notes ?? null };
         }
+        next = unheard() ?? next;
+        break;
+      case "checks":
+        if (current) current.checks = entry;
+        if (entry.decision === "CHANGES") {
+          next = { cause: "checks", notes: entry.notes ?? null };
+        }
+        break;
+      case "tidy":
+        next = unheard() ?? { cause: "tidy", notes: null };
+        tidied = true;
+        open = false;
         break;
       case "feedback":
-        next = { cause: "feedback", notes: entry.notes ?? null };
+        tidied = false;
+        said.push({
+          text: entry.said ?? entry.notes ?? "",
+          byLead: entry.by_lead === true,
+        });
+        if (entry.live) break;
+        next = unheard();
         open = false;
         break;
       case "merge_conflict":
@@ -605,7 +881,14 @@ function readAttempts(history: readonly WorkHistoryEntry[] | null | undefined) {
       case "stopped":
       case "interrupted":
         // A decided review closes the attempt; this ended the next one.
-        if (current && open && !current.review?.decision) current.ended = entry;
+        if (
+          current &&
+          open &&
+          !current.review?.decision &&
+          !sentBack(current)
+        ) {
+          current.ended = entry;
+        }
         open = false;
         break;
       case "started":
@@ -632,8 +915,8 @@ export function workAttempts(
 
 export interface OpenWorkAttempt {
   number: number;
-  state: "working" | "reviewing";
-  /** Null while the attempt that is already listed is being reviewed. */
+  state: "working" | "reviewing" | "checking";
+  /** Null while the attempt that is already listed is reviewed or run. */
   cause: WorkAttemptCause | null;
   causeNotes: string | null;
 }
@@ -643,12 +926,12 @@ export function openAttempt(
   item: Pick<WorkItem, "phase" | "history">,
 ): OpenWorkAttempt | null {
   const { attempts, next } = readAttempts(item.history);
-  if (item.phase === "reviewing") {
+  if (item.phase === "reviewing" || item.phase === "checking") {
     const last = attempts.at(-1);
-    return last && !last.review
+    return last && !last.review && !sentBack(last)
       ? {
           number: last.number,
-          state: "reviewing",
+          state: item.phase,
           cause: null,
           causeNotes: null,
         }
@@ -668,7 +951,9 @@ export function openAttempt(
  * new plan or the user dropped, or the item itself when it has none.
  */
 export function workParts(item: WorkItemDetail): WorkItem[] {
-  const parts = item.subtasks.filter((part) => part.status !== "cancelled");
+  const parts = item.subtasks
+    .filter((part) => part.status !== "cancelled")
+    .map((part) => partOf(item, part));
   return parts.length > 0 ? parts : [item];
 }
 
@@ -762,8 +1047,12 @@ export interface ResultRemarks {
   points: WorkResultPoint[];
   /** What the reviewer still asks for, when it came as points. */
   objections: WorkPoint[];
-  /** Nobody could run code, so the result was only read. */
+  /** From an older Gateway: nobody could run code, so it was only read. */
   notRun: boolean;
+  /** The server's newest run of the result; null from an older Gateway. */
+  checks: WorkChecks | null;
+  /** What that run found broken, when `objections` does not hold it already. */
+  broken: WorkPoint[];
 }
 
 /** What to know before accepting; null unless a result waits for that. */
@@ -772,6 +1061,14 @@ export function resultRemarks(
 ): ResultRemarks | null {
   if (waitOf(item) !== "acceptance") return null;
   const ready = lastEntry(item.history, "ready");
+  // The owner can have it run again after it was ready.
+  const run = [...(item.history ?? [])]
+    .reverse()
+    .find(
+      (entry) =>
+        (entry?.kind === "checks" || entry?.kind === "ready") &&
+        readChecks(entry.checks) !== null,
+    );
   return {
     id: `${item.id} ${ready?.at ?? ""}`,
     points: recordsOf(ready?.points).flatMap((raw) =>
@@ -779,6 +1076,8 @@ export function resultRemarks(
     ),
     objections: workPoints(ready?.objection_points),
     notRun: ready?.not_run === true,
+    checks: readChecks(run?.checks),
+    broken: run?.kind === "checks" ? workPoints(run.points) : [],
   };
 }
 
@@ -794,14 +1093,19 @@ export function pointTitle({ problem, proof, fix }: WorkPoint): string {
 export function pointNotes(
   points: readonly WorkPoint[],
   typed: string,
-  labels: { file: string; fix: string },
+  /** With `proof`, for agents that never saw the points before. */
+  labels: { file: string; fix: string; proof?: string },
 ): string {
   const listed = points.map((point) => {
     const title = pointTitle(point);
-    const { file, fix } = point;
+    const { file, proof, fix } = point;
     return [
       `- ${title}`,
       file.trim() && `  ${labels.file}: ${file}`,
+      labels.proof &&
+        proof.trim() &&
+        proof !== title &&
+        `  ${labels.proof}: ${proof}`,
       fix.trim() && fix !== title && `  ${labels.fix}: ${fix}`,
     ]
       .filter(Boolean)
@@ -863,6 +1167,198 @@ export function workDelivery(
     : null;
 }
 
+/** Whether the server can open an item that goes on with this finished one. */
+export function canFollow(
+  item: Pick<WorkItem, "status" | "parent_id" | "left">,
+): boolean {
+  return item.status === "done" && !item.parent_id && Array.isArray(item.left);
+}
+
+/** What a finished item leaves undone, the worst first. */
+export function leftPoints(item: Pick<WorkItem, "left">): WorkLeftPoint[] {
+  return recordsOf(item.left).flatMap((raw) =>
+    textOf(raw.id)
+      ? workPoints([raw]).map((point) => ({
+          ...point,
+          id: textOf(raw.id),
+          key: textOf(raw.key),
+          given_to: textOf(raw.given_to) || null,
+        }))
+      : [],
+  );
+}
+
+export interface LeftGroups {
+  /** Asked for or broken, and taken as it was. */
+  open: WorkLeftPoint[];
+  /** Broken before the work too. */
+  before: WorkLeftPoint[];
+  /** Show only when things meet in time. */
+  rare: WorkLeftPoint[];
+  small: WorkLeftPoint[];
+}
+
+/** Faults that need a coincidence. */
+export function rarePoints<T extends WorkPoint>(points: readonly T[]): T[] {
+  return points.filter(({ kind }) => kind === "later");
+}
+
+export function groupLeft(points: readonly WorkLeftPoint[]): LeftGroups {
+  return {
+    open: points.filter(
+      ({ kind }) => kind !== "before" && kind !== "later" && kind !== "note",
+    ),
+    rare: rarePoints(points),
+    before: points.filter(({ kind }) => kind === "before"),
+    small: points.filter(({ kind }) => kind === "note"),
+  };
+}
+
+/** The errors that no other item took over; small points do not count. */
+export function openErrors(item: Pick<WorkItem, "left">): number {
+  return leftPoints(item).filter(
+    ({ kind, given_to }) => kind !== "note" && given_to === null,
+  ).length;
+}
+
+/**
+ * The points of a finished item that were picked before it was accepted. The
+ * server names a point only once the item is done, so its words decide.
+ */
+export function pickedLeft(
+  item: Pick<WorkItem, "left">,
+  picked: readonly WorkPoint[],
+): WorkLeftPoint[] {
+  return leftPoints(item).filter(
+    (left) =>
+      left.given_to === null &&
+      picked.some(
+        ({ file, problem }) => file === left.file && problem === left.problem,
+      ),
+  );
+}
+
+/**
+ * Other items whose agents hold a copy of the files in this item's chat. What
+ * they change there reaches the chat only when their results are accepted.
+ */
+export function othersOnFiles(
+  items: readonly WorkItem[],
+  item: Pick<WorkItem, "id" | "source_thread_id">,
+): WorkItem[] {
+  if (!item.source_thread_id) return [];
+  return items.filter(
+    (other) =>
+      other.id !== item.id &&
+      !other.parent_id &&
+      other.source_thread_id === item.source_thread_id &&
+      (other.status === "in_progress" ||
+        other.status === "in_review" ||
+        (other.status === "blocked" && waitOf(other) !== "approval")),
+  );
+}
+
+export interface FollowDraft {
+  title: string;
+  description: string;
+  /** A value of `encodeAssignee` that can run. */
+  assignee: string;
+  /** An agent, or `NONE_VALUE`. */
+  reviewer: string;
+  model: string | null;
+  /** Somebody or a model of the finished item is gone, and a default stands in. */
+  replaced: boolean;
+}
+
+/**
+ * The form of an item that goes on with a finished one, for the user to
+ * change. The agent of a part takes that part's points; else the work stays
+ * with whoever had the item. The default agent stands in for a reviewer that
+ * is gone, so that the result is still reviewed.
+ */
+export function followDraft(
+  item: WorkItem & Partial<Pick<WorkItemDetail, "subtasks">>,
+  points: readonly WorkLeftPoint[],
+  known: {
+    agents: readonly { name: string }[];
+    teams: readonly Pick<AgentTeam, "id" | "reviewer_agent">[];
+    models: readonly { name: string }[];
+  },
+  labels: {
+    file: string;
+    fix: string;
+    proof: string;
+    before: (problem: string) => string;
+    titleFor: (count: number) => string;
+  },
+): FollowDraft {
+  const told = points.map((point) =>
+    point.kind === "before"
+      ? { ...point, problem: labels.before(point.problem) }
+      : point,
+  );
+  const [first] = told;
+  const agent = (name: string | null | undefined) =>
+    known.agents.some((one) => one.name === name) ? (name ?? null) : null;
+  const team =
+    item.assignee_kind === "team"
+      ? known.teams.find(({ id }) => id === item.assignee)
+      : undefined;
+  const keys = new Set(points.map(({ key }) => key));
+  const part =
+    keys.size === 1
+      ? item.subtasks?.find(({ key }) => keys.has(key))
+      : undefined;
+  const worker = agent(part?.assignee) ?? (team ? null : agent(item.assignee));
+  const wantedReviewer = part
+    ? (part.reviewer_agent ?? team?.reviewer_agent)
+    : item.reviewer_agent;
+  const reviewer = wantedReviewer
+    ? (agent(wantedReviewer) ?? DEFAULT_AGENT)
+    : null;
+  const wantedModel = part?.model_name ?? item.model_name;
+  // An empty list is one that did not load, and says nothing about the model.
+  const model =
+    known.models.length === 0 ||
+    known.models.some(({ name }) => name === wantedModel)
+      ? wantedModel
+      : null;
+  const wantedWorker = part?.assignee ?? item.assignee;
+  const chosen = worker
+    ? { assignee: encodeAssignee("agent", worker), reviewer }
+    : team
+      ? // A team brings its own reviewer.
+        { assignee: encodeAssignee("team", team.id), reviewer: null }
+      : {
+          assignee: encodeAssignee("agent", DEFAULT_AGENT),
+          reviewer: reviewer ?? DEFAULT_AGENT,
+        };
+  return {
+    title:
+      first === undefined
+        ? ""
+        : told.length === 1
+          ? draftOfWork(pointTitle(first)).title
+          : labels.titleFor(told.length),
+    description: pointNotes(told, "", labels),
+    assignee: chosen.assignee,
+    reviewer: chosen.reviewer ?? NONE_VALUE,
+    model,
+    replaced:
+      model !== wantedModel ||
+      (wantedWorker !== null &&
+        item.assignee_kind !== "user" &&
+        chosen.assignee !==
+          encodeAssignee(
+            part || item.assignee_kind !== "team" ? "agent" : "team",
+            wantedWorker,
+          )) ||
+      (!chosen.assignee.startsWith("team:") &&
+        Boolean(wantedReviewer) &&
+        chosen.reviewer !== wantedReviewer),
+  };
+}
+
 export interface ProposalPartDraft {
   id: string;
   key: string;
@@ -883,6 +1379,8 @@ export interface ProposalDraft {
   reviewer: string | null;
   /** The worker of a proposal without parts; null when the parts name theirs. */
   agent: string | null;
+  /** The team that gets the whole work; its lead then makes the parts. */
+  team: string | null;
   parts: ProposalPartDraft[];
 }
 
@@ -901,6 +1399,7 @@ export function proposalDraft(item: WorkItemDetail): ProposalDraft {
       parts.length === 0 && item.assignee_kind === "agent"
         ? item.assignee
         : null,
+    team: item.assignee_kind === "team" ? item.assignee : null,
     parts: parts.map((part) => ({
       id: part.id,
       key: part.key,
@@ -949,12 +1448,16 @@ export function proposalPatches(
     own.assignee_kind = "agent";
     own.assignee = after.agent;
   }
+  if (after.team && after.team !== before.team) {
+    own.assignee_kind = "team";
+    own.assignee = after.team;
+  }
   const patches: WorkItemPatch[] = [{ itemId, payload: own }];
   for (const part of after.parts) {
     const old = before.parts.find((other) => other.id === part.id);
     if (!old || old.removed) continue;
     const payload: WorkItemUpdatePayload = {};
-    if (part.removed) {
+    if (part.removed || after.team) {
       payload.status = "cancelled";
     } else {
       if (part.title.trim() !== old.title) payload.title = part.title.trim();
@@ -1076,31 +1579,6 @@ export function assigneeName(
   return null;
 }
 
-export type RosterSort = "last_activity" | "runs";
-
-/** Roster order: most recent activity first (never-run agents last), or most runs. */
-export function sortRoster<
-  T extends { name: string; runs: number; last_run_at: string | null },
->(agents: readonly T[], sort: RosterSort): T[] {
-  return [...agents].sort((a, b) => {
-    if (sort === "runs" && a.runs !== b.runs) return b.runs - a.runs;
-    const byTime = timeOf(b.last_run_at) - timeOf(a.last_run_at);
-    if (byTime !== 0) return byTime;
-    return a.name.localeCompare(b.name);
-  });
-}
-
-export function matchesRosterQuery(
-  agent: { name: string; display_name: string; description: string },
-  query: string,
-): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return [agent.name, agent.display_name, agent.description].some((value) =>
-    (value ?? "").toLowerCase().includes(needle),
-  );
-}
-
 /**
  * A blocked subtask and the item that waits for it are one thing to do. The
  * item stays, where the user acts, with the subtask's question. Both entries
@@ -1133,6 +1611,56 @@ export function mergeSubtaskEntries(
         ? { ...entry, reason: merged.get(entry) ?? null }
         : entry,
     );
+}
+
+/**
+ * What the user has to do about a work item of the inbox, or null for a chat
+ * or an improvement. Every such item is blocked, so it has a wait.
+ */
+export function inboxWait(
+  entry: Pick<InboxEntry, "kind" | "waiting_on">,
+): "approval" | "acceptance" | "user" | "subtask" | null {
+  if (entry.kind !== "work_item") return null;
+  const wait = waitOf({
+    status: "blocked",
+    waiting_on: entry.waiting_on ?? null,
+  });
+  return wait === "items" ? "user" : wait;
+}
+
+/** Answers first, because an agent stands still until it has one. */
+export const INBOX_GROUPS = ["answer", "result", "proposal"] as const;
+export type InboxGroup = (typeof INBOX_GROUPS)[number];
+
+export function groupInboxEntries(
+  entries: readonly InboxEntry[],
+): Record<InboxGroup, InboxEntry[]> {
+  const groups: Record<InboxGroup, InboxEntry[]> = {
+    answer: [],
+    result: [],
+    proposal: [],
+  };
+  for (const entry of sortInboxEntries(entries)) {
+    const wait = inboxWait(entry);
+    if (wait === "approval") groups.proposal.push(entry);
+    else if (wait === "acceptance" || entry.kind === "harness_result")
+      groups.result.push(entry);
+    else groups.answer.push(entry);
+  }
+  return groups;
+}
+
+/**
+ * The item to go to once `id` is dealt with: the next one after its old place
+ * that still waits, or else the first one.
+ */
+export function nextInboxItem(
+  before: readonly string[],
+  id: string,
+  now: readonly string[],
+): string | null {
+  const after = before.slice(before.indexOf(id) + 1);
+  return after.find((other) => now.includes(other)) ?? now[0] ?? null;
 }
 
 /** Inbox entries newest first; entries without a time go last. */

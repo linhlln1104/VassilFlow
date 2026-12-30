@@ -1,5 +1,5 @@
-import { AgentRosterPage } from "@/components/workspace/work-board/agent-roster-page";
+import { AgentManager } from "@/components/workspace/agents/agent-manager";
 
 export default function WorkAgentsPage() {
-  return <AgentRosterPage />;
+  return <AgentManager inWork />;
 }

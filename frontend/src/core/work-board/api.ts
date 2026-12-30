@@ -104,17 +104,24 @@ export async function deleteWorkItem(itemId: string): Promise<void> {
   }
 }
 
-/** Starts an item or approves a proposal; `acceptance` also sets whether its result waits for the user. */
+/**
+ * Starts an item or approves a proposal; `acceptance` also sets whether its
+ * result waits for the user, and `after` which unfinished items it waits for
+ * first. An empty list starts it now.
+ */
 export async function startWorkItem(
   itemId: string,
-  { acceptance }: { acceptance?: boolean } = {},
+  { acceptance, after }: { acceptance?: boolean; after?: string[] } = {},
 ): Promise<WorkItem> {
   return readJson<WorkItem>(
     await fetch(itemUrl(itemId, "/start"), {
       method: "POST",
-      ...(acceptance === undefined
+      ...(acceptance === undefined && after === undefined
         ? {}
-        : { headers: JSON_HEADERS, body: JSON.stringify({ acceptance }) }),
+        : {
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ acceptance, after }),
+          }),
     }),
     "Failed to start the work item",
   );
@@ -176,6 +183,14 @@ export async function redoWorkItem(
       body: JSON.stringify({ notes }),
     }),
     "Failed to run the item again",
+  );
+}
+
+/** Runs the finished result now; the answer can take minutes. */
+export async function runWorkChecks(itemId: string): Promise<WorkItem> {
+  return readJson<WorkItem>(
+    await fetch(itemUrl(itemId, "/checks"), { method: "POST" }),
+    "Failed to run the result",
   );
 }
 
@@ -256,4 +271,25 @@ export async function fetchWorkInbox(): Promise<WorkInbox> {
     "Failed to load the inbox",
   );
   return { entries: Array.isArray(body.entries) ? body.entries : [] };
+}
+
+/** Leaves the question of that run out of the inbox; null shows it again. */
+export async function hideInboxChat(
+  threadId: string,
+  runId: string | null,
+): Promise<void> {
+  const response = await fetch(
+    workUrl(`/inbox/chats/${encodeURIComponent(threadId)}/hidden`),
+    {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ run_id: runId }),
+    },
+  );
+  if (!response.ok) {
+    await throwGatewayApiError(
+      response,
+      `Failed to change the inbox: ${response.statusText}`,
+    );
+  }
 }

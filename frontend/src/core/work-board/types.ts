@@ -20,12 +20,27 @@ export type WorkAssigneeKind = "agent" | "team" | "user";
  * error or a failed review, told in `blocked_reason`; `subtask` is the same in
  * one of its subtasks.
  */
-export type WorkWaitingOn = "approval" | "acceptance" | "user" | "subtask";
+export type WorkWaitingOn =
+  | "approval"
+  | "acceptance"
+  | "user"
+  | "subtask"
+  /** Needs nobody: it starts when the items it builds on are accepted. */
+  | "items";
+
+/** An item whose result another one builds on. `gone`: its files never come. */
+export interface WorkBase {
+  id: string;
+  key: string;
+  title: string;
+  state: "open" | "ready" | "gone" | (string & {});
+}
 
 export type WorkHistoryKind =
   | "started"
   | "work"
   | "review"
+  | "checks"
   | "done"
   | "blocked"
   | "planned"
@@ -38,6 +53,8 @@ export type WorkHistoryKind =
   | "merged"
   | "merge_conflict"
   | "combined_review"
+  /** The one round for rare faults; on a team item with the `keys` of its parts. */
+  | "tidy"
   | "stopped"
   | "interrupted"
   | "proposed"
@@ -45,7 +62,12 @@ export type WorkHistoryKind =
   | "ready"
   | "accepted"
   | "declined"
-  | "feedback";
+  | "feedback"
+  /** Approved or started, but other items have to be accepted first. */
+  | "waits"
+  /** On the item that goes on with another, and on that other one. */
+  | "follows"
+  | "followed";
 
 export type WorkPointKind =
   /** Breaks something the owner asked for; `proof` quotes the owner. */
@@ -56,6 +78,8 @@ export type WorkPointKind =
   | "contract"
   /** Needs a change in files this part may not touch. */
   | "elsewhere"
+  /** A fault that needs a coincidence; fixed in one round at the end. */
+  | "later"
   /** Never sends work back; kept for the owner. */
   | "note";
 
@@ -71,6 +95,99 @@ export interface WorkPoint {
 /** A point of a finished result; `key` names the part or item it belongs to. */
 export interface WorkResultPoint extends WorkPoint {
   key: string;
+}
+
+/** A point that a finished item leaves undone. */
+export interface WorkLeftPoint extends WorkResultPoint {
+  /** The same for the same words, so a click means the point that was shown. */
+  id: string;
+  /** What was broken before the work too has this kind and no other. */
+  kind: WorkPointKind | "before" | (string & {});
+  /** The open item that took it over; null when nobody did. */
+  given_to: string | null;
+}
+
+/** An item that goes on with a finished one. */
+export interface WorkFollower {
+  id: string;
+  key: string;
+  title: string;
+  status: WorkItemStatus | null;
+}
+
+export type WorkCheckState = "passed" | "failed" | "not_run";
+
+/** One run of the project's tests; `why` tells why there was none. */
+export interface WorkTestRun {
+  state: WorkCheckState;
+  why:
+    | "no_project"
+    | "off"
+    | "no_tests"
+    | "unavailable"
+    | "timeout"
+    | "too_big"
+    | "missing_library"
+    | "outside"
+    | "before"
+    | (string & {});
+  /** For `missing_library`: its name. */
+  detail: string;
+  folder: string;
+  passed: number;
+  failed: number;
+  /** Failed before this work too. */
+  oldFailures: string[];
+  /** Passed before this work, and are gone or skipped now. */
+  removed: string[];
+  skipped: string[];
+  /** Fail because of this work. */
+  failedTests: string[];
+  /** Failed once and passed once on the same files. */
+  unstable: string[];
+  /** Modules that neither the project nor the environment has. */
+  missing: string[];
+  /** Need the internet or another service. */
+  offline: string[];
+  /** Fail now, and nobody knows whether they did before. */
+  unclear: string[];
+}
+
+export interface WorkPageError {
+  page: string;
+  text: string;
+}
+
+/** The project's pages, opened once each. */
+export interface WorkPageRun {
+  state: WorkCheckState;
+  why:
+    | "no_entry"
+    | "no_start"
+    | "outside"
+    | "missing_library"
+    | "unavailable"
+    | "off"
+    | "timeout"
+    | "too_big"
+    | "no_tables"
+    | "before"
+    | (string & {});
+  /** Why the program did not start, or the library that is missing. */
+  detail: string;
+  opened: string[];
+  problems: WorkPageError[];
+  /** The environment may be the reason. */
+  unsure: WorkPageError[];
+  /** Broken before this work too. */
+  old: WorkPageError[];
+}
+
+/** What the server found when it ran the result; read it with `readChecks`. */
+export interface WorkChecks {
+  tests: WorkTestRun;
+  /** Null when the work has no pages. */
+  pages: WorkPageRun | null;
 }
 
 interface OpenPoints {
@@ -101,6 +218,8 @@ export type WorkStop =
   | { code: "lead_asks"; question: string; key: string }
   | { code: "plan_rejected"; error: string }
   | { code: "subtasks"; keys: string[] }
+  /** The items it was to go on from were dropped, deleted or closed by hand. */
+  | { code: "base_gone"; keys: string[] }
   /** Not from the board: the Gateway restarted while the item ran. */
   | { code: "interrupted" };
 
@@ -123,18 +242,34 @@ export interface WorkHistoryEntry {
   changed?: unknown;
   /** Tools the step called that needed an approval nobody could give. */
   refused_tools?: unknown;
+  /** The parts that a round for rare faults opened again. */
+  keys?: unknown;
   reply?: string | null;
   /** On `ready` and `accepted`: which of the files no longer exist. */
   deleted?: unknown;
   /** On `accepted`: the item needed no acceptance, so nobody clicked. */
   by_itself?: boolean;
+  /** Of a `waits` entry: the items it waits for. */
+  items?: { id: string; key: string }[];
   /** On `ready`: what the reviewer still asked for when the rounds were used up. */
   objection?: string | null;
   /** On `ready`: the same as points, instead of the `objection` text. */
   objection_points?: unknown;
-  /** On `ready`: nobody could run code, so the result was only read. */
+  /** On an older `ready`: nobody could run code, so the result was only read. */
   not_run?: unknown;
-  /** What a review raised, or what `ready` and `taken` leave open. */
+  /** On `checks`, `ready` and `done`: the server's own run of the result. */
+  checks?: unknown;
+  /** On `checks`: the owner asked for this run. On `replanned`: their words did. */
+  by_owner?: boolean;
+  /** On `feedback`: written in the chat while the item could still take it in. */
+  live?: boolean;
+  /** On `feedback` of a part: the lead passed on what the user's words change for it. */
+  by_lead?: boolean;
+  /** On `feedback`: the user's words alone, when `notes` adds to them. */
+  said?: string;
+  /** On plans and `work`: how many `feedback` entries their prompt had. */
+  heard?: number;
+  /** What a review or a run raised, or what `ready` and `taken` leave open. */
   points?: unknown;
   /** On `blocked`: the structured form of `reason`; read it with `readStop`. */
   stop?: unknown;
@@ -184,7 +319,7 @@ export interface WorkItem {
   description: string;
   project_id: string | null;
   parent_id: string | null;
-  /** IDs of the sibling subtasks this one waits for; null when it waits for every earlier one. */
+  /** On a subtask: IDs of the siblings it waits for; null when it waits for every earlier one. */
   depends_on?: string[] | null;
   status: WorkItemStatus;
   priority: WorkItemPriority;
@@ -214,6 +349,19 @@ export interface WorkItem {
   can_take?: boolean;
   /** Null for subtasks: only a top-level item owns a running task. */
   running: boolean | null;
+  /**
+   * What a finished item leaves; read it with `leftPoints`. A server that
+   * sends no list cannot open an item that goes on with another.
+   */
+  left?: unknown;
+  /** The items whose results this one builds on. */
+  waits_for?: WorkBase[];
+  /** The item this one goes on with; its `id` is null once it was deleted. */
+  follows?: { id: string | null; key: string } | null;
+  /** The items that go on with this one, without dropped and deleted ones. */
+  followed_by?: WorkFollower[];
+  /** Whether a follow-up starts from the chat's files, and not from the session's. */
+  files_in_chat?: boolean;
   /** Present when the item was read, not in the answer to a change. */
   usage?: WorkUsage;
   created_at: string;
@@ -222,6 +370,8 @@ export interface WorkItem {
 
 export interface WorkItemDetail extends WorkItem {
   subtasks: WorkItem[];
+  /** Unfinished items of the same chat that this one could wait for. */
+  could_wait_for?: Omit<WorkBase, "state">[];
 }
 
 export interface WorkItemList {
@@ -241,6 +391,8 @@ export interface WorkItemCreatePayload {
   source_thread_id?: string | null;
   acceptance?: boolean;
   model_name?: string | null;
+  /** The finished item whose files this one starts from, and the picked points. */
+  follows?: { item_id: string; points: string[] };
 }
 
 export interface WorkItemUpdatePayload {
@@ -307,6 +459,8 @@ export interface RosterAgent {
   runs: number;
   active: number;
   failed: number;
+  /** Its last three finished runs all failed; absent from an older server. */
+  failing?: boolean;
   last_run_at: string | null;
   total_tokens: number;
 }
@@ -328,6 +482,8 @@ export interface InboxEntry {
   stop?: Record<string, unknown> | null;
   waiting_on?: string | null;
   thread_id?: string | null;
+  /** Of a chat: the run that ended on the question. */
+  run_id?: string | null;
   /** The chat a work item came from. */
   source_thread_id?: string | null;
   project_id?: string | null;

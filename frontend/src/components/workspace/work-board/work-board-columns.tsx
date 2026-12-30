@@ -4,25 +4,45 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
+  MeasuringStrategy,
   PointerSensor,
+  pointerWithin,
+  rectIntersection,
   useDndContext,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import {
+  BanIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EllipsisVerticalIcon,
+  PanelRightOpenIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   assigneeName,
+  canCancel,
   canDrag,
   canDropOn,
+  doneSubtasks,
   isFinished,
   isManualStatus,
   partOrder,
@@ -43,6 +63,11 @@ interface CardContext {
   /** Finished items whose subtasks the user opened. */
   opened: ReadonlySet<string>;
   onToggleSubtasks: (item: WorkItem) => void;
+  /** The chosen items while the user picks several; null otherwise. */
+  picked: ReadonlySet<string> | null;
+  onPick: (item: WorkItem) => void;
+  onCancel: (items: WorkItem[]) => void;
+  onDelete: (items: WorkItem[]) => void;
 }
 
 function cardProps(
@@ -77,6 +102,107 @@ function CardBody({ item, context }: { item: WorkItem; context: CardContext }) {
       after={partOrder(item, siblings).after}
       agentNames={lookups.agentNames}
     />
+  );
+}
+
+/**
+ * Beside the card, because a button inside another one is unreachable for some.
+ * Menus that open a dialog are not modal here: when the dialog closes before
+ * the menu's exit animation ends, a modal one leaves the page without clicks.
+ */
+function CardMenu({
+  item,
+  context,
+  onOpen,
+}: {
+  item: WorkItem;
+  context: CardContext;
+  onOpen: (item: WorkItem) => void;
+}) {
+  const { t } = useI18n();
+  const w = t.workBoard;
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={w.card.menu(item.key)}
+          className="text-muted-foreground absolute top-1 right-1 size-8"
+        >
+          <EllipsisVerticalIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onOpen(item)}>
+          <PanelRightOpenIcon />
+          {w.card.openAction}
+        </DropdownMenuItem>
+        {canCancel(item) && (
+          <DropdownMenuItem onSelect={() => context.onCancel([item])}>
+            <BanIcon />
+            {w.select.cancel(1)}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() => context.onDelete([item])}
+        >
+          <Trash2Icon />
+          {w.sheet.delete}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A card while several are picked. A subtask goes with its item. */
+function PickableCard({
+  item,
+  context,
+}: {
+  item: WorkItem;
+  context: CardContext;
+}) {
+  const { t } = useI18n();
+  const chosen = context.picked?.has(item.id) === true;
+  if (item.parent_id) {
+    return (
+      <div className="bg-card rounded-lg border border-dashed p-3 opacity-50">
+        <CardBody item={item} context={context} />
+      </div>
+    );
+  }
+  return (
+    <div
+      role="checkbox"
+      aria-checked={chosen}
+      tabIndex={0}
+      aria-label={t.workBoard.select.pick(item.key, item.title)}
+      data-testid={`work-item-card-${item.key}`}
+      onClick={() => context.onPick(item)}
+      onKeyDown={(event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        context.onPick(item);
+      }}
+      className={cn(
+        "bg-card hover:bg-accent/60 focus-visible:ring-ring/50 relative cursor-pointer rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-[3px]",
+        chosen && "border-ring",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute top-3 right-3 flex size-4 items-center justify-center rounded border",
+          chosen && "bg-primary text-primary-foreground border-primary",
+        )}
+      >
+        {chosen && <CheckIcon className="size-3" />}
+      </span>
+      <CardBody item={item} context={context} />
+    </div>
   );
 }
 
@@ -128,7 +254,7 @@ function DraggableCard({
   );
 }
 
-/** Under a finished item, which otherwise stands for all of its subtasks. */
+/** Under an item that stands for subtasks: all of them, or the finished ones while it is open. */
 function SubtasksToggle({
   item,
   context,
@@ -137,9 +263,13 @@ function SubtasksToggle({
   context: CardContext;
 }) {
   const { t } = useI18n();
-  if (item.parent_id || !isFinished(item)) return null;
-  const progress = subtaskProgress(item.id, context.allItems);
-  if (!progress) return null;
+  if (item.parent_id) return null;
+  const finished = isFinished(item);
+  const count = finished
+    ? (subtaskProgress(item.id, context.allItems)?.total ?? 0)
+    : doneSubtasks(item.id, context.allItems);
+  if (count === 0) return null;
+  const card = t.workBoard.card;
   const open = context.opened.has(item.id);
   const Icon = open ? ChevronDownIcon : ChevronRightIcon;
   return (
@@ -148,12 +278,16 @@ function SubtasksToggle({
       variant="ghost"
       size="sm"
       aria-expanded={open}
-      aria-label={t.workBoard.card.subtasksOf(item.key, progress.total)}
+      aria-label={
+        finished
+          ? card.subtasksOf(item.key, count)
+          : card.doneSubtasksOf(item.key, count)
+      }
       className="text-muted-foreground -mt-1 h-7 justify-start px-2 text-xs"
       onClick={() => context.onToggleSubtasks(item)}
     >
       <Icon aria-hidden />
-      {t.workBoard.card.subtaskCount(progress.total)}
+      {finished ? card.subtaskCount(count) : card.doneSubtasks(count)}
     </Button>
   );
 }
@@ -161,43 +295,108 @@ function SubtasksToggle({
 function BoardColumn({
   status,
   items,
+  narrow,
   context,
   onOpen,
 }: {
   status: WorkItemStatus;
   items: WorkItem[];
+  /** An empty column is a strip until a card is dragged over it. */
+  narrow: boolean;
   context: CardContext;
   onOpen: (item: WorkItem) => void;
 }) {
   const { t } = useI18n();
   const { setNodeRef, isOver } = useDroppable({ id: status });
-  const { active } = useDndContext();
+  const { active, activatorEvent } = useDndContext();
   const dragged = (active?.data.current as { item?: WorkItem } | undefined)
     ?.item;
   const accepts = dragged ? canDropOn(dragged, status) : false;
-  const label = t.workBoard.columns[status];
+  const w = t.workBoard;
+  const label = w.columns[status];
+  const own = items.filter((item) => !item.parent_id);
+  const parts = items.length - own.length;
+  // It opens under the pointer, and never moves other columns there before that:
+  // a card that is let go where it was must stay. Keys need the full width.
+  const strip =
+    narrow &&
+    items.length === 0 &&
+    !(accepts && (isOver || activatorEvent instanceof KeyboardEvent));
   return (
     <section
       ref={setNodeRef}
-      aria-label={t.workBoard.columnLabel(label, items.length)}
+      aria-label={w.columnLabel(label, own.length)}
       data-testid={`work-column-${status}`}
       className={cn(
-        "bg-muted/40 flex max-h-full w-72 shrink-0 flex-col rounded-lg border transition-colors",
+        "bg-muted/40 flex max-h-full flex-col rounded-lg border transition-colors",
+        strip ? "w-11 shrink-0" : "max-w-96 min-w-60 flex-1",
         dragged && accepts && "border-ring/60 border-dashed",
         dragged && accepts && isOver && "bg-accent",
         dragged && !accepts && "opacity-60",
       )}
     >
-      <header className="flex items-center gap-2 px-3 pt-3 pb-2">
-        <h2 className="text-sm font-medium">{label}</h2>
-        <span className="text-muted-foreground text-xs tabular-nums">
-          {items.length}
+      <header
+        className={cn(
+          "flex items-center gap-2 px-3 pt-3 pb-2",
+          strip && "h-full [writing-mode:vertical-rl]",
+        )}
+      >
+        <h2
+          className={cn(
+            "text-sm font-medium whitespace-nowrap",
+            strip && "text-muted-foreground",
+          )}
+        >
+          {label}
+        </h2>
+        <span className="text-muted-foreground truncate text-xs tabular-nums">
+          {own.length}
+          {parts > 0 && ` · ${w.card.subtaskCount(parts)}`}
         </span>
+        {!context.picked && own.length > 0 && isFinished({ status }) && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={w.columnMenu(label)}
+                className="text-muted-foreground -my-1.5 -mr-2 ml-auto shrink-0"
+              >
+                <EllipsisVerticalIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => context.onDelete(own)}
+              >
+                <Trash2Icon />
+                {w.deleteColumn(own.length)}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </header>
-      <div className="flex min-h-24 flex-col gap-2 overflow-y-auto px-2 pb-2">
+      {/* relative: see WorkBoardColumns; here it keeps a long column from stretching the board. */}
+      <div
+        className={cn(
+          "relative flex min-h-24 flex-col gap-2 overflow-y-auto px-2 pb-2",
+          strip && "hidden",
+        )}
+      >
         {items.map((item) => (
           <Fragment key={item.id}>
-            <DraggableCard item={item} context={context} onOpen={onOpen} />
+            {context.picked ? (
+              <PickableCard item={item} context={context} />
+            ) : (
+              <div className="relative">
+                <DraggableCard item={item} context={context} onOpen={onOpen} />
+                {!item.parent_id && (
+                  <CardMenu item={item} context={context} onOpen={onOpen} />
+                )}
+              </div>
+            )}
             <SubtasksToggle item={item} context={context} />
           </Fragment>
         ))}
@@ -212,6 +411,15 @@ function BoardColumn({
     </section>
   );
 }
+
+/**
+ * The column under the pointer takes the card. A card is wider than an empty
+ * column, so its own area decides only for the keyboard.
+ */
+const columnUnderPointer: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  return hits.length > 0 ? hits : rectIntersection(args);
+};
 
 /**
  * The Kanban columns. A card can be dropped only on Backlog, To do, Done and
@@ -231,6 +439,7 @@ export function WorkBoardColumns({
   const { t } = useI18n();
   const update = useUpdateWorkItem();
   const [dragged, setDragged] = useState<WorkItem | null>(null);
+  const narrow = statuses.some((status) => columns[status].length > 0);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
@@ -255,7 +464,10 @@ export function WorkBoardColumns({
     update.mutate(
       {
         itemId: item.id,
-        payload: { status: target, position: positionAfter(columns[target]) },
+        payload: {
+          status: target,
+          position: positionAfter(columns[target].filter((c) => !c.parent_id)),
+        },
       },
       {
         onError: (error) =>
@@ -269,6 +481,9 @@ export function WorkBoardColumns({
   return (
     <DndContext
       sensors={sensors}
+      collisionDetection={columnUnderPointer}
+      // Empty columns widen during a drag, so their first size is wrong.
+      measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onDragCancel={() => setDragged(null)}
@@ -289,6 +504,7 @@ export function WorkBoardColumns({
             key={status}
             status={status}
             items={columns[status]}
+            narrow={narrow}
             context={context}
             onOpen={onOpen}
           />

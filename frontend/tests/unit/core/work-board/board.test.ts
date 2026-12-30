@@ -2,50 +2,68 @@ import { describe, expect, it } from "@rstest/core";
 
 import {
   assigneeName,
+  baseKeys,
   BOARD_COLUMNS,
   canDrag,
   canDropOn,
+  canFollow,
   canStart,
   canStop,
   changedFiles,
+  checksOutcome,
   continuedPart,
   decodeAssignee,
-  encodeAssignee,
   draftOfWork,
+  encodeAssignee,
   excerpt,
+  followDraft,
   formatTokens,
+  canCancel,
+  doneSubtasks,
   groupItemsIntoColumns,
+  groupLeft,
   historyNewestFirst,
   itemActions,
-  matchesRosterQuery,
+  itemsWaitingFor,
+  leftPoints,
   mergeSubtaskEntries,
   NONE_VALUE,
+  isActivePhase,
   openAttempt,
+  openBases,
+  openErrors,
+  othersOnFiles,
+  ownerAdditions,
   partDecisions,
   partFiles,
   partOrder,
+  pickedLeft,
   planChange,
   pointNotes,
   positionAfter,
   proposalDraft,
   proposalPatches,
+  readChecks,
   readStop,
   resultRemarks,
+  searchWork,
+  sentBack,
+  groupInboxEntries,
+  nextInboxItem,
   sortInboxEntries,
-  sortRoster,
   subtaskProgress,
   threadsWithWaitingWork,
   usageModels,
   waitOf,
   withReviewer,
+  WORK_BOARD_ACTIVE_POLL_MS,
   workAttempts,
   workDelivery,
+  workItemsRefetchInterval,
   workParts,
   workPoints,
   workResult,
   workStop,
-  WORK_BOARD_ACTIVE_POLL_MS,
-  workItemsRefetchInterval,
 } from "@/core/work-board/board";
 import type {
   InboxEntry,
@@ -174,7 +192,8 @@ describe("groupItemsIntoColumns", () => {
       in_progress: ["p", "p2", "p3", "q"],
       in_review: [],
       blocked: [],
-      done: ["p1", "finished"],
+      // p1 is done: its open item stands for it.
+      done: ["finished"],
       cancelled: ["p0", "dropped"],
     });
     // The parent decides, although an agent does the subtasks.
@@ -205,6 +224,61 @@ describe("groupItemsIntoColumns", () => {
     // Opening one is a choice of its own, whatever the switch for open items says.
     expect(ids(["a"], false)).toEqual(["a", "a1", "a2", "b"]);
     expect(ids(["a", "b"], true)).toEqual(["a", "a1", "a2", "b", "b1"]);
+  });
+
+  it("folds the finished subtasks of an open item until it is opened", () => {
+    const items = [
+      item({ id: "p", status: "todo" }),
+      item({ id: "ready", status: "done", parent_id: "p", number: 2 }),
+      item({ id: "next", status: "todo", parent_id: "p", number: 3 }),
+    ];
+    expect(doneSubtasks("p", items)).toBe(1);
+    const ids = (opened: string[]) => {
+      const columns = groupItemsIntoColumns(items, "all", {
+        showSubtasks: true,
+        opened: new Set(opened),
+      });
+      return [columns.todo, columns.done].map((cards) =>
+        cards.map((c) => c.id),
+      );
+    };
+    expect(ids([])).toEqual([["p", "next"], []]);
+    // They stand next to their item, not in a column that may be out of sight.
+    expect(ids(["p"])).toEqual([["p", "ready", "next"], []]);
+  });
+
+  it("finds items by words of any order, without accents, and by their subtasks", () => {
+    const items = [
+      item({ id: "shop", key: "VF-1", title: "Cửa hàng vật tư" }),
+      item({ id: "page", key: "VF-2", title: "Trang nợ", parent_id: "shop" }),
+      item({
+        id: "bill",
+        key: "VF-3",
+        title: "Hóa đơn",
+        parent_id: "shop",
+        status: "done",
+      }),
+      item({
+        id: "other",
+        key: "VF-4",
+        title: "Báo cáo",
+        assignee: "mai",
+        description: "Doanh thu",
+      }),
+    ];
+    const ids = (query: string) =>
+      groupItemsIntoColumns(items, "all", {
+        showSubtasks: true,
+        matches: searchWork(query, ({ assignee }) => assignee ?? null),
+      }).todo.map((i) => i.id);
+    expect(ids("  ")).toEqual(ids(""));
+    expect(ids("hang cua")).toEqual(["shop", "page"]);
+    expect(ids("VF-4")).toEqual(["other"]);
+    expect(ids("mai")).toEqual(["other"]);
+    // Only the subtask that the search found, although it is done.
+    expect(ids("hoa don")).toEqual(["shop", "bill"]);
+    // The card does not show its description, so nobody would see why.
+    expect(ids("doanh thu")).toEqual([]);
   });
 
   it("shows the six board columns in order, cancelled apart", () => {
@@ -406,51 +480,47 @@ describe("history helpers", () => {
   });
 });
 
-describe("roster and inbox order", () => {
-  const agents = [
-    {
-      name: "a",
-      display_name: "Alpha",
-      description: "",
-      runs: 5,
-      last_run_at: null,
-    },
-    {
-      name: "b",
-      display_name: "Beta",
-      description: "writes docs",
-      runs: 1,
-      last_run_at: "2026-12-02T00:00:00Z",
-    },
-    {
-      name: "c",
-      display_name: "Gamma",
-      description: "",
-      runs: 9,
-      last_run_at: "2026-12-01T00:00:00+00:00",
-    },
-  ];
-
-  it("sorts by last activity with never-run agents last", () => {
-    expect(sortRoster(agents, "last_activity").map((a) => a.name)).toEqual([
-      "b",
-      "c",
-      "a",
+describe("inbox order", () => {
+  it("puts what an agent stands still for first", () => {
+    const entry = (
+      id: string,
+      kind: InboxEntry["kind"],
+      waiting_on?: string,
+    ): InboxEntry => ({
+      kind,
+      id,
+      title: id,
+      reason: null,
+      waiting_on,
+      updated_at: `2026-01-0${id}T00:00:00Z`,
+    });
+    const groups = groupInboxEntries([
+      entry("1", "work_item", "approval"),
+      entry("2", "work_item", "acceptance"),
+      entry("3", "work_item", "user"),
+      entry("4", "thread"),
+      entry("5", "harness_result"),
+      entry("6", "work_item", "subtask"),
     ]);
+    const ids = Object.fromEntries(
+      Object.entries(groups).map(([name, rows]) => [
+        name,
+        rows.map(({ id }) => id),
+      ]),
+    );
+    expect(ids).toEqual({
+      answer: ["6", "4", "3"],
+      result: ["5", "2"],
+      proposal: ["1"],
+    });
   });
 
-  it("sorts by runs", () => {
-    expect(sortRoster(agents, "runs").map((a) => a.name)).toEqual([
-      "c",
-      "a",
-      "b",
-    ]);
-  });
-
-  it("searches name, display name and description", () => {
-    expect(agents.filter((a) => matchesRosterQuery(a, "DOCS"))).toHaveLength(1);
-    expect(agents.filter((a) => matchesRosterQuery(a, "gam"))).toHaveLength(1);
-    expect(agents.filter((a) => matchesRosterQuery(a, " "))).toHaveLength(3);
+  it("goes on after the place of the item that is dealt with", () => {
+    expect(nextInboxItem(["a", "b", "c"], "b", ["a", "c"])).toBe("c");
+    expect(nextInboxItem(["a", "b", "c"], "c", ["a", "b"])).toBe("a");
+    // Opened from a link, so its place is not known.
+    expect(nextInboxItem([], "b", ["a"])).toBe("a");
+    expect(nextInboxItem(["b"], "b", [])).toBeNull();
   });
 
   it("lists inbox entries newest first", () => {
@@ -570,6 +640,33 @@ describe("attempts", () => {
     });
   });
 
+  it("tells the round for rare faults from a repeated review", () => {
+    const history = [
+      entry("work"),
+      entry("review", { decision: "APPROVE" }),
+      entry("done"),
+      entry("tidy"),
+    ];
+    expect(openAttempt(item({ phase: "working", history }))?.cause).toBe(
+      "tidy",
+    );
+    const attempts = workAttempts([
+      ...history,
+      entry("work"),
+      entry("review", { decision: "CHANGES" }),
+      entry("work"),
+      entry("feedback", { notes: "Shorter" }),
+      entry("work"),
+    ]);
+    expect(attempts.map(({ cause, tidied }) => [cause, tidied])).toEqual([
+      ["first", false],
+      ["tidy", true],
+      ["review", true],
+      ["feedback", false],
+    ]);
+    expect(isActivePhase("tidy VF-2, VF-3")).toBe(true);
+  });
+
   it("keeps the block that ended an attempt, and no later one", () => {
     const [first, second] = workAttempts([
       entry("work"),
@@ -595,6 +692,45 @@ describe("attempts", () => {
       state: "reviewing",
     });
     expect(openAttempt(item({ phase: null, history }))).toBeNull();
+  });
+
+  it("tells an attempt that the server sent back from a reviewed one", () => {
+    const back = entry("checks", { decision: "CHANGES", notes: "2 failed" });
+    const [first, second] = workAttempts([
+      entry("work", { status: "success" }),
+      back,
+      entry("work", { status: "success" }),
+      entry("checks", { decision: "APPROVE" }),
+      entry("review", { decision: "APPROVE" }),
+    ]);
+    expect(first).toMatchObject({ review: null, checks: back });
+    expect(sentBack(first!)).toBe(true);
+    expect(sentBack(second!)).toBe(false);
+    expect(second).toMatchObject({
+      cause: "checks",
+      causeNotes: "2 failed",
+      checks: { decision: "APPROVE" },
+      review: { decision: "APPROVE" },
+    });
+    // Stopped before the next run: the attempt itself was over.
+    expect(
+      workAttempts([entry("work"), back, entry("stopped")])[0]?.ended,
+    ).toBeNull();
+  });
+
+  it("names the attempt that the server runs", () => {
+    expect(openAttempt(item({ phase: "checking", history }))).toMatchObject({
+      number: 3,
+      state: "checking",
+    });
+    expect(
+      openAttempt(
+        item({
+          phase: "checking",
+          history: [entry("work"), entry("checks", { decision: "CHANGES" })],
+        }),
+      ),
+    ).toBeNull();
   });
 
   it("survives a missing history", () => {
@@ -762,6 +898,29 @@ describe("editing a proposal", () => {
         },
       },
       { itemId: "b", payload: { status: "cancelled" } },
+    ]);
+  });
+
+  it("gives the whole work to a team, whose lead makes the parts anew", () => {
+    const before = proposalDraft(proposal);
+    expect(before.team).toBeNull();
+    const after = { ...before, team: "t1" };
+    expect(proposalPatches("p", before, after)).toEqual([
+      { itemId: "p", payload: { assignee_kind: "team", assignee: "t1" } },
+      { itemId: "a", payload: { status: "cancelled" } },
+      { itemId: "b", payload: { status: "cancelled" } },
+    ]);
+    const given = proposalDraft({
+      ...proposal,
+      assignee_kind: "team",
+      assignee: "t1",
+      subtasks: [],
+    });
+    expect(given).toMatchObject({ team: "t1", agent: null, parts: [] });
+    expect(
+      proposalPatches("p", given, { ...given, team: null, agent: "writer" }),
+    ).toEqual([
+      { itemId: "p", payload: { assignee_kind: "agent", assignee: "writer" } },
     ]);
   });
 
@@ -1020,11 +1179,114 @@ describe("the review and replan loop", () => {
       points: [{ ...point, key: "VF-7" }],
       objections: [point],
       notRun: true,
+      checks: null,
+      broken: [],
     });
     expect(
       resultRemarks({ ...waiting, history: [entry("ready")] }),
     ).toMatchObject({ points: [], objections: [], notRun: false });
     expect(resultRemarks({ ...waiting, status: "done" })).toBeNull();
+  });
+
+  it("shows the newest run of a waiting result", () => {
+    const run = (state: string, more = {}) => ({
+      tests: { state, passed: 22, ...more },
+    });
+    const remarks = (...history: WorkHistoryEntry[]) =>
+      resultRemarks(blocked(history, { waiting_on: "acceptance" }));
+    const ready = entry("ready", { checks: run("not_run", { why: "off" }) });
+    expect(remarks(ready)).toMatchObject({
+      checks: { tests: { state: "not_run", why: "off" } },
+      broken: [],
+    });
+    // The owner had it run again; an entry without a result does not count.
+    expect(
+      remarks(
+        ready,
+        entry("checks", {
+          checks: run("failed", { failed: 2 }),
+          points: [point],
+        }),
+        entry("checks", {}),
+      ),
+    ).toMatchObject({
+      id: `a ${at}`,
+      checks: { tests: { state: "failed", failed: 2, passed: 22 } },
+      broken: [point],
+    });
+    // `ready` lists what is still broken as objections.
+    expect(
+      remarks(
+        entry("checks", { checks: run("failed"), points: [point] }),
+        entry("ready", { checks: run("passed") }),
+      ),
+    ).toMatchObject({ checks: { tests: { state: "passed" } }, broken: [] });
+  });
+
+  it("reads a run defensively and never takes an unknown state for a pass", () => {
+    for (const value of [null, undefined, "passed", {}, { tests: "passed" }]) {
+      expect(readChecks(value)).toBeNull();
+    }
+    expect(
+      readChecks({
+        tests: {
+          state: "green",
+          passed: "22",
+          removed: ["a", 1],
+          failed_tests: ["b"],
+        },
+        pages: {
+          state: "failed",
+          problems: [{ page: "/", text: 3 }, null],
+          old: [{ page: "/a", text: "x" }],
+        },
+      }),
+    ).toEqual({
+      tests: {
+        state: "not_run",
+        why: "",
+        detail: "",
+        folder: "",
+        passed: 0,
+        failed: 0,
+        oldFailures: [],
+        removed: ["a"],
+        skipped: [],
+        failedTests: ["b"],
+        unstable: [],
+        missing: [],
+        offline: [],
+        unclear: [],
+      },
+      pages: {
+        state: "failed",
+        why: "",
+        detail: "",
+        opened: [],
+        problems: [{ page: "/", text: "" }],
+        unsure: [],
+        old: [{ page: "/a", text: "x" }],
+      },
+    });
+  });
+
+  it("says how a run ended also when nobody decided", () => {
+    const outcome = (decision: string | null, tests: string, pages?: string) =>
+      checksOutcome({
+        decision,
+        checks: {
+          tests: { state: tests },
+          ...(pages && { pages: { state: pages } }),
+        },
+      });
+    expect(outcome("CHANGES", "failed")).toBe("returned");
+    // Only tests that failed before this work fail.
+    expect(outcome("APPROVE", "failed")).toBe("passed");
+    expect(outcome(null, "failed")).toBe("failed");
+    expect(outcome(null, "not_run", "failed")).toBe("failed");
+    expect(outcome(null, "passed")).toBe("passed");
+    expect(outcome(null, "not_run")).toBe("not_run");
+    expect(checksOutcome({ decision: null })).toBe("not_run");
   });
 
   it("sends the picked points word for word with the user's own text", () => {
@@ -1043,5 +1305,364 @@ describe("the review and replan loop", () => {
     expect(
       pointNotes([{ ...point, problem: "", proof: "", file: "" }], "", labels),
     ).toBe("- Show names");
+  });
+});
+
+describe("work that goes on from a finished item", () => {
+  const raw = (id: string, more: Record<string, unknown> = {}) => ({
+    id,
+    key: "",
+    kind: "note",
+    file: "",
+    problem: `Problem ${id}`,
+    proof: "",
+    fix: "",
+    given_to: null,
+    ...more,
+  });
+  const done = (left: unknown, more: Partial<WorkItem> = {}) =>
+    item({ status: "done", left, ...more });
+  const labels = {
+    file: "File",
+    fix: "Fix",
+    proof: "Proof",
+    before: (problem: string) => `Broken before: ${problem}`,
+    titleFor: (count: number) => `Fix ${count} points`,
+  };
+  const known = {
+    agents: [{ name: "lead_agent" }, { name: "builder" }, { name: "checker" }],
+    teams: [{ id: "web", reviewer_agent: "checker" }],
+    models: [{ name: "big" }, { name: "small" }],
+  };
+
+  it("reads the points defensively and counts only errors that nobody took", () => {
+    const left = [
+      raw("a", { kind: "request" }),
+      raw("b", { kind: "broken", given_to: "next" }),
+      raw("c", { kind: "before" }),
+      raw("d"),
+      raw("", { kind: "broken" }),
+      raw("e", { problem: "" }),
+      raw("f", { kind: "later", given_to: "next" }),
+      null,
+    ];
+    const { open, before, rare, small } = groupLeft(leftPoints(done(left)));
+    expect(
+      [open, rare, before, small].map((of) => of.map(({ id }) => id)),
+    ).toEqual([["a", "b"], ["f"], ["c"], ["d"]]);
+    expect(openErrors(done(left))).toBe(2);
+    expect(leftPoints(done("broken"))).toEqual([]);
+  });
+
+  it("opens only from a finished item of a server that knows about it", () => {
+    expect(canFollow(done([]))).toBe(true);
+    expect(canFollow(item({ status: "done" }))).toBe(false);
+    expect(canFollow(done([], { parent_id: "p" }))).toBe(false);
+    expect(canFollow(item({ status: "blocked", left: [] }))).toBe(false);
+  });
+
+  it("finds the points again that were picked before the item was accepted", () => {
+    const left = [
+      raw("a", { file: "x.py" }),
+      raw("b"),
+      raw("c", { given_to: "next" }),
+    ];
+    const picked = leftPoints(done(left)).map((point) => ({
+      ...point,
+      id: "unknown",
+    }));
+    const ids = (points: typeof picked) =>
+      pickedLeft(done(left), points).map(({ id }) => id);
+    expect(ids(picked)).toEqual(["a", "b"]);
+    expect(ids([{ ...picked[0]!, file: "y.py" }])).toEqual([]);
+  });
+
+  it("names the items whose agents hold a copy of the same chat", () => {
+    const from = (id: string, more: Partial<WorkItem>) =>
+      item({ id, source_thread_id: "chat", ...more });
+    const finished = from("done", { status: "done" });
+    const others = othersOnFiles(
+      [
+        finished,
+        from("runs", { status: "in_progress" }),
+        from("ready", { status: "blocked", waiting_on: "acceptance" }),
+        from("proposal", { status: "blocked", waiting_on: "approval" }),
+        from("later", { status: "todo" }),
+        from("elsewhere", { status: "in_progress", source_thread_id: "b" }),
+      ],
+      finished,
+    );
+    expect(others.map(({ id }) => id)).toEqual(["runs", "ready"]);
+    expect(othersOnFiles([item({ id: "b" })], item())).toEqual([]);
+  });
+
+  it("fills the form with the points and whoever did that work", () => {
+    const team = {
+      ...done(null, {
+        assignee_kind: "team",
+        assignee: "web",
+        model_name: "big",
+      }),
+      subtasks: [
+        item({
+          id: "s",
+          key: "VF-2",
+          assignee_kind: "agent",
+          assignee: "builder",
+          model_name: "small",
+        }),
+      ],
+    };
+    const ofPart = leftPoints(
+      done([
+        raw("a", { key: "VF-2", file: "a.py", proof: "Open /a", fix: "Do it" }),
+      ]),
+    );
+    expect(followDraft(team, ofPart, known, labels)).toEqual({
+      title: "Problem a",
+      description: "- Problem a\n  File: a.py\n  Proof: Open /a\n  Fix: Do it",
+      assignee: "agent:builder",
+      reviewer: "checker",
+      model: "small",
+      replaced: false,
+    });
+    // Points of several parts stay with the team, which has its own reviewer.
+    const mixed = leftPoints(
+      done([raw("a", { key: "VF-2" }), raw("b", { kind: "before" })]),
+    );
+    expect(followDraft(team, mixed, known, labels)).toEqual({
+      title: "Fix 2 points",
+      description: "- Problem a\n- Broken before: Problem b",
+      assignee: "team:web",
+      reviewer: NONE_VALUE,
+      model: "big",
+      replaced: false,
+    });
+    const mine = done([], { assignee_kind: "user", assignee: "me" });
+    expect(followDraft(mine, [], known, labels)).toMatchObject({
+      title: "",
+      description: "",
+      assignee: "agent:lead_agent",
+      reviewer: "lead_agent",
+      replaced: false,
+    });
+    // Its owner had chosen to have no reviewer.
+    const alone = done([], { assignee_kind: "agent", assignee: "builder" });
+    expect(followDraft(alone, [], known, labels)).toMatchObject({
+      assignee: "agent:builder",
+      reviewer: NONE_VALUE,
+      replaced: false,
+    });
+  });
+
+  it("puts a default in the place of what is gone, and says so", () => {
+    const draft = (
+      more: Partial<WorkItem>,
+      lists: Partial<typeof known> = {},
+    ) =>
+      followDraft(
+        done([], {
+          assignee_kind: "agent",
+          assignee: "builder",
+          reviewer_agent: "checker",
+          model_name: "big",
+          ...more,
+        }),
+        leftPoints(done([raw("a", { problem: "Two lines\nof words" })])),
+        { ...known, ...lists },
+        labels,
+      );
+    expect(draft({})).toMatchObject({
+      title: "Two lines",
+      reviewer: "checker",
+      replaced: false,
+    });
+    // Without a reviewer the result would go through unread.
+    expect(draft({ reviewer_agent: "gone" })).toMatchObject({
+      assignee: "agent:builder",
+      reviewer: "lead_agent",
+      replaced: true,
+    });
+    expect(draft({ assignee: "gone" })).toMatchObject({
+      assignee: "agent:lead_agent",
+      reviewer: "checker",
+      replaced: true,
+    });
+    expect(draft({ assignee_kind: "team", assignee: "gone" })).toMatchObject({
+      assignee: "agent:lead_agent",
+      replaced: true,
+    });
+    expect(draft({ model_name: "gone" })).toMatchObject({
+      model: null,
+      replaced: true,
+    });
+    // Models that did not load are not gone.
+    expect(draft({}, { models: [] })).toMatchObject({
+      model: "big",
+      replaced: false,
+    });
+  });
+});
+
+describe("words the user adds while the work goes on", () => {
+  const at = "2026-12-26T10:00:00Z";
+  const added = (notes: string, more = {}) => ({
+    at,
+    kind: "feedback",
+    notes,
+    live: true,
+    ...more,
+  });
+  const work = (heard: number, more = {}) => ({
+    at,
+    kind: "work",
+    status: "success",
+    heard,
+    ...more,
+  });
+
+  it("reach a part through the lead, and are then no redo by the user", () => {
+    const passedOn = added("Page the results", { by_lead: true });
+    const read = (...history: object[]) =>
+      workAttempts(history as never).map(({ cause, causeNotes }) => [
+        cause,
+        causeNotes,
+      ]);
+    expect(read(work(0), passedOn, work(1))).toEqual([
+      ["first", null],
+      ["plan", "Page the results"],
+    ]);
+    expect(read(work(0), passedOn, added("In blue"), work(2)).at(-1)).toEqual([
+      "feedback",
+      "Page the results\n\nIn blue",
+    ]);
+  });
+
+  it("are taken in by the plan or the finished run that had them", () => {
+    const read = (...history: { at: string; kind: string }[]) =>
+      ownerAdditions({ history }).map(({ text, takenIn }) => [text, takenIn]);
+    expect(
+      read(
+        added("Blue\n\n(context)", { said: "Blue" }),
+        { at, kind: "planned", heard: 1 } as never,
+        added("Footer"),
+        { at, kind: "replanned", heard: 1 } as never,
+      ),
+    ).toEqual([
+      ["Blue", true],
+      ["Footer", false],
+    ]);
+    // A run that failed or asked something has answered nothing.
+    expect(read(added("Blue"), work(1, { status: "error" }))).toEqual([
+      ["Blue", false],
+    ]);
+    expect(read(added("Blue"), work(1, { question: "Which?" }))).toEqual([
+      ["Blue", false],
+    ]);
+    // Notes from the card are shown with the attempt, as before.
+    expect(read(added("Again", { live: undefined }), work(1))).toEqual([]);
+  });
+
+  it("are the reason of the run that had them, not of the one they came into", () => {
+    const runs = (...history: { at: string; kind: string }[]) =>
+      workAttempts(history).map(({ cause, causeNotes }) => [cause, causeNotes]);
+    expect(runs(added("Blue"), work(0), work(1))).toEqual([
+      ["first", null],
+      ["feedback", "Blue"],
+    ]);
+    expect(
+      runs(
+        work(0),
+        added("Blue"),
+        { at, kind: "review", decision: "CHANGES", notes: "Broken" } as never,
+        work(1),
+      )[1],
+    ).toEqual(["feedback", "Blue"]);
+    // An older history does not say what a run heard: it had everything before it.
+    expect(
+      runs(work(0), added("Again", { live: undefined }), {
+        at,
+        kind: "work",
+      })[1],
+    ).toEqual(["feedback", "Again"]);
+  });
+});
+
+describe("work that waits for other work", () => {
+  const base = { id: "b", key: "VF-1", title: "Page", state: "open" };
+  const waiting = (overrides: Partial<WorkItem> = {}) =>
+    item({
+      status: "blocked",
+      waiting_on: "items",
+      assignee_kind: "agent",
+      assignee: "builder",
+      waits_for: [base, { ...base, id: "c", key: "VF-2", state: "ready" }],
+      ...overrides,
+    });
+
+  it("needs nothing from the user, and can be run now or dropped", () => {
+    expect(waitOf(waiting())).toBe("items");
+    expect(baseKeys(openBases(waiting()))).toBe("VF-1");
+    expect(groupItemsIntoColumns([waiting()]).todo).toHaveLength(1);
+    expect(itemActions(waiting())).toEqual({
+      approve: false,
+      start: false,
+      runNow: true,
+      stop: false,
+      accept: false,
+      redo: false,
+      decline: true,
+    });
+    expect(canDropOn(waiting(), "cancelled")).toBe(true);
+    expect(canDropOn(waiting(), "done")).toBe(false);
+  });
+
+  it("tells which items a deletion stops", () => {
+    const other = waiting({ id: "x" });
+    expect(itemsWaitingFor(new Set(["b"]), [other])).toEqual([other]);
+    // That result has arrived already.
+    expect(itemsWaitingFor(new Set(["c"]), [other])).toEqual([]);
+    expect(itemsWaitingFor(new Set(["b", "x"]), [other])).toEqual([]);
+  });
+
+  it("can be cancelled unless it runs, is cancelled or is a subtask", () => {
+    expect(canCancel(waiting())).toBe(true);
+    expect(canCancel(waiting({ waiting_on: "acceptance" }))).toBe(true);
+    expect(canCancel(item({ status: "done" }))).toBe(true);
+    expect(canCancel(item({ status: "cancelled" }))).toBe(false);
+    expect(canCancel(item({ status: "todo", parent_id: "p" }))).toBe(false);
+    expect(canCancel(item({ status: "in_progress", running: true }))).toBe(
+      false,
+    );
+  });
+
+  it("holds its stopped parts too", () => {
+    const part = item({ id: "p", parent_id: "a", status: "blocked" });
+    const columns = groupItemsIntoColumns([waiting(), part], "all", {
+      showSubtasks: true,
+    });
+    expect(columns.todo.map(({ id }) => id)).toEqual(["a", "p"]);
+    expect(columns.blocked).toEqual([]);
+    expect(waitOf(columns.todo[1]!)).toBe("items");
+  });
+
+  it("comes back to the user when it did not start or its files never come", () => {
+    const ready = waiting({ waits_for: [{ ...base, state: "ready" }] });
+    expect(waitOf(ready)).toBe("user");
+    expect(itemActions(ready)).toMatchObject({ start: true, runNow: false });
+    const gone = waiting({
+      waiting_on: "user",
+      waits_for: [{ ...base, state: "gone" }],
+      history: [
+        {
+          at: "2026-12-26T00:00:00Z",
+          kind: "blocked",
+          stop: { code: "base_gone", keys: ["VF-1"] },
+        },
+      ],
+    });
+    expect(workStop(gone)).toEqual({ code: "base_gone", keys: ["VF-1"] });
+    expect(itemActions(gone)).toMatchObject({ start: true, decline: true });
+    expect(groupItemsIntoColumns([gone]).blocked).toHaveLength(1);
   });
 });

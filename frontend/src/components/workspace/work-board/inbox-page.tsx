@@ -1,13 +1,8 @@
 "use client";
 
-import {
-  FlaskConicalIcon,
-  MessageCircleQuestionIcon,
-  SquareKanbanIcon,
-  type LucideIcon,
-} from "lucide-react";
-import Link from "next/link";
-import { useMemo } from "react";
+import { ArrowRightIcon } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -17,154 +12,89 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { pathOfExperiment } from "@/core/harness-search/experiment";
 import { useI18n } from "@/core/i18n/hooks";
-import type { Translations } from "@/core/i18n/locales/types";
-import { pathOfThread } from "@/core/threads/utils";
-import { formatTimeAgo } from "@/core/utils/datetime";
 import {
-  pathOfWorkItem,
-  readStop,
-  sortInboxEntries,
-  waitOf,
+  groupInboxEntries,
+  INBOX_GROUPS,
+  nextInboxItem,
+  WORK_BOARD_IDLE_POLL_MS,
 } from "@/core/work-board/board";
-import { useWorkInbox } from "@/core/work-board/hooks";
-import type { InboxEntry, InboxEntryKind } from "@/core/work-board/types";
+import {
+  cancelWorkItem,
+  useInvalidateBoard,
+  useWorkInbox,
+  useWorkItems,
+} from "@/core/work-board/hooks";
+import type { WorkItem } from "@/core/work-board/types";
 
-import { useWorkLookups, type WorkLookups } from "./use-work-lookups";
-import { stopSummary } from "./work-item-reason";
+import { InboxRow } from "./inbox-row";
+import { useOpenItem } from "./use-open-item";
+import { useWorkLookups } from "./use-work-lookups";
+import { WorkItemSheet } from "./work-item-sheet";
+import { errorDescription } from "./work-item-state";
+import { WorkItemsDeleteDialog } from "./work-items-delete-dialog";
 import { WorkPageFrame } from "./work-page-frame";
-
-const KIND_ICONS: Record<InboxEntryKind, LucideIcon> = {
-  work_item: SquareKanbanIcon,
-  thread: MessageCircleQuestionIcon,
-  harness_result: FlaskConicalIcon,
-};
-
-/**
- * What the user has to do about a work item. Every item in the inbox is
- * blocked, so it has a wait.
- */
-function needOf(entry: InboxEntry) {
-  return entry.kind === "work_item"
-    ? waitOf({ status: "blocked", waiting_on: entry.waiting_on ?? null })
-    : null;
-}
-
-/** Thread and result reasons are codes; a work item has a stop, or else the board's own text. */
-function reasonText(
-  entry: InboxEntry,
-  names: WorkLookups["agentNames"],
-  t: Translations,
-): string | null {
-  const inbox = t.workBoard.inbox;
-  if (entry.kind === "work_item") {
-    const stop = readStop(entry.stop);
-    return stop ? stopSummary(stop, names, t) : entry.reason;
-  }
-  if (entry.reason === "waiting_for_input") return inbox.waitingForInput;
-  if (entry.reason === "approval") return inbox.approval;
-  if (entry.reason === "review_result") return inbox.reviewResult;
-  return entry.reason;
-}
-
-function InboxRow({
-  entry,
-  names,
-}: {
-  entry: InboxEntry;
-  names: WorkLookups["agentNames"];
-}) {
-  const { t, locale } = useI18n();
-  const inbox = t.workBoard.inbox;
-  const Icon = KIND_ICONS[entry.kind] ?? SquareKanbanIcon;
-  const reason = reasonText(entry, names, t);
-  const need = needOf(entry);
-  return (
-    <li className="flex min-w-0 flex-wrap items-start gap-3 px-4 py-3 sm:flex-nowrap">
-      <span className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full">
-        <Icon aria-hidden className="text-muted-foreground size-4" />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <span className="text-muted-foreground text-xs">
-            {inbox.kinds[entry.kind] ?? entry.kind}
-          </span>
-          {entry.key && (
-            <span className="text-muted-foreground font-mono text-xs">
-              {entry.key}
-            </span>
-          )}
-          {entry.updated_at && (
-            <span className="text-muted-foreground text-xs">
-              {formatTimeAgo(entry.updated_at, locale)}
-            </span>
-          )}
-          {need && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border px-2 text-xs font-medium">
-              <span
-                aria-hidden
-                className="bg-run-attention size-2 shrink-0 rounded-full"
-              />
-              {inbox.needs[need]}
-            </span>
-          )}
-        </div>
-        <p className="truncate text-sm font-medium">{entry.title}</p>
-        {reason && (
-          <p className="text-muted-foreground line-clamp-3 text-sm break-words whitespace-pre-wrap">
-            {reason}
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 flex-wrap justify-end gap-2 max-sm:w-full">
-        {need && (
-          <Button asChild variant="outline" size="sm">
-            <Link href={pathOfWorkItem(entry.id)}>{inbox.open[need]}</Link>
-          </Button>
-        )}
-        {entry.kind === "harness_result" && (
-          <Button asChild variant="outline" size="sm">
-            <Link href={pathOfExperiment(entry.id)}>{inbox.openResult}</Link>
-          </Button>
-        )}
-        {entry.source_thread_id && (
-          <Button asChild variant="ghost" size="sm">
-            <Link href={pathOfThread(entry.source_thread_id)}>
-              {inbox.openThread}
-            </Link>
-          </Button>
-        )}
-        {/* The agent's own session, where its question or error stands. */}
-        {(need === "user" || need === "subtask") && entry.thread_id && (
-          <Button asChild variant="ghost" size="sm">
-            <Link href={pathOfThread(entry.thread_id)}>
-              {inbox.openSession}
-            </Link>
-          </Button>
-        )}
-        {entry.kind === "thread" && entry.thread_id && (
-          <Button asChild variant="outline" size="sm">
-            <Link href={pathOfThread(entry.thread_id)}>{inbox.openThread}</Link>
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}
 
 function InboxContent() {
   const { t } = useI18n();
   const inbox = t.workBoard.inbox;
-  const query = useWorkInbox();
-  const { agentNames } = useWorkLookups({ namesOnly: true });
-  const entries = useMemo(
-    () => sortInboxEntries(query.data?.entries ?? []),
+  const query = useWorkInbox({ pollMs: WORK_BOARD_IDLE_POLL_MS });
+  const board = useWorkItems(null).data?.items;
+  const lookups = useWorkLookups();
+  const refresh = useInvalidateBoard();
+  const [openItemId, setOpenItem] = useOpenItem();
+  const [deleting, setDeleting] = useState<WorkItem | null>(null);
+  const items = useMemo(() => board ?? [], [board]);
+  const byId = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items],
+  );
+  const groups = useMemo(
+    () => groupInboxEntries(query.data?.entries ?? []),
     [query.data],
   );
+  const order = useMemo(
+    () =>
+      INBOX_GROUPS.flatMap((group) => groups[group])
+        .filter((entry) => entry.kind === "work_item")
+        .map((entry) => entry.id),
+    [groups],
+  );
+  // Where the open item stood: it leaves the list once it is dealt with.
+  const [stood, setStood] = useState<{ id: string; order: string[] } | null>(
+    null,
+  );
+  if (
+    openItemId &&
+    order.includes(openItemId) &&
+    (stood?.id !== openItemId || stood.order !== order)
+  ) {
+    setStood({ id: openItemId, order });
+  }
+  const next =
+    query.data && openItemId && !order.includes(openItemId)
+      ? nextInboxItem(
+          stood?.id === openItemId ? stood.order : [],
+          openItemId,
+          order,
+        )
+      : null;
 
-  if (query.isError) {
-    return (
+  const onCancel = async (item: WorkItem) => {
+    try {
+      await cancelWorkItem(item);
+      toast.success(t.workBoard.actions.dropped);
+    } catch (error) {
+      toast.error(t.workBoard.actions.dropFailed, {
+        description: errorDescription(error),
+      });
+    }
+    void refresh();
+  };
+
+  let list;
+  if (query.isError && !query.data) {
+    list = (
       <div role="alert" className="flex flex-col items-start gap-2 text-sm">
         <p className="text-destructive">
           {t.workBoard.loadFailed}{" "}
@@ -175,12 +105,10 @@ function InboxContent() {
         </Button>
       </div>
     );
-  }
-  if (query.isPending) {
-    return <Skeleton className="h-48 w-full" />;
-  }
-  if (entries.length === 0) {
-    return (
+  } else if (query.isPending) {
+    list = <Skeleton className="h-48 w-full" />;
+  } else if (query.data?.entries.length === 0) {
+    list = (
       <Empty className="border border-dashed">
         <EmptyHeader>
           <EmptyTitle>{inbox.emptyTitle}</EmptyTitle>
@@ -188,21 +116,76 @@ function InboxContent() {
         </EmptyHeader>
       </Empty>
     );
+  } else {
+    list = (
+      <div className="flex flex-col gap-6" data-testid="work-inbox">
+        {INBOX_GROUPS.filter((group) => groups[group].length > 0).map(
+          (group) => (
+            <section
+              key={group}
+              aria-labelledby={`inbox-${group}`}
+              className="flex flex-col gap-2"
+            >
+              <h2 id={`inbox-${group}`} className="text-sm font-medium">
+                {inbox.groups[group]}{" "}
+                <span className="text-muted-foreground font-normal tabular-nums">
+                  {groups[group].length}
+                </span>
+              </h2>
+              <ul className="divide-y rounded-lg border">
+                {groups[group].map((entry) => (
+                  <InboxRow
+                    key={`${entry.kind}:${entry.id}`}
+                    entry={entry}
+                    item={
+                      entry.kind === "work_item"
+                        ? byId.get(entry.id)
+                        : undefined
+                    }
+                    items={items}
+                    lookups={lookups}
+                    open={entry.id === openItemId}
+                    onCancel={(item) => void onCancel(item)}
+                    onDelete={setDeleting}
+                  />
+                ))}
+              </ul>
+            </section>
+          ),
+        )}
+      </div>
+    );
   }
+
   return (
-    <ul
-      className="divide-y rounded-lg border"
-      data-testid="work-inbox"
-      aria-label={t.sidebar.inbox}
-    >
-      {entries.map((entry) => (
-        <InboxRow
-          key={`${entry.kind}:${entry.id}`}
-          entry={entry}
-          names={agentNames}
+    <>
+      {list}
+      {deleting && (
+        <WorkItemsDeleteDialog
+          items={[deleting]}
+          onClose={() => setDeleting(null)}
         />
-      ))}
-    </ul>
+      )}
+      <WorkItemSheet
+        itemId={openItemId}
+        onOpenChange={(open) => {
+          if (!open) setOpenItem(null);
+        }}
+        lookups={lookups}
+        footer={
+          next && (
+            <Button
+              variant="outline"
+              className="self-end"
+              onClick={() => setOpenItem(next)}
+            >
+              {inbox.next}
+              <ArrowRightIcon />
+            </Button>
+          )
+        }
+      />
+    </>
   );
 }
 

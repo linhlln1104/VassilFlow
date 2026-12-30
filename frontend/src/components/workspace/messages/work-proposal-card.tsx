@@ -1,6 +1,11 @@
 "use client";
 
-import { ArrowUpRightIcon, SquareKanbanIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  CheckIcon,
+  ClockIcon,
+  SquareKanbanIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
@@ -12,8 +17,12 @@ import {
 } from "@/components/workspace/work-board/use-work-lookups";
 import { WorkItemActions } from "@/components/workspace/work-board/work-item-actions";
 import { WorkItemEditDialog } from "@/components/workspace/work-board/work-item-edit-dialog";
+import { WorkItemLeft } from "@/components/workspace/work-board/work-item-left";
 import { WorkPartList } from "@/components/workspace/work-board/work-item-parts";
-import { WorkBlockedReason } from "@/components/workspace/work-board/work-item-reason";
+import {
+  WorkBlockedReason,
+  WorkWaitNote,
+} from "@/components/workspace/work-board/work-item-reason";
 import {
   WorkItemDelivery,
   WorkItemResult,
@@ -26,6 +35,7 @@ import {
   excerpt,
   pathOfWorkItem,
   waitOf,
+  ownerAdditions,
   workParts,
   workStop,
 } from "@/core/work-board/board";
@@ -69,6 +79,40 @@ function CardSection({ children }: { children: ReactNode }) {
   );
 }
 
+/** The user's words from the chat that reached the running work. */
+function Additions({ item }: { item: WorkItemDetail }) {
+  const { t } = useI18n();
+  const p = t.workBoard.proposal;
+  const additions = ownerAdditions(item);
+  if (additions.length === 0) return null;
+  // A closed item takes nothing in any more.
+  const closed = item.status === "done" || item.status === "cancelled";
+  return (
+    <CardSection>
+      <p className="font-medium">{p.youAdded}</p>
+      <ul className="flex flex-col gap-2">
+        {additions.map(({ text, takenIn }, index) => (
+          <li key={index} className="flex min-w-0 flex-col gap-0.5">
+            <span className="break-words whitespace-pre-wrap">
+              {excerpt(text, 300)}
+            </span>
+            {(takenIn || !closed) && (
+              <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                {takenIn ? (
+                  <CheckIcon className="size-3.5 shrink-0" aria-hidden />
+                ) : (
+                  <ClockIcon className="size-3.5 shrink-0" aria-hidden />
+                )}
+                {takenIn ? p.takenIn : p.waitsForStep}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </CardSection>
+  );
+}
+
 /** What the user has to know in the present state, above the buttons. */
 function StateNote({
   item,
@@ -81,11 +125,33 @@ function StateNote({
   const p = t.workBoard.proposal;
   const wait = waitOf(item);
   if (wait === "approval") {
+    const team =
+      item.assignee_kind === "team"
+        ? lookups.teams.find(({ id }) => id === item.assignee)
+        : undefined;
+    const nameOf = (agent: string) => lookups.agentNames.get(agent) ?? agent;
     return (
       <CardSection>
+        {team && (
+          <p>
+            {p.teamPlans(
+              nameOf(team.lead_agent),
+              team.members.map(({ agent }) => nameOf(agent)).join(", "),
+              team.reviewer_agent ? nameOf(team.reviewer_agent) : null,
+            )}
+          </p>
+        )}
         <p className="text-muted-foreground">
           {p.approvalNote} {item.acceptance ? p.acceptanceOn : p.acceptanceOff}
         </p>
+        <WorkWaitNote item={item} approved={false} />
+      </CardSection>
+    );
+  }
+  if (wait === "items") {
+    return (
+      <CardSection>
+        <WorkWaitNote item={item} />
       </CardSection>
     );
   }
@@ -107,6 +173,7 @@ function StateNote({
     return (
       <CardSection>
         <WorkItemDelivery item={item} />
+        <WorkItemLeft item={item} />
       </CardSection>
     );
   }
@@ -209,11 +276,13 @@ function LiveCard({
               defaultOpen={parts.length === 1}
             />
           </div>
+          <Additions item={item} />
           <StateNote item={item} lookups={lookups} />
           <div className="border-t px-4 py-3">
             <WorkItemActions
               key={item.id}
               item={item}
+              lookups={lookups}
               onEdit={() => setEditOpen(true)}
               onDoHere={onDoHere && (() => onDoHere(item.title))}
               trailing={

@@ -17,6 +17,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/core/i18n/hooks";
 import {
+  decodeAssignee,
+  encodeAssignee,
   NONE_VALUE,
   proposalDraft,
   proposalPatches,
@@ -32,6 +34,7 @@ import { errorDescription } from "./work-item-state";
 import {
   AcceptanceSwitch,
   AgentSelect,
+  AssigneeSelect,
   Field,
   ModelSelect,
 } from "./work-pickers";
@@ -168,8 +171,17 @@ function EditForm({
       ),
     }));
   const kept = draft.parts.filter((part) => !part.removed);
+  const hasParts = draft.parts.length > 0;
+  const chooseAssignee = (value: string) => {
+    const { kind, assignee } = decodeAssignee(value, "");
+    set({
+      team: kind === "team" ? assignee : null,
+      agent: kind === "agent" ? assignee : null,
+    });
+  };
   const valid =
-    draft.title.trim() !== "" && kept.every((part) => part.title.trim() !== "");
+    draft.title.trim() !== "" &&
+    (draft.team !== null || kept.every((part) => part.title.trim() !== ""));
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -217,33 +229,56 @@ function EditForm({
         />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        {draft.agent !== null && (
-          <Field id={id("agent")} label={d.assignee}>
-            <AgentSelect
+        {(!hasParts || draft.team !== null || lookups.teams.length > 0) && (
+          <Field
+            id={id("agent")}
+            label={d.assignee}
+            hint={
+              draft.team !== null
+                ? hasParts
+                  ? p.teamReplacesParts
+                  : p.teamHint
+                : undefined
+            }
+          >
+            <AssigneeSelect
               id={id("agent")}
-              value={draft.agent}
-              onChange={(agent) => set({ agent })}
-              agents={lookups.agents}
+              value={
+                draft.team
+                  ? encodeAssignee("team", draft.team)
+                  : encodeAssignee("agent", draft.agent)
+              }
+              onChange={chooseAssignee}
+              agents={hasParts ? [] : lookups.agents}
+              teams={lookups.teams}
+              runnableOnly
+              noneLabel={hasParts ? p.assigneePerPart : undefined}
+              describedBy={
+                draft.team !== null ? `${id("agent")}-hint` : undefined
+              }
             />
           </Field>
         )}
-        <Field
-          id={id("reviewer")}
-          label={d.reviewer}
-          hint={draft.parts.length > 0 ? p.reviewerHint : undefined}
-        >
-          <AgentSelect
+        {/* A team brings its own reviewer. */}
+        {draft.team === null && (
+          <Field
             id={id("reviewer")}
-            value={draft.reviewer ?? NONE_VALUE}
-            onChange={(value) =>
-              setDraft((current) =>
-                withReviewer(current, value === NONE_VALUE ? null : value),
-              )
-            }
-            agents={lookups.agents}
-            noneLabel={d.reviewerNone}
-          />
-        </Field>
+            label={d.reviewer}
+            hint={hasParts ? p.reviewerHint : undefined}
+          >
+            <AgentSelect
+              id={id("reviewer")}
+              value={draft.reviewer ?? NONE_VALUE}
+              onChange={(value) =>
+                setDraft((current) =>
+                  withReviewer(current, value === NONE_VALUE ? null : value),
+                )
+              }
+              agents={lookups.agents}
+              noneLabel={d.reviewerNone}
+            />
+          </Field>
+        )}
         <Field id={id("model")} label={d.model} hint={d.modelHint}>
           <ModelSelect
             id={id("model")}
@@ -260,7 +295,7 @@ function EditForm({
         checked={draft.acceptance}
         onChange={(acceptance) => set({ acceptance })}
       />
-      {draft.parts.length > 0 && (
+      {hasParts && draft.team === null && (
         <section className="flex min-w-0 flex-col gap-3">
           <h3 className="text-sm font-medium">{t.workBoard.parts.title}</h3>
           {draft.parts.map((part) => (

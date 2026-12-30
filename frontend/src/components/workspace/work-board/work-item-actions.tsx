@@ -9,6 +9,8 @@ import {
   SendIcon,
   SquareIcon,
   CheckCheckIcon,
+  CornerDownRightIcon,
+  HourglassIcon,
   MessageSquareIcon,
   XIcon,
   type LucideIcon,
@@ -29,9 +31,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/core/i18n/hooks";
 import { WorkFilesChangedError } from "@/core/work-board/api";
 import {
+  baseKeys,
+  canFollow,
   itemActions,
+  openBases,
   openObjection,
   partFiles,
+  pickedLeft,
   pointNotes,
   waitOf,
 } from "@/core/work-board/board";
@@ -43,20 +49,25 @@ import {
   useStopWorkItem,
   useTakeWorkPart,
 } from "@/core/work-board/hooks";
-import { usePickedPoints } from "@/core/work-board/picked-points";
-import type { WorkItem } from "@/core/work-board/types";
+import {
+  usePickedLeft,
+  usePickedPoints,
+} from "@/core/work-board/picked-points";
+import type { WorkItem, WorkItemDetail } from "@/core/work-board/types";
 
+import type { WorkLookups } from "./use-work-lookups";
+import { WorkFollowDialog, type FollowUp } from "./work-follow-dialog";
 import { WorkFileList } from "./work-item-result";
 import { errorDescription } from "./work-item-state";
 import { Field } from "./work-pickers";
 
-const MAX_NOTES = 8000;
+export const MAX_NOTES = 8000;
 
 /**
  * Unsent notes by item. A chat message leaves the DOM when it scrolls away,
- * and the board and the chat show the same item.
+ * and the board, the inbox and the chat show the same item.
  */
-const unsentNotes = new Map<string, string>();
+export const unsentNotes = new Map<string, string>();
 
 function BusyIcon({ busy, icon: Icon }: { busy: boolean; icon: LucideIcon }) {
   return busy ? (
@@ -180,11 +191,13 @@ export function WorkPartTake({ part }: { part: WorkItem }) {
  */
 export function WorkItemActions({
   item,
+  lookups,
   onEdit,
   onDoHere,
   trailing,
 }: {
-  item: WorkItem;
+  item: WorkItemDetail;
+  lookups: WorkLookups;
   /** Opens the editor of a proposal. */
   onEdit: () => void;
   onDoHere?: () => void;
@@ -193,6 +206,7 @@ export function WorkItemActions({
   const { t } = useI18n();
   const a = t.workBoard.actions;
   const s = t.workBoard.sheet;
+  const f = t.workBoard.follow;
   const start = useStartWorkItem();
   const stop = useStopWorkItem();
   const accept = useAcceptWorkItem();
@@ -203,9 +217,12 @@ export function WorkItemActions({
   const [redoOpen, setRedoOpen] = useState(notes !== "");
   // Notes that were still there when the item came back do not take the focus.
   const [redoClicked, setRedoClicked] = useState(false);
-  const [changedFiles, setChangedFiles] = useState<readonly string[] | null>(
-    null,
-  );
+  /** Files that the user has to decide about, and what accepting was to lead to. */
+  const [changed, setChanged] = useState<{
+    files: readonly string[];
+    fixLater: boolean;
+  } | null>(null);
+  const [followUp, setFollowUp] = useState<FollowUp | null>(null);
 
   const can = itemActions(item);
   const busy =
@@ -219,11 +236,14 @@ export function WorkItemActions({
   const showNotes = can.redo && (answering || redoOpen);
   const picks = usePickedPoints(item);
   const picked = can.accept ? picks.chosen.length : 0;
+  const left = usePickedLeft(item);
+  // A server that sends no list of open points opens no follow-up either.
+  const laterToo = picked > 0 && Array.isArray(item.left);
   // Words in a closed box are not sent behind the user's back.
   const notesToSend = pointNotes(
     picked > 0 ? picks.chosen : [],
     showNotes ? notes : "",
-    t.workBoard.points,
+    { file: t.workBoard.points.file, fix: t.workBoard.points.fix },
   );
   const tooLong = notesToSend.length > MAX_NOTES;
   const canSend = notesToSend !== "" && !tooLong && !busy;
@@ -232,6 +252,7 @@ export function WorkItemActions({
     !can.start &&
     !can.approve &&
     !can.stop &&
+    !can.runNow &&
     (["backlog", "todo"].includes(item.status) ||
       (item.status === "blocked" && waitOf(item) !== "acceptance"));
 
@@ -248,10 +269,38 @@ export function WorkItemActions({
     start.mutate(
       { itemId: item.id, acceptance },
       {
-        onSuccess: () => toast.success(can.approve ? a.approved : s.started),
+        onSuccess: (started) =>
+          toast.success(
+            waitOf(started) === "items"
+              ? a.waits
+              : can.approve
+                ? a.approved
+                : s.started,
+          ),
         onError: failed(can.approve ? a.approveFailed : s.startFailed),
       },
     );
+  /** It waits for this one too, or with an empty list of open ones runs now. */
+  const doStartAfter = (other: string | null) =>
+    start.mutate(
+      {
+        itemId: item.id,
+        after: [
+          ...(item.waits_for ?? [])
+            .filter(
+              ({ state }) =>
+                state === "ready" || (other !== null && state === "open"),
+            )
+            .map(({ id }) => id),
+          ...(other === null ? [] : [other]),
+        ],
+      },
+      {
+        onSuccess: () => toast.success(other === null ? s.started : a.waits),
+        onError: failed(s.startFailed),
+      },
+    );
+  const startsAfter = start.isPending ? start.variables.after : undefined;
   const takesByItself = start.isPending && start.variables.acceptance === false;
 
   const doDecline = (then?: () => void) =>
@@ -260,17 +309,28 @@ export function WorkItemActions({
       onError: failed(a.dropFailed),
     });
 
-  const doAccept = (keepBoth: boolean) =>
+  /** With `fixLater` the picked points go into a new item once this is done. */
+  const doAccept = (keepBoth: boolean, fixLater: boolean) =>
     accept.mutate(
-      { itemId: item.id, keepBoth },
       {
-        onSuccess: () => {
-          setChangedFiles(null);
+        itemId: item.id,
+        keepBoth,
+        fixLater: fixLater ? picks.chosen : undefined,
+      },
+      {
+        onSuccess: (accepted) => {
+          setChanged(null);
           toast.success(a.accepted);
+          if (!fixLater) return;
+          picks.clear();
+          setFollowUp({
+            item: { ...accepted, subtasks: item.subtasks },
+            points: pickedLeft(accepted, picks.chosen),
+          });
         },
         onError: (error) => {
           if (error instanceof WorkFilesChangedError) {
-            setChangedFiles(error.files);
+            setChanged({ files: error.files, fixLater });
             return;
           }
           failed(a.acceptFailed)(error);
@@ -311,8 +371,8 @@ export function WorkItemActions({
       disabled={busy}
       onClick={() => doStart()}
     >
-      <BusyIcon busy={start.isPending} icon={PlayIcon} />
-      {start.isPending
+      <BusyIcon busy={start.isPending && !startsAfter} icon={PlayIcon} />
+      {start.isPending && !startsAfter
         ? s.starting
         : item.status === "blocked"
           ? s.resume
@@ -396,10 +456,12 @@ export function WorkItemActions({
             onClick={() => doStart()}
           >
             <BusyIcon
-              busy={start.isPending && !takesByItself}
+              busy={start.isPending && !takesByItself && !startsAfter}
               icon={PlayIcon}
             />
-            {start.isPending && !takesByItself ? a.approving : a.approve}
+            {start.isPending && !takesByItself && !startsAfter
+              ? a.approving
+              : a.approve}
           </Button>
         )}
         {can.approve && item.acceptance && (
@@ -415,6 +477,37 @@ export function WorkItemActions({
             {takesByItself ? a.approving : a.approveAndTake}
           </Button>
         )}
+        {can.runNow && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            title={a.runNowHint(baseKeys(openBases(item)))}
+            disabled={busy}
+            onClick={() => doStartAfter(null)}
+          >
+            <BusyIcon busy={start.isPending} icon={PlayIcon} />
+            {start.isPending ? s.starting : a.runNow}
+          </Button>
+        )}
+        {(can.approve || can.start) &&
+          item.could_wait_for?.slice(0, 3).map((other) => (
+            <Button
+              key={other.id}
+              type="button"
+              size="sm"
+              variant="outline"
+              title={other.title}
+              disabled={busy}
+              onClick={() => doStartAfter(other.id)}
+            >
+              <BusyIcon
+                busy={startsAfter?.includes(other.id) ?? false}
+                icon={HourglassIcon}
+              />
+              {a.waitFor(other.key)}
+            </Button>
+          ))}
         {waitOf(item) === "approval" && !item.parent_id && (
           <Button
             type="button"
@@ -432,11 +525,16 @@ export function WorkItemActions({
             type="button"
             size="sm"
             variant={showNotes || picked > 0 ? "outline" : "default"}
+            title={laterToo ? f.acceptLaterHint : undefined}
             disabled={busy}
-            onClick={() => doAccept(false)}
+            onClick={() => doAccept(false, laterToo)}
           >
             <BusyIcon busy={accept.isPending} icon={CheckIcon} />
-            {accept.isPending ? a.accepting : a.accept}
+            {accept.isPending
+              ? a.accepting
+              : laterToo
+                ? f.acceptLater
+                : a.accept}
           </Button>
         )}
         {/* It stays while the box is open: without it Drop would move under
@@ -510,6 +608,20 @@ export function WorkItemActions({
             {decline.isPending ? a.dropping : a.drop}
           </Button>
         )}
+        {canFollow(item) && (
+          <Button
+            type="button"
+            size="sm"
+            variant={left.chosen.length > 0 ? "default" : "outline"}
+            disabled={busy || lookups.loading}
+            onClick={() => setFollowUp({ item, points: left.chosen })}
+          >
+            <CornerDownRightIcon aria-hidden />
+            {left.chosen.length > 0
+              ? f.startPicked(left.chosen.length)
+              : f.start}
+          </Button>
+        )}
         {!answering && startButton}
         {can.stop && (
           <Button
@@ -540,11 +652,23 @@ export function WorkItemActions({
       )}
       <FilesChangedDialog
         item={item}
-        files={changedFiles}
+        files={changed?.files ?? null}
         busy={accept.isPending}
-        onKeepBoth={() => doAccept(true)}
-        onClose={() => setChangedFiles(null)}
+        onKeepBoth={() => doAccept(true, changed?.fixLater ?? false)}
+        onClose={() => setChanged(null)}
       />
+      {/* The form starts from these lists once. */}
+      {followUp && !lookups.loading && (
+        <WorkFollowDialog
+          followUp={followUp}
+          lookups={lookups}
+          onClose={() => setFollowUp(null)}
+          onCreated={() => {
+            left.clear();
+            setFollowUp(null);
+          }}
+        />
+      )}
     </div>
   );
 }

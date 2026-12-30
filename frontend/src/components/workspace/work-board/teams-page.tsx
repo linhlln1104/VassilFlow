@@ -413,7 +413,7 @@ function TeamsContent({
           </Button>
         </div>
       ) : teams.isPending ? (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           <Skeleton className="h-40" />
           <Skeleton className="h-40" />
         </div>
@@ -431,7 +431,7 @@ function TeamsContent({
           </EmptyContent>
         </Empty>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {list.map((team) => (
             <TeamCard
               key={team.id}

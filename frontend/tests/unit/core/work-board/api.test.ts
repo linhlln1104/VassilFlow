@@ -10,6 +10,7 @@ import {
   declineWorkItem,
   fetchWorkItems,
   redoWorkItem,
+  runWorkChecks,
   startWorkItem,
   takeWorkPart,
   updateWorkItem,
@@ -86,6 +87,7 @@ describe("work board api", () => {
     await redoWorkItem("a", "Shorter, please");
     await declineWorkItem("a");
     await takeWorkPart("a/b");
+    await runWorkChecks("a/b");
     expect(
       mockedFetch.mock.calls.map(([url, init]) => [
         url,
@@ -97,6 +99,7 @@ describe("work board api", () => {
       ["/api/work/items/a/redo", "POST", { notes: "Shorter, please" }],
       ["/api/work/items/a/decline", "POST", null],
       ["/api/work/items/a%2Fb/take", "POST", null],
+      ["/api/work/items/a%2Fb/checks", "POST", null],
     ]);
   });
 

@@ -46,7 +46,8 @@ export function Field({
 /**
  * One picker for "me", an agent or a team. Values come from
  * `encodeAssignee`; `NONE_VALUE` means nobody. `runnableOnly` leaves out the
- * two choices that cannot run.
+ * two choices that cannot run, and `noneLabel` then gives `NONE_VALUE` a
+ * meaning of its own.
  */
 export function AssigneeSelect({
   id,
@@ -55,6 +56,8 @@ export function AssigneeSelect({
   agents,
   teams,
   runnableOnly = false,
+  noneLabel,
+  describedBy,
 }: {
   id: string;
   value: string;
@@ -62,15 +65,20 @@ export function AssigneeSelect({
   agents: readonly AgentOption[];
   teams: readonly AgentTeam[];
   runnableOnly?: boolean;
+  noneLabel?: string;
+  describedBy?: string;
 }) {
   const { t } = useI18n();
   const d = t.workBoard.dialog;
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id={id} className="w-full">
+      <SelectTrigger id={id} className="w-full" aria-describedby={describedBy}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
+        {runnableOnly && noneLabel && (
+          <SelectItem value={NONE_VALUE}>{noneLabel}</SelectItem>
+        )}
         {!runnableOnly && (
           <>
             <SelectItem value={NONE_VALUE}>{d.assigneeNone}</SelectItem>

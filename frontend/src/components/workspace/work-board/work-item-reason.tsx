@@ -1,8 +1,17 @@
 "use client";
 
+import Link from "next/link";
+
 import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
-import { excerpt, pointTitle, workStop } from "@/core/work-board/board";
+import {
+  baseKeys,
+  excerpt,
+  openBases,
+  pathOfWorkItem,
+  pointTitle,
+  workStop,
+} from "@/core/work-board/board";
 import type { WorkItem, WorkPoint, WorkStop } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
 
@@ -16,10 +25,12 @@ export function WorkPointText({
   point,
   withKind = true,
   withFix = true,
+  withProof = true,
 }: {
   point: WorkPoint;
   withKind?: boolean;
   withFix?: boolean;
+  withProof?: boolean;
 }) {
   const { t } = useI18n();
   const p = t.workBoard.points;
@@ -46,7 +57,7 @@ export function WorkPointText({
           {file}
         </span>
       )}
-      {proof.trim() && proof !== title && (
+      {withProof && proof.trim() && proof !== title && (
         <span className="text-muted-foreground block text-xs break-words whitespace-pre-wrap">
           {kind === "request"
             ? p.youWrote(excerpt(proof, 600))
@@ -59,6 +70,63 @@ export function WorkPointText({
         </span>
       )}
     </>
+  );
+}
+
+/** A point to pick. A small one shows its proof and fix only when opened, so a long list stays short. */
+export function PickablePoint({
+  point,
+  partKey,
+  checked,
+  onToggle,
+}: {
+  point: WorkPoint;
+  partKey?: string;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useI18n();
+  const p = t.workBoard.points;
+  const small = point.kind === "note";
+  const title = pointTitle(point);
+  const more = [
+    [p.proof, point.proof],
+    [p.fix, point.fix],
+  ].filter(([, text]) => text?.trim() && text !== title);
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label className="flex min-w-0 items-start gap-2">
+        <input
+          type="checkbox"
+          className="mt-1 shrink-0"
+          checked={checked}
+          onChange={onToggle}
+        />
+        <span className="min-w-0 flex-1">
+          <WorkPointText
+            point={point}
+            withKind={!small}
+            withFix={!small}
+            withProof={!small}
+          />
+          {partKey && (
+            <span className="text-muted-foreground block font-mono text-xs">
+              {partKey}
+            </span>
+          )}
+        </span>
+      </label>
+      {small && more.length > 0 && (
+        <details className="text-muted-foreground pl-5 text-xs">
+          <summary className="cursor-pointer">{p.details}</summary>
+          {more.map(([label, text]) => (
+            <p key={label} className="break-words whitespace-pre-wrap">
+              {label}: {excerpt(text ?? "", 600)}
+            </p>
+          ))}
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -82,6 +150,39 @@ export function WorkPointList({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** What an item waits for, and that it goes on by itself. */
+export function WorkWaitNote({
+  item,
+  approved = true,
+}: {
+  item: WorkItem;
+  /** Not yet: then it only starts to wait with the user's approval. */
+  approved?: boolean;
+}) {
+  const { t } = useI18n();
+  const bases = openBases(item);
+  if (bases.length === 0) return null;
+  const p = t.workBoard.proposal;
+  const keys = baseKeys(bases);
+  return (
+    <div data-testid="work-wait-note" className="flex min-w-0 flex-col gap-1">
+      <p>{approved ? p.startsAfter(keys) : p.approvedThenWaits(keys)}</p>
+      <ul className="text-muted-foreground flex min-w-0 flex-col gap-1 text-xs">
+        {bases.map((base) => (
+          <li key={base.id} className="min-w-0 break-words">
+            <Link
+              href={pathOfWorkItem(base.id)}
+              className="underline-offset-2 hover:underline"
+            >
+              <span className="font-mono">{base.key}</span> {base.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -121,6 +222,8 @@ function stopText(
       return s.leadAsks(stop.key);
     case "plan_rejected":
       return s.planRejected;
+    case "base_gone":
+      return s.baseGone(stop.keys.join(", "));
     case "subtasks":
       return s.subtasks(stop.keys.join(", "), stop.keys.length);
     case "interrupted":

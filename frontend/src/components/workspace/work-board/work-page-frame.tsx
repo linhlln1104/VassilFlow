@@ -11,6 +11,10 @@ import {
   WorkspaceContainer,
   WorkspaceHeader,
 } from "@/components/workspace/workspace-container";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+} from "@/components/workspace/workspace-page";
 import { useWorkBoardFeature } from "@/core/features/hooks";
 import { useI18n } from "@/core/i18n/hooks";
 import { cn } from "@/lib/utils";
@@ -81,13 +85,11 @@ export function WorkPageFrame({
   title,
   description,
   actions,
-  wide = false,
   children,
 }: {
   title: string;
   description: string;
   actions?: React.ReactNode;
-  wide?: boolean;
   children: React.ReactNode;
 }) {
   const { t } = useI18n();
@@ -102,7 +104,7 @@ export function WorkPageFrame({
       <WorkspaceHeader />
       <WorkspaceBody>
         {feature.isLoading ? (
-          <div className="flex w-full max-w-6xl flex-col gap-3 px-4 py-5 sm:px-6">
+          <div className="flex w-full flex-col gap-3 px-4 py-5 sm:px-6">
             <Skeleton className="h-8 w-48" />
             <Skeleton className="h-4 w-96 max-w-full" />
             <Skeleton className="h-64 w-full" />
@@ -110,22 +112,15 @@ export function WorkPageFrame({
         ) : !feature.enabled ? (
           <WorkBoardDisabled />
         ) : (
-          <div
-            className={cn(
-              "flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 px-4 py-5 sm:px-6",
-              !wide && "mx-auto max-w-6xl",
-            )}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <h1 className="text-2xl font-semibold">{title}</h1>
-                <p className="text-muted-foreground text-sm">{description}</p>
-              </div>
-              {actions}
-            </div>
+          <WorkspacePage className="min-h-0 flex-1">
+            <WorkspacePageHeading
+              title={title}
+              description={description}
+              actions={actions}
+            />
             <WorkSectionNav />
             {children}
-          </div>
+          </WorkspacePage>
         )}
       </WorkspaceBody>
     </WorkspaceContainer>

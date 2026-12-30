@@ -12,11 +12,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { Progress } from "@/components/ui/progress";
 import { useI18n } from "@/core/i18n/hooks";
 import { formatTimeAgo } from "@/core/utils/datetime";
 import {
   formatTokens,
+  isFinished,
   isItemActive,
+  openErrors,
   usageModels,
   waitOf,
   workAttempts,
@@ -139,23 +142,39 @@ export function WorkItemCardBody({
 }: WorkItemCardProps) {
   const { t, locale } = useI18n();
   const card = t.workBoard.card;
+  // Small points stay on the opened card, so that they bother nobody here.
+  const errors = item.status === "done" ? openErrors(item) : 0;
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center gap-2">
+      {/* The end of this row belongs to the card's menu. */}
+      <div className="flex items-center gap-2 pr-7">
         <span className="text-muted-foreground font-mono text-xs">
           {item.key}
         </span>
-        <PriorityIcon priority={item.priority} className="ml-auto" />
+        <PriorityIcon priority={item.priority} />
       </div>
       <p className="line-clamp-3 text-sm font-medium break-words">
         {item.title}
       </p>
+      {progress && !isFinished(item) && (
+        <Progress
+          aria-hidden
+          className="h-1"
+          value={(progress.done / progress.total) * 100}
+        />
+      )}
       {/* The column says the rest. */}
       {(item.status === "blocked" || isItemActive(item)) && (
         <WorkStateBadge item={item} />
       )}
+      {errors > 0 && (
+        <span className="text-xs font-medium">
+          {t.workBoard.follow.openErrors(errors)}
+        </span>
+      )}
       <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <AssigneeLabel item={item} name={assigneeName} />
+        {item.follows && <span>{t.workBoard.follow.of(item.follows.key)}</span>}
         {progress && (
           <span className="tabular-nums">
             {card.subtasks(progress.done, progress.total)}
@@ -216,7 +235,10 @@ export function WorkSubtaskCardBody({
         {w.card.partOf(parent.key)}
       </span>
       <p className="line-clamp-2 text-sm break-words">{item.title}</p>
-      {(item.status === "blocked" || isItemActive(item)) && (
+      {/* A finished one stands next to its open item, not in its own column. */}
+      {(item.status === "blocked" ||
+        isItemActive(item) ||
+        (item.status === "done" && !isFinished(parent))) && (
         <WorkStateBadge item={item} />
       )}
       <div className="text-muted-foreground flex min-w-0 flex-col gap-1 text-xs">

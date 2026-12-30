@@ -1,5 +1,12 @@
 import { afterEach, expect, rs, test } from "@rstest/core";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 const mocks = rs.hoisted(() => ({
   item: null as unknown,
@@ -17,14 +24,21 @@ rs.mock("@/core/work-board/hooks", () => {
     useDeclineWorkItem: idle,
     useTakeWorkPart: idle,
     useUpdateWorkItem: () => ({ mutate: mocks.update, isPending: false }),
-    useDeleteWorkItem: () => ({ mutate: mocks.remove, isPending: false }),
+    useWorkItems: () => ({ data: { items: [] } }),
+    useInvalidateBoard: () => rs.fn(),
   };
 });
+
+rs.mock("@/core/work-board/api", () => ({ deleteWorkItem: mocks.remove }));
 
 import { WorkItemSheet } from "@/components/workspace/work-board/work-item-sheet";
 import { I18nProvider } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
-import type { WorkItem, WorkItemDetail } from "@/core/work-board/types";
+import type {
+  AgentTeam,
+  WorkItem,
+  WorkItemDetail,
+} from "@/core/work-board/types";
 
 afterEach(cleanup);
 
@@ -56,7 +70,7 @@ const base: WorkItem = {
   updated_at: at,
 };
 
-function renderSheet() {
+function renderSheet(teams: AgentTeam[] = []) {
   render(
     <I18nProvider initialLocale="en-US">
       <WorkItemSheet
@@ -65,7 +79,7 @@ function renderSheet() {
         lookups={{
           agents: [],
           hasCustomAgents: false,
-          teams: [],
+          teams,
           models: [{ name: "small", display_name: "Small" }],
           projects: [],
           agentNames: new Map([["checker", "Checker"]]),
@@ -77,6 +91,24 @@ function renderSheet() {
     </I18nProvider>,
   );
 }
+
+test("names the reviewer that the team brings", () => {
+  mocks.item = { ...base, subtasks: [] } satisfies WorkItemDetail;
+  renderSheet([
+    {
+      id: "team",
+      name: "Web",
+      description: "",
+      lead_agent: "lead",
+      reviewer_agent: "checker",
+      members: [],
+      created_at: at,
+      updated_at: at,
+    },
+  ]);
+  expect(screen.getByText("Checker")).toBeTruthy();
+  expect(screen.queryByText(enUS.workBoard.sheet.noReviewer)).toBeNull();
+});
 
 test("shows what parallel subtasks wait for, their conflicts and the combined review", () => {
   const child = { ...base, parent_id: "p", status: "todo" as const };
@@ -295,6 +327,7 @@ test("tells an open objection from a failed delivery", () => {
   } satisfies WorkItemDetail;
   renderSheet();
   expect(screen.getByText(enUS.workBoard.result.objection)).toBeTruthy();
+  expect(screen.queryByText(enUS.workBoard.proposal.ready)).toBeNull();
   expect(screen.getAllByText(/The total is still wrong\./)).toHaveLength(1);
   // A deleted file has nothing to open.
   expect(screen.getByRole("link", { name: "outputs/new.md" })).toBeTruthy();
@@ -324,18 +357,63 @@ test("tells an open objection from a failed delivery", () => {
   } satisfies WorkItemDetail;
   renderSheet();
   expect(screen.queryByText(enUS.workBoard.result.objection)).toBeNull();
+  expect(screen.getByText(enUS.workBoard.proposal.ready)).toBeTruthy();
   expect(screen.getByText("The chat is busy.")).toBeTruthy();
 });
 
-test("asks before deleting and says that the sessions go too", () => {
+test("links an item to the one it goes on with", () => {
+  const f = enUS.workBoard.follow;
+  const h = enUS.workBoard.history;
+  const show = (id: string | null) => {
+    mocks.item = {
+      ...base,
+      status: "todo",
+      waiting_on: null,
+      blocked_reason: null,
+      follows: { id, key: "VF-7" },
+      subtasks: [],
+      history: [
+        { at, kind: "follows", key: "VF-7", points: ["a"] },
+        { at, kind: "followed", key: "VF-9", points: ["a", "b"] },
+        { at, kind: "followed", key: "VF-10", points: [] },
+      ],
+    };
+    renderSheet();
+  };
+  show("before");
+  expect(screen.getByText(f.ofLabel)).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "VF-7" }).getAttribute("href"),
+  ).toContain("before");
+  for (const text of [
+    h.follows("VF-7"),
+    h.followed("VF-9", 2),
+    h.followed("VF-10", 0),
+  ]) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  cleanup();
+  // The earlier item was deleted; its name still tells where this came from.
+  show(null);
+  expect(screen.queryByRole("link", { name: "VF-7" })).toBeNull();
+  expect(screen.getByText("VF-7")).toBeTruthy();
+});
+
+test("asks before deleting and says that the sessions go too", async () => {
   mocks.item = { ...base, subtasks: [] } satisfies WorkItemDetail;
   renderSheet();
   const copy = enUS.workBoard.sheet;
   fireEvent.click(screen.getByRole("button", { name: copy.delete }));
   expect(mocks.remove).not.toHaveBeenCalled();
-  expect(screen.getByRole("dialog", { name: /./ }).textContent).toMatch(
-    /session/i,
+  const dialog = screen.getByRole("dialog", {
+    name: copy.deleteTitle("VF-1", 1),
+  });
+  expect(dialog.textContent).toMatch(/session/i);
+  mocks.remove.mockResolvedValue(undefined);
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: copy.deleteAction(1) }),
   );
+  await waitFor(() => expect(mocks.remove.mock.calls).toEqual([["p"]]));
 });
 
 const point = {
@@ -468,6 +546,74 @@ test("tells what a new plan keeps and drops, and why a part was replaced or take
   expect(document.body.textContent).not.toContain("raw words");
 });
 
+test("tells the server's own runs in the history and the attempts", () => {
+  const tests = { state: "failed", failed: 2, passed: 20 };
+  mocks.item = {
+    ...base,
+    status: "in_progress",
+    phase: "checking",
+    waiting_on: null,
+    blocked_reason: null,
+    subtasks: [],
+    history: [
+      { at, kind: "work", status: "success" },
+      {
+        at,
+        kind: "checks",
+        decision: "CHANGES",
+        notes: "raw words",
+        points: [point],
+        checks: { tests },
+      },
+      { at, kind: "work", status: "success" },
+      {
+        at,
+        kind: "checks",
+        decision: "APPROVE",
+        by_owner: true,
+        checks: {
+          tests: { state: "passed", passed: 22 },
+          pages: { state: "passed", opened: ["/", "/login"] },
+        },
+      },
+      {
+        at,
+        kind: "checks",
+        decision: null,
+        notes: "raw words",
+        checks: { tests: { state: "not_run", why: "timeout" } },
+      },
+    ],
+  } satisfies WorkItemDetail;
+  renderSheet();
+  const c = enUS.workBoard.checks;
+  const entries = screen
+    .getAllByRole("listitem")
+    .map((entry) => entry.textContent ?? "")
+    .filter((text) => text.startsWith(enUS.workBoard.history.checks));
+  expect(entries).toHaveLength(3);
+  const [notRun, passed, returned] = entries;
+  expect(returned).toContain(c.outcomes.returned);
+  expect(returned).toContain(c.testsFailed(2, 20));
+  expect(returned).toContain(point.problem);
+  expect(passed).toContain(c.outcomes.passed);
+  expect(passed).toContain(c.byOwner);
+  expect(passed).toContain(c.testsPassed(22));
+  expect(passed).toContain(c.pagesPassed(2));
+  expect(notRun).toContain(c.outcomes.not_run);
+  expect(notRun).toContain(c.notRun.timeout(""));
+  expect(document.body.textContent).not.toContain("raw words");
+
+  const a = enUS.workBoard.attempts;
+  expect(
+    screen.getByText(a.summary(1, [a.finished, a.returned].join(a.separator))),
+  ).toBeTruthy();
+  expect(screen.getByText(a.summary(2, a.checking))).toBeTruthy();
+  expect(screen.getByTestId("work-state").textContent).toBe(
+    enUS.workBoard.phases.checking,
+  );
+});
+
 test("lists open objections as points instead of the text", () => {
   mocks.item = {
     ...base,
@@ -484,4 +630,56 @@ test("lists open objections as points instead of the text", () => {
   expect(section.textContent).toContain(point.problem);
   expect(document.body.textContent).not.toContain("raw words");
   expect(screen.queryByTestId("work-result-points")).toBeNull();
+});
+
+test("lists the rare faults that are left above the small points", () => {
+  const rare = { ...point, kind: "later" as const, problem: "Two windows" };
+  const small = { ...point, kind: "note" as const, problem: "A long name" };
+  mocks.item = {
+    ...base,
+    waiting_on: "acceptance",
+    subtasks: [],
+    history: [
+      { at, kind: "work", status: "success" },
+      { at, kind: "review", decision: "APPROVE", points: [rare] },
+      { at, kind: "tidy", points: [rare] },
+      { at, kind: "work", status: "success" },
+      { at, kind: "review", decision: "APPROVE", points: [rare, small] },
+      { at, kind: "ready", points: [small, rare] },
+    ],
+  } satisfies WorkItemDetail;
+  renderSheet();
+  const r = enUS.workBoard.result;
+  const groups = [...document.querySelectorAll("fieldset")];
+  expect(
+    groups.map((group) => group.querySelector("legend")?.textContent),
+  ).toEqual([r.rare(1), r.points(1)]);
+  // A pick means the place in the whole list, also when the groups change the order.
+  fireEvent.click(within(groups[0]!).getByRole("checkbox"));
+  expect(
+    within(groups[1]!).getByRole<HTMLInputElement>("checkbox").checked,
+  ).toBe(false);
+  const text = document.body.textContent;
+  expect(text).toContain("1 rare fault left for the final round");
+  expect(text).toContain("final repair round");
+});
+
+test("keeps the proof and the fix of a small point folded", () => {
+  const small = { ...point, kind: "note" as const, problem: "A long name" };
+  mocks.item = {
+    ...base,
+    waiting_on: "acceptance",
+    subtasks: [],
+    history: [{ at, kind: "ready", points: [small, point] }],
+  } satisfies WorkItemDetail;
+  renderSheet();
+  const list = screen.getByTestId("work-result-points");
+  const folded = list.querySelectorAll("details");
+  expect(folded).toHaveLength(1);
+  expect(folded[0]?.open).toBe(false);
+  expect(folded[0]?.textContent).toContain(small.proof);
+  expect(list.querySelectorAll("label")[0]?.textContent).toBe(
+    small.problem + small.file,
+  );
+  expect(list.querySelectorAll("label")[1]?.textContent).toContain(point.proof);
 });

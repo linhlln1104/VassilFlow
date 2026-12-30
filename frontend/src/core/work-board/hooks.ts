@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { refreshDeliveredThread } from "@/core/threads/delivery";
 
@@ -8,13 +13,14 @@ import {
   createWorkItem,
   declineWorkItem,
   deleteAgentTeam,
-  deleteWorkItem,
   fetchAgentRoster,
   fetchAgentTeams,
   fetchWorkInbox,
   fetchWorkItem,
   fetchWorkItems,
+  hideInboxChat,
   redoWorkItem,
+  runWorkChecks,
   startWorkItem,
   stopWorkItem,
   takeWorkPart,
@@ -22,17 +28,22 @@ import {
   updateWorkItem,
 } from "./api";
 import {
+  itemActions,
   mergeSubtaskEntries,
+  pickedLeft,
+  waitOf,
   WORK_BOARD_IDLE_POLL_MS,
   WORK_INBOX_POLL_MS,
   workItemsRefetchInterval,
 } from "./board";
+import { pickLeft } from "./picked-points";
 import type {
   AgentTeamPayload,
   InboxEntry,
   WorkItem,
   WorkItemCreatePayload,
   WorkItemUpdatePayload,
+  WorkPoint,
 } from "./types";
 
 export const WORK_BOARD_QUERY_KEY = ["work-board"] as const;
@@ -57,7 +68,10 @@ export function useWorkItems(
   });
 }
 
-/** One item with its subtasks; polls while it or a subtask is active. */
+/**
+ * One item with its subtasks; polls fast while it or a subtask is active, and
+ * calmly while it waits for other items or another item goes on with it.
+ */
 export function useWorkItem(
   itemId: string | null,
   { enabled = true }: { enabled?: boolean } = {},
@@ -70,13 +84,20 @@ export function useWorkItem(
     refetchInterval: ({ state }) => {
       const item = state.data;
       if (!item) return false;
-      return workItemsRefetchInterval([item, ...item.subtasks]);
+      return (
+        workItemsRefetchInterval([item, ...item.subtasks]) ||
+        (waitOf(item) === "items" ||
+        item.followed_by?.some(({ status }) => status !== "done")
+          ? WORK_BOARD_IDLE_POLL_MS
+          : false)
+      );
     },
     refetchIntervalInBackground: false,
   });
 }
 
-function useInvalidateBoard() {
+/** Reads the board again, for changes made without a hook of their own. */
+export function useInvalidateBoard() {
   const queryClient = useQueryClient();
   return () =>
     queryClient.invalidateQueries({ queryKey: WORK_BOARD_QUERY_KEY });
@@ -86,7 +107,8 @@ export function useCreateWorkItem() {
   const invalidate = useInvalidateBoard();
   return useMutation({
     mutationFn: (payload: WorkItemCreatePayload) => createWorkItem(payload),
-    onSuccess: () => invalidate(),
+    // A refusal can mean that the board shows something old.
+    onSettled: () => invalidate(),
   });
 }
 
@@ -104,24 +126,18 @@ export function useUpdateWorkItem() {
   });
 }
 
-export function useDeleteWorkItem() {
-  const invalidate = useInvalidateBoard();
-  return useMutation({
-    mutationFn: (itemId: string) => deleteWorkItem(itemId),
-    onSuccess: () => invalidate(),
-  });
-}
-
 export function useStartWorkItem() {
   const invalidate = useInvalidateBoard();
   return useMutation({
     mutationFn: ({
       itemId,
       acceptance,
+      after,
     }: {
       itemId: string;
       acceptance?: boolean;
-    }) => startWorkItem(itemId, { acceptance }),
+      after?: string[];
+    }) => startWorkItem(itemId, { acceptance, after }),
     onSettled: () => invalidate(),
   });
 }
@@ -161,7 +177,11 @@ export function useStopWorkItem() {
   });
 }
 
-/** Fails with `WorkFilesChangedError` when the user has to decide about files. */
+/**
+ * Fails with `WorkFilesChangedError` when the user has to decide about files.
+ * The points in `fixLater` stay picked on the finished item. That happens here
+ * and not in the card, which can be gone before the server answers.
+ */
 export function useAcceptWorkItem() {
   const queryClient = useQueryClient();
   const invalidate = useInvalidateBoard();
@@ -172,8 +192,10 @@ export function useAcceptWorkItem() {
     }: {
       itemId: string;
       keepBoth?: boolean;
+      fixLater?: readonly WorkPoint[];
     }) => acceptWorkItem(itemId, { keepBoth }),
-    onSuccess: (item) => {
+    onSuccess: (item, { fixLater }) => {
+      if (fixLater) pickLeft(item.id, pickedLeft(item, fixLater));
       if (item.source_thread_id) {
         refreshDeliveredThread(queryClient, item.source_thread_id);
       }
@@ -189,6 +211,26 @@ export function useRedoWorkItem() {
       redoWorkItem(itemId, notes),
     onSettled: () => invalidate(),
   });
+}
+
+/**
+ * Runs a finished result. `isRunning` is read from the cache, because a run
+ * takes minutes and the card can leave the page and come back meanwhile.
+ */
+export function useRunWorkChecks(itemId: string) {
+  const invalidate = useInvalidateBoard();
+  const mutationKey = [...ITEMS_KEY, "checks", itemId];
+  const { mutate, reset, error } = useMutation({
+    mutationKey,
+    mutationFn: () => runWorkChecks(itemId),
+    onSettled: () => invalidate(),
+  });
+  return {
+    mutate,
+    reset,
+    error,
+    isRunning: useIsMutating({ mutationKey }) > 0,
+  };
 }
 
 export function useTakeWorkPart() {
@@ -264,11 +306,33 @@ const selectInbox = ({ entries }: { entries: InboxEntry[] }) => ({
   entries: mergeSubtaskEntries(entries),
 });
 
-/** The inbox. The sidebar passes `poll`; the inbox page reads the same cache. */
+/** Not over a run or an item: the chat waits on, only the inbox leaves it out. */
+export function useHideInboxChat() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      threadId,
+      runId,
+    }: {
+      threadId: string;
+      runId: string | null;
+    }) => hideInboxChat(threadId, runId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: INBOX_KEY }),
+  });
+}
+
+/** A proposal or a result is dropped, any other item only moves. */
+export function cancelWorkItem(item: WorkItem): Promise<WorkItem> {
+  return itemActions(item).decline
+    ? declineWorkItem(item.id)
+    : updateWorkItem(item.id, { status: "cancelled" });
+}
+
+/** The inbox. The sidebar and the inbox page read the same cache. */
 export function useWorkInbox({
   enabled = true,
-  poll = false,
-}: { enabled?: boolean; poll?: boolean } = {}) {
+  pollMs = WORK_INBOX_POLL_MS,
+}: { enabled?: boolean; pollMs?: number } = {}) {
   return useQuery({
     queryKey: INBOX_KEY,
     queryFn: fetchWorkInbox,
@@ -276,7 +340,7 @@ export function useWorkInbox({
     enabled,
     // A server without the board answers 404; the next poll asks again.
     retry: false,
-    refetchInterval: poll ? WORK_INBOX_POLL_MS : false,
+    refetchInterval: pollMs,
     refetchIntervalInBackground: false,
   });
 }

@@ -25,6 +25,8 @@ export interface WorkLookups {
   projectNames: ReadonlyMap<string, string>;
   modelNames: ReadonlyMap<string, string>;
   projects: { id: string; name: string }[];
+  /** The agents, teams or models are on their way; false once a list failed. */
+  loading?: boolean;
 }
 
 /**
@@ -61,7 +63,8 @@ export function useWorkLookups({
   const roster = useAgentRoster({ enabled, live: !namesOnly });
   const teams = useAgentTeams({ enabled });
   const projects = useProjects("active", { enabled: enabled && !namesOnly });
-  const { models } = useModels({ enabled });
+  const { models, isLoading: modelsLoading } = useModels({ enabled });
+  const loading = roster.isLoading || teams.isLoading || modelsLoading;
   return useMemo(() => {
     const agentList = agentOptions(roster.data?.agents ?? [], t);
     const teamList = teams.data ?? [];
@@ -81,6 +84,7 @@ export function useWorkLookups({
         models.map((model) => [model.name, model.display_name || model.name]),
       ),
       projects: projectList,
+      loading,
     };
-  }, [models, projects.data, roster.data, t, teams.data]);
+  }, [loading, models, projects.data, roster.data, t, teams.data]);
 }

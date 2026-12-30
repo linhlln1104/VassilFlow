@@ -6,7 +6,10 @@ import {
   continuedPart,
   excerpt,
   openAttempt,
+  rarePoints,
+  readChecks,
   readStop,
+  sentBack,
   workAttempts,
   workPoints,
   type WorkAttempt,
@@ -16,9 +19,16 @@ import type { WorkHistoryEntry, WorkItem } from "@/core/work-board/types";
 
 import type { WorkLookups } from "./use-work-lookups";
 import { WorkPointList, WorkStopText } from "./work-item-reason";
-import { SessionLink, verdictLabel } from "./work-item-state";
+import { SessionLink, testsText, verdictLabel } from "./work-item-state";
 
 type AgentNames = WorkLookups["agentNames"];
+
+/** Whose words led to an attempt. */
+function notesLabel(cause: WorkAttemptCause, t: Translations) {
+  return cause === "plan"
+    ? t.workBoard.history.addedByLead
+    : t.workBoard.attempts.yourNotes;
+}
 
 /** Why the attempt was made, unless the attempt before already says it. */
 function causePhrases(cause: WorkAttemptCause | null, t: Translations) {
@@ -26,12 +36,14 @@ function causePhrases(cause: WorkAttemptCause | null, t: Translations) {
   if (cause === "feedback") return [a.redo];
   if (cause === "conflict") return [a.conflict];
   if (cause === "plan") return [a.plan];
+  if (cause === "tidy") return [a.tidy];
   if (cause === "restart") return [a.restarted];
   return [];
 }
 
 function reviewPhrase(
   review: WorkHistoryEntry,
+  tidied: boolean,
   names: AgentNames,
   t: Translations,
 ) {
@@ -39,7 +51,11 @@ function reviewPhrase(
   const agent = review.agent
     ? (names.get(review.agent) ?? review.agent)
     : t.workBoard.sheet.reviewer;
-  if (review.decision === "APPROVE") return a.approved(agent);
+  if (review.decision === "APPROVE") {
+    const rare = rarePoints(workPoints(review.points)).length;
+    if (rare === 0) return a.approved(agent);
+    return tidied ? a.approvedLeft(agent, rare) : a.approvedLater(agent, rare);
+  }
   if (review.decision === "CHANGES") return a.changes(agent);
   return a.noDecision(agent);
 }
@@ -52,13 +68,16 @@ export function attemptSummary(
 ): string {
   const a = t.workBoard.attempts;
   const { review, work, ended } = attempt;
+  const returned = sentBack(attempt);
   // A run that asks the user something ends as a success with the work undone.
-  const finished = work.status === "success" && (review !== null || !ended);
+  const finished =
+    work.status === "success" && (review !== null || returned || !ended);
   const phrases = causePhrases(attempt.cause, t);
   if (review?.decision !== "APPROVE") {
     phrases.push(finished ? a.finished : a.failed);
   }
-  if (review) phrases.push(reviewPhrase(review, names, t));
+  if (returned) phrases.push(a.returned);
+  if (review) phrases.push(reviewPhrase(review, attempt.tidied, names, t));
   return a.summary(attempt.number, phrases.join(a.separator));
 }
 
@@ -70,10 +89,7 @@ export function openAttemptSummary(
   const open = openAttempt(item);
   if (!open) return null;
   const a = t.workBoard.attempts;
-  const phrases = [
-    ...causePhrases(open.cause, t),
-    open.state === "reviewing" ? a.reviewing : a.working,
-  ];
+  const phrases = [...causePhrases(open.cause, t), a[open.state]];
   return a.summary(open.number, phrases.join(a.separator));
 }
 
@@ -122,21 +138,24 @@ function AttemptView({
 }) {
   const { t } = useI18n();
   const a = t.workBoard.attempts;
-  const { work, review, ended, causeNotes, cause } = attempt;
-  const points = workPoints(review?.points);
+  const { work, review, checks, ended, causeNotes, cause } = attempt;
+  // The server sends work back without a review.
+  const judged = review ?? (sentBack(attempt) ? checks : null);
+  const tests = readChecks(checks?.checks)?.tests;
+  const points = workPoints(judged?.points);
   const stop = readStop(ended?.stop);
   return (
     <li className="flex flex-col gap-1">
       <p className="text-sm break-words">
         {attemptSummary(attempt, lookups.agentNames, t)}
       </p>
-      {cause === "feedback" && causeNotes && (
-        <Notes label={a.yourNotes} text={causeNotes} />
+      {(cause === "feedback" || cause === "plan") && causeNotes && (
+        <Notes label={notesLabel(cause, t)} text={causeNotes} />
       )}
       {points.length > 0 ? (
         <WorkPointList points={points} className="text-xs" />
-      ) : review?.notes ? (
-        <Notes label={t.workBoard.history.notes} text={review.notes} />
+      ) : judged?.notes ? (
+        <Notes label={t.workBoard.history.notes} text={judged.notes} />
       ) : stop ? (
         <div className="text-muted-foreground text-xs">
           <WorkStopText stop={stop} lookups={lookups} />
@@ -144,10 +163,16 @@ function AttemptView({
       ) : (
         ended?.reason && <Notes text={ended.reason} />
       )}
-      {work.verdict && (
+      {tests && tests.state !== "not_run" ? (
         <p className="text-muted-foreground text-xs">
-          {t.workBoard.history.verdict(verdictLabel(work.verdict, t))}
+          {t.workBoard.checks.tests}: {testsText(tests, t)}
         </p>
+      ) : (
+        work.verdict && (
+          <p className="text-muted-foreground text-xs">
+            {t.workBoard.history.verdict(verdictLabel(work.verdict, t))}
+          </p>
+        )
       )}
       <div className="flex flex-wrap gap-x-3 gap-y-1">
         {work.thread_id && (
@@ -185,9 +210,10 @@ export function WorkAttemptList({
       {running && open && (
         <li className="flex flex-col gap-1">
           <p className="text-sm break-words">{running}</p>
-          {open.cause === "feedback" && open.causeNotes && (
-            <Notes label={a.yourNotes} text={open.causeNotes} />
-          )}
+          {(open.cause === "feedback" || open.cause === "plan") &&
+            open.causeNotes && (
+              <Notes label={notesLabel(open.cause, t)} text={open.causeNotes} />
+            )}
           {open.state === "working" && item.home_thread_id && (
             <SessionLink threadId={item.home_thread_id} label={a.openSession} />
           )}

@@ -23,7 +23,8 @@ import { usePickedPoints } from "@/core/work-board/picked-points";
 import type { WorkItemDetail } from "@/core/work-board/types";
 
 import type { WorkLookups } from "./use-work-lookups";
-import { WorkPointList, WorkPointText } from "./work-item-reason";
+import { WorkItemChecks } from "./work-item-checks";
+import { PickablePoint, WorkPointList } from "./work-item-reason";
 import { verdictLabel } from "./work-item-state";
 
 const FILES_SHOWN = 8;
@@ -132,38 +133,45 @@ function WorkReports({
   );
 }
 
-/** The points that do not block; the redo button sends the picked ones back. */
+/** The points that sent nothing back, rare faults first; the redo button sends the picked ones back. */
 function WorkResultPoints({ item }: { item: WorkItemDetail }) {
   const { t } = useI18n();
   const r = t.workBoard.result;
   const { points, isPicked, toggle } = usePickedPoints(item);
-  if (points.length === 0) return null;
-  return (
-    <fieldset
-      data-testid="work-result-points"
-      className="flex min-w-0 flex-col gap-2"
-    >
-      <legend className="mb-1 font-medium">{r.points(points.length)}</legend>
-      <p className="text-muted-foreground text-xs">{r.pointsHint}</p>
-      {points.map((point, index) => (
-        <label key={index} className="flex min-w-0 items-start gap-2">
-          <input
-            type="checkbox"
-            className="mt-1 shrink-0"
-            checked={isPicked(index)}
-            onChange={() => toggle(index)}
-          />
-          <span className="min-w-0 flex-1">
-            <WorkPointText point={point} withKind={point.kind !== "note"} />
-            {point.key && point.key !== item.key && (
-              <span className="text-muted-foreground block font-mono text-xs">
-                {point.key}
-              </span>
-            )}
-          </span>
-        </label>
-      ))}
-    </fieldset>
+  // A pick is the place of the point in the whole list.
+  const placed = points.map((point, index) => ({ point, index }));
+  const rare = placed.filter(({ point }) => point.kind === "later");
+  const small = placed.filter(({ point }) => point.kind !== "later");
+  const groups = [
+    { id: "rare", title: r.rare(rare.length), hint: r.rareHint, rows: rare },
+    {
+      id: "points",
+      title: r.points(small.length),
+      hint: r.pointsHint,
+      rows: small,
+    },
+  ];
+  return groups.map(
+    ({ id, title, hint, rows }) =>
+      rows.length > 0 && (
+        <fieldset
+          key={id}
+          data-testid={`work-result-${id}`}
+          className="flex min-w-0 flex-col gap-2"
+        >
+          <legend className="mb-1 font-medium">{title}</legend>
+          <p className="text-muted-foreground text-xs">{hint}</p>
+          {rows.map(({ point, index }) => (
+            <PickablePoint
+              key={index}
+              point={point}
+              partKey={point.key !== item.key ? point.key : undefined}
+              checked={isPicked(index)}
+              onToggle={() => toggle(index)}
+            />
+          ))}
+        </fieldset>
+      ),
   );
 }
 
@@ -187,15 +195,22 @@ export function WorkItemResult({
   const objection = openObjection(item);
   const objected = objections.length > 0 || Boolean(objection);
   const reviewPoints = workPoints(review?.points);
+  // What an agent said it ran is no news next to the server's own run.
+  const serverRan = remarks?.checks && remarks.checks.tests.state !== "not_run";
   const several = workParts(item).length > 1;
   const reviewer = review?.agent
     ? (lookups.agentNames.get(review.agent) ?? review.agent)
     : t.workBoard.sheet.reviewer;
+  // Nothing is ready while the reviewer or the server's run asks for changes.
+  const lead = [
+    !objected && p.ready,
+    item.source_thread_id && files.length > 0 && p.copiesToChat,
+  ].filter(Boolean);
   return (
     <div className="flex min-w-0 flex-col gap-2 text-sm">
-      <p className="text-muted-foreground">
-        {item.source_thread_id && files.length > 0 ? p.readyInChat : p.ready}
-      </p>
+      {lead.length > 0 && (
+        <p className="text-muted-foreground">{lead.join(" ")}</p>
+      )}
       <p className="font-medium">
         {files.length > 0 ? r.files(files.length) : r.noFiles}
       </p>
@@ -223,7 +238,7 @@ export function WorkItemResult({
           {excerpt(review.notes, 600)}
         </p>
       )}
-      {checks.length > 0 && (
+      {checks.length > 0 && !serverRan && (
         <p className="text-muted-foreground text-xs">
           <span className="text-foreground font-medium">{r.checks}: </span>
           {checks
@@ -251,7 +266,14 @@ export function WorkItemResult({
         </section>
       )}
       <WorkResultPoints item={item} />
-      {remarks?.notRun && (
+      {remarks?.checks && (
+        <WorkItemChecks
+          item={item}
+          checks={remarks.checks}
+          broken={remarks.broken}
+        />
+      )}
+      {remarks?.notRun && !remarks.checks && (
         <p className="flex items-start gap-1.5">
           <InfoIcon
             aria-hidden

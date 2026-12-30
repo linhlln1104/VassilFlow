@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, rs } from "@rstest/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -38,22 +39,39 @@ const api = rs.hoisted(() => {
     declineWorkItem: rs.fn(),
     takeWorkPart: rs.fn(),
     updateWorkItem: rs.fn(),
+    runWorkChecks: rs.fn(),
+    createWorkItem: rs.fn(),
+    fetchWorkItems: rs.fn(),
   };
 });
+const projects = rs.hoisted(() => ({
+  list: undefined as unknown[] | undefined,
+  environments: undefined as
+    | { name: string; description: string }[]
+    | undefined,
+  create: rs.fn(),
+}));
 const board = rs.hoisted(() => ({ enabled: true, isLoading: false }));
 
 rs.mock("@/core/work-board/api", () => ({
   ...api,
   createAgentTeam: rs.fn(),
-  createWorkItem: rs.fn(),
   deleteAgentTeam: rs.fn(),
   deleteWorkItem: rs.fn(),
   fetchAgentRoster: async () => ({
     agents: [{ name: "checker", display_name: "Checker", model: null }],
   }),
-  fetchAgentTeams: async () => [],
+  fetchAgentTeams: async () => [
+    {
+      id: "t1",
+      name: "Web team",
+      description: "",
+      lead_agent: "lead",
+      reviewer_agent: "checker",
+      members: [{ agent: "builder", role: "Pages" }],
+    },
+  ],
   fetchWorkInbox: rs.fn(),
-  fetchWorkItems: rs.fn(),
   updateAgentTeam: rs.fn(),
 }));
 rs.mock("@/core/features/hooks", () => ({ useWorkBoardFeature: () => board }));
@@ -61,7 +79,11 @@ rs.mock("@/core/models/hooks", () => ({
   useModels: () => ({ models: [{ name: "small", display_name: "Small" }] }),
 }));
 rs.mock("@/core/projects/hooks", () => ({
-  useProjects: () => ({ data: undefined }),
+  useProjects: () => ({ data: projects.list }),
+  useProjectsConfig: () => ({
+    data: { check_environments: projects.environments },
+  }),
+  useCreateProject: () => ({ mutate: projects.create, isPending: false }),
 }));
 rs.mock("@/core/threads/delivery", () => ({ refreshDeliveredThread: rs.fn() }));
 
@@ -166,7 +188,10 @@ const cardState = () =>
 
 beforeEach(() => {
   board.enabled = true;
+  projects.list = undefined;
+  projects.environments = [{ name: "Python", description: "" }];
   doHere.mockReset();
+  projects.create.mockReset();
   for (const mock of Object.values(api)) {
     if ("mockReset" in mock) mock.mockReset();
   }
@@ -217,6 +242,38 @@ describe("WorkProposalCard", () => {
     await show(detail({ acceptance: false }));
     expect(button(copy.actions.approve)).toBeTruthy();
     expect(button(copy.actions.approveAndTake)).toBeNull();
+  });
+
+  it("waits for other work, runs now, or is told to wait", async () => {
+    const base = { id: "b", key: "VF-9", title: "The shop" };
+    const waits = detail({
+      waiting_on: "items",
+      waits_for: [
+        { ...base, state: "open" },
+        { ...base, id: "r", key: "VF-8", state: "ready" },
+      ],
+    });
+    await show(waits);
+    const card = screen.getByTestId("work-proposal-card").textContent ?? "";
+    expect(card).toContain(copy.card.waitsFor("VF-9"));
+    expect(card).toContain(copy.proposal.startsAfter("VF-9"));
+    expect(card).toContain("The shop");
+    expect(button(copy.actions.approve)).toBeNull();
+    expect(button(copy.actions.drop)).toBeTruthy();
+    api.startWorkItem.mockResolvedValue(waits);
+    fireEvent.click(button(copy.actions.runNow)!);
+    await waitFor(() =>
+      expect(api.startWorkItem).toHaveBeenCalledWith("item", { after: ["r"] }),
+    );
+    cleanup();
+    // The agent forgot to say so on its proposal.
+    await show(detail({ could_wait_for: [base] }));
+    fireEvent.click(button(copy.actions.waitFor("VF-9"))!);
+    await waitFor(() =>
+      expect(api.startWorkItem).toHaveBeenLastCalledWith("item", {
+        after: ["b"],
+      }),
+    );
   });
 
   it("hands a proposal back to the chat only after it is dropped", async () => {
@@ -274,6 +331,59 @@ describe("WorkProposalCard", () => {
       ["b", { status: "cancelled" }],
       ["b", { status: "cancelled" }],
     ]);
+  });
+
+  it("says who divides the work of a team, and lets one agent have it instead", async () => {
+    await show(
+      detail({
+        assignee_kind: "team",
+        assignee: "t1",
+        reviewer_agent: null,
+        subtasks: [],
+      }),
+    );
+    expect(
+      await screen.findByText(
+        copy.proposal.teamPlans("lead", "builder", "Checker"),
+      ),
+    ).toBeTruthy();
+    fireEvent.click(button(copy.actions.edit)!);
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByLabelText(copy.dialog.assignee).textContent,
+    ).toBe("Web team");
+    expect(within(dialog).getByText(copy.proposal.teamHint)).toBeTruthy();
+    // The team brings its own reviewer.
+    expect(within(dialog).queryByLabelText(copy.dialog.reviewer)).toBeNull();
+  });
+
+  it("shows what the user added in the chat and whether it is in the plan", async () => {
+    const history = [
+      {
+        at,
+        kind: "feedback",
+        live: true,
+        notes: "In blue\n\n(x)",
+        said: "In blue",
+      },
+      { at, kind: "replanned", heard: 1, by_owner: true },
+      { at, kind: "feedback", live: true, notes: "With a footer" },
+    ];
+    await show(
+      detail({
+        status: "in_progress",
+        waiting_on: null,
+        running: true,
+        history,
+      }),
+    );
+    const [first, second] = screen
+      .getByText(copy.proposal.youAdded)
+      .parentElement!.querySelectorAll("li");
+    expect(first!.textContent).toBe(`In blue${copy.proposal.takenIn}`);
+    expect(second!.textContent).toBe(
+      `With a footer${copy.proposal.waitsForStep}`,
+    );
   });
 
   it("shows the running phase and stops", async () => {
@@ -653,6 +763,427 @@ describe("WorkProposalCard", () => {
         "- The picker shows ids.\n  File: web/picker.tsx",
       ),
     );
+  });
+
+  const queue = {
+    id: "p1",
+    key: "VF-3",
+    kind: "note",
+    file: "web/queue.tsx",
+    problem: "The queue has no refresh button.",
+    proof: "",
+    fix: "Add one",
+    given_to: null,
+  };
+  const finished = (overrides: Partial<WorkItemDetail> = {}) =>
+    detail({
+      status: "done",
+      waiting_on: null,
+      history: [
+        { at, kind: "accepted", delivered: true, files: ["outputs/report.md"] },
+      ],
+      left: [queue],
+      follows: null,
+      followed_by: [],
+      files_in_chat: true,
+      ...overrides,
+    });
+  const form = () => screen.findByTestId("work-follow-form");
+  /** The button waits for the lists of agents and teams. */
+  const openForm = async () => {
+    const open = () => button(f.startPicked(1)) as HTMLButtonElement | null;
+    await waitFor(() => expect(open()?.disabled).toBe(false));
+    fireEvent.click(open()!);
+  };
+  const f = copy.follow;
+
+  it("accepts a result and gives the picked points to a new item", async () => {
+    await show({ ...remarks("2026-12-24T12:00:00Z"), left: [] });
+    expect(button(copy.actions.accept)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("checkbox")[0]!);
+    api.fetchWorkItems.mockResolvedValue({
+      agents_working: 1,
+      items: [
+        part({
+          id: "other",
+          key: "VF-8",
+          parent_id: null,
+          status: "in_progress",
+          source_thread_id: "chat",
+        }),
+      ],
+    });
+    const accepted = finished();
+    api.acceptWorkItem.mockResolvedValue(accepted);
+    api.fetchWorkItem.mockResolvedValue(accepted);
+    fireEvent.click(button(f.acceptLater)!);
+
+    const fields = within(await form());
+    expect(
+      fields.getByLabelText<HTMLInputElement>(copy.dialog.titleLabel).value,
+    ).toBe(queue.problem);
+    const description = fields.getByLabelText<HTMLTextAreaElement>(
+      copy.dialog.descriptionLabel,
+    );
+    expect(description.value).toBe(
+      "- The queue has no refresh button.\n  File: web/queue.tsx\n  Fix: Add one",
+    );
+    expect(await fields.findByText(f.others("VF-8"))).toBeTruthy();
+    fireEvent.change(description, { target: { value: "Add the button" } });
+
+    const next = part({ id: "next", key: "VF-9", parent_id: null });
+    api.createWorkItem.mockResolvedValue(next);
+    api.startWorkItem.mockResolvedValue(next);
+    fireEvent.click(fields.getByRole("button", { name: copy.quick.assign }));
+    await waitFor(() => expect(api.startWorkItem).toHaveBeenCalledWith("next"));
+    expect(api.createWorkItem).toHaveBeenCalledTimes(1);
+    expect(api.createWorkItem.mock.calls[0]![0]).toMatchObject({
+      title: queue.problem,
+      description: "Add the button",
+      status: "todo",
+      acceptance: true,
+      follows: { item_id: "item", points: ["p1"] },
+    });
+    expect(api.createWorkItem.mock.calls[0]![0]).not.toHaveProperty(
+      "source_thread_id",
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("work-follow-form")).toBeNull(),
+    );
+  });
+
+  it("keeps the picked points when the form is closed, and can leave the item in To do", async () => {
+    await show(
+      finished({
+        left: [{ ...queue, id: "p2" }],
+        history: [
+          {
+            at,
+            kind: "accepted",
+            delivered: true,
+            files: [],
+            aside: ["outputs/VF-1/notes.md"],
+          },
+        ],
+      }),
+    );
+    // A new request can start from the result without any point.
+    expect(button(f.start)).toBeTruthy();
+    const box = () => screen.getByRole<HTMLInputElement>("checkbox");
+    fireEvent.click(box());
+    await openForm();
+    const fields = within(await form());
+    expect(fields.getByText(f.aside("outputs/VF-1/"))).toBeTruthy();
+    fireEvent.click(fields.getByRole("button", { name: enUS.common.cancel }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("work-follow-form")).toBeNull(),
+    );
+    expect(box().checked).toBe(true);
+
+    await openForm();
+    api.createWorkItem.mockResolvedValue(part({ id: "next", key: "VF-9" }));
+    fireEvent.click(within(await form()).getByRole("button", { name: f.keep }));
+    await waitFor(() => expect(box().checked).toBe(false));
+    expect(api.createWorkItem).toHaveBeenCalledTimes(1);
+    expect(api.startWorkItem).not.toHaveBeenCalled();
+  });
+
+  it("closes the form when the item was made but could not start", async () => {
+    await show(finished({ left: [{ ...queue, id: "p3" }] }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    await openForm();
+    api.createWorkItem.mockRejectedValueOnce(new Error("down"));
+    const send = async () =>
+      within(await form()).getByRole("button", { name: copy.quick.assign });
+    fireEvent.click(await send());
+    await waitFor(() => expect(api.createWorkItem).toHaveBeenCalledTimes(1));
+    // Nothing was made, so the form stays for another try.
+    await waitFor(async () =>
+      expect(((await send()) as HTMLButtonElement).disabled).toBe(false),
+    );
+    api.createWorkItem.mockResolvedValue(part({ id: "next", key: "VF-9" }));
+    api.startWorkItem.mockRejectedValue(new Error("busy"));
+    fireEvent.click(await send());
+    await waitFor(() =>
+      expect(screen.queryByTestId("work-follow-form")).toBeNull(),
+    );
+    expect(api.createWorkItem).toHaveBeenCalledTimes(2);
+  });
+
+  it("says who has a point that was given away", async () => {
+    await show(
+      finished({
+        left: [
+          { ...queue, kind: "broken", id: "p4", given_to: "next" },
+          { ...queue, kind: "before", id: "p5", problem: "tests/a.py::old" },
+        ],
+        followed_by: [
+          { id: "next", key: "VF-9", title: "Refresh", status: "in_progress" },
+        ],
+      }),
+    );
+    const left = within(screen.getByTestId("work-item-left"));
+    expect(left.getByRole("group", { name: f.open(1) })).toBeTruthy();
+    expect(left.getByRole("group", { name: f.before(1) })).toBeTruthy();
+    expect(left.getAllByRole("checkbox")).toHaveLength(1);
+    expect(
+      left
+        .getByRole("link", { name: f.given("VF-9", copy.columns.in_progress) })
+        .getAttribute("href"),
+    ).toContain("next");
+    // An older server knows nothing of this and gets no such request.
+    cleanup();
+    await show(finished({ left: undefined, followed_by: undefined }));
+    expect(screen.queryByTestId("work-item-left")).toBeNull();
+    expect(button(f.start)).toBeNull();
+  });
+
+  const checked = (checks: unknown, overrides: Partial<WorkItemDetail> = {}) =>
+    detail({
+      waiting_on: "acceptance",
+      history: [
+        { at, kind: "work", status: "success", verdict: "unverified" },
+        { at, kind: "checks", decision: null, checks },
+        { at, kind: "ready", changed: ["app.py"], not_run: true, checks },
+      ],
+      subtasks: [],
+      ...overrides,
+    });
+  const notRun = (why: string, overrides?: Partial<WorkItemDetail>) =>
+    checked({ tests: { state: "not_run", why } }, overrides);
+  const c = copy.checks;
+  const block = () => screen.getByTestId("work-checks");
+  const runButton = () => button(c.run) as HTMLButtonElement | null;
+  const alpha = (environment: string | null) => ({
+    id: "p1",
+    name: "Alpha",
+    checks: { environment, entry: null },
+  });
+
+  it("shows what the server found when it ran the result", async () => {
+    await show(
+      checked({
+        tests: {
+          state: "failed",
+          folder: "workspace/shop",
+          failed: 2,
+          passed: 20,
+          old_failures: ["test_old"],
+          removed: ["test_gone"],
+          skipped: ["test_skipped"],
+          failed_tests: ["test_total"],
+          unstable: ["test_shaky"],
+          missing: ["pandas"],
+          offline: ["test_mail"],
+        },
+        pages: {
+          state: "failed",
+          opened: ["/"],
+          problems: [{ page: "/", text: "load is not defined" }],
+          unsure: [{ page: "/map", text: "tiles is undefined" }],
+          old: [{ page: "/help", text: "menu is null" }],
+        },
+      }),
+    );
+    for (const text of [
+      c.title,
+      c.testsFailed(2, 20),
+      "workspace/shop",
+      c.oldFailures(1, "test_old"),
+      c.removed(1, "test_gone"),
+      c.skipped(1, "test_skipped"),
+      c.failedTests(1, "test_total"),
+      c.unstable(1, "test_shaky"),
+      c.missing(1, "pandas"),
+      c.offline(1, "test_mail"),
+      c.pagesFailed,
+      "load is not defined",
+      c.pagesUnsure,
+      "tiles is undefined",
+      c.pagesOld,
+      "menu is null",
+    ]) {
+      expect(block().textContent).toContain(text);
+    }
+    expect(runButton()).toBeNull();
+    // Both would contradict the block.
+    expect(document.body.textContent).not.toContain(copy.result.notRun);
+    expect(document.body.textContent).not.toContain(copy.verdicts.unverified);
+    cleanup();
+
+    await show(
+      checked({
+        tests: { state: "passed", passed: 22 },
+        pages: { state: "passed", opened: ["/", "/login"] },
+      }),
+    );
+    expect(block().textContent).toContain(c.testsPassed(22));
+    expect(block().textContent).toContain(c.pagesPassed(2));
+  });
+
+  it("says why no tests ran, and offers another run where it can help", async () => {
+    const reasons = {
+      no_tests: false,
+      too_big: false,
+      // The operator may have given the project a better environment since.
+      missing_library: true,
+      unavailable: true,
+      timeout: true,
+    } as const;
+    for (const [why, retry] of Object.entries(reasons)) {
+      await show(
+        checked({ tests: { state: "not_run", why, detail: "numpy" } }),
+      );
+      expect(block().textContent).toContain(
+        c.notRun[why as keyof typeof reasons]("numpy"),
+      );
+      expect(runButton() !== null).toBe(retry);
+      expect(document.body.textContent).not.toContain(copy.result.notRun);
+      cleanup();
+    }
+    // A reason of a newer Gateway falls back to the plain sentence.
+    await show(notRun("moon_phase"));
+    expect(block().textContent).toContain(copy.result.notRun);
+    cleanup();
+
+    await show(
+      checked(
+        {
+          tests: { state: "passed", passed: 3 },
+          pages: { state: "not_run", why: "no_entry" },
+        },
+        { project_id: "p1" },
+      ),
+    );
+    expect(block().textContent).toContain(c.pagesNotRun.no_entry());
+    expect(
+      screen.getByRole("link", { name: c.openSettings }).getAttribute("href"),
+    ).toBe("/workspace/projects/p1?tab=settings");
+    expect(runButton()).toBeTruthy();
+    cleanup();
+
+    // The server's own words tell what to change.
+    await show(
+      checked({
+        tests: { state: "passed", passed: 3 },
+        pages: { state: "not_run", why: "no_start", detail: "KeyError: 'DB'" },
+      }),
+    );
+    expect(block().textContent).toContain(
+      c.pagesNotRun.no_start("KeyError: 'DB'"),
+    );
+    expect(runButton()).toBeTruthy();
+    cleanup();
+
+    await show(
+      checked({
+        tests: { state: "passed", passed: 3 },
+        pages: { state: "not_run", why: "outside", opened: ["/"] },
+      }),
+    );
+    expect(block().textContent).toContain(c.pagesNotRun.outside());
+    expect(runButton()).toBeNull();
+  });
+
+  it("gives the item a project in place and then runs the result", async () => {
+    projects.list = [alpha("Python"), { id: "p2", name: "Beta" }];
+    await show(notRun("no_project"));
+    expect(block().textContent).toContain(c.notRun.no_project(""));
+    expect(runButton()).toBeNull();
+
+    api.updateWorkItem.mockResolvedValue(detail());
+    api.fetchWorkItem.mockResolvedValue(
+      notRun("no_project", { project_id: "p1" }),
+    );
+    fireEvent.keyDown(screen.getByRole("combobox", { name: c.pickProject }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(await screen.findByRole("option", { name: "Alpha" }));
+    await waitFor(() =>
+      expect(api.updateWorkItem).toHaveBeenCalledWith("item", {
+        project_id: "p1",
+      }),
+    );
+    // The changed project alone reads the item again.
+    await screen.findByText(c.projectOn("Alpha"));
+    expect(block().textContent).not.toContain(c.notRun.no_project(""));
+
+    api.runWorkChecks.mockRejectedValueOnce(new Error("The item is running"));
+    fireEvent.click(runButton()!);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `${c.runFailed}: The item is running`,
+    );
+
+    let finish = (_: unknown) => undefined as void;
+    api.runWorkChecks.mockReturnValueOnce(
+      new Promise((resolve) => (finish = resolve)),
+    );
+    fireEvent.click(runButton()!);
+    const running = await screen.findByRole<HTMLButtonElement>("button", {
+      name: c.running,
+    });
+    expect(running.disabled).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    api.fetchWorkItem.mockResolvedValue(
+      checked({ tests: { state: "passed", passed: 22 } }, { project_id: "p1" }),
+    );
+    finish(detail());
+    await waitFor(() =>
+      expect(block().textContent).toContain(c.testsPassed(22)),
+    );
+    expect(api.runWorkChecks.mock.calls).toEqual([["item"], ["item"]]);
+  });
+
+  it("creates the first project and puts the item into it", async () => {
+    projects.list = [];
+    await show(notRun("no_project"));
+    fireEvent.click(button(enUS.projects.newProject)!);
+    fireEvent.change(screen.getByLabelText(enUS.projects.namePlaceholder), {
+      target: { value: " Shop " },
+    });
+    fireEvent.click(button(enUS.projects.create)!);
+    expect(projects.create.mock.calls[0]?.[0]).toEqual({ name: "Shop" });
+    act(() => {
+      projects.create.mock.calls[0]?.[1].onSuccess({ id: "new" });
+    });
+    await waitFor(() =>
+      expect(api.updateWorkItem).toHaveBeenCalledWith("item", {
+        project_id: "new",
+      }),
+    );
+  });
+
+  it("leads to the settings of a project that is switched off", async () => {
+    projects.list = [alpha(null)];
+    await show(notRun("off", { project_id: "p1" }));
+    const settings = () => screen.queryByRole("link", { name: c.openSettings });
+    expect(block().textContent).toContain(c.notRun.off(""));
+    expect(settings()?.getAttribute("href")).toBe(
+      "/workspace/projects/p1?tab=settings",
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(runButton()).toBeTruthy();
+    cleanup();
+
+    // Its environment is gone, which is the same as off.
+    projects.list = [alpha("Old")];
+    await show(notRun("off", { project_id: "p1" }));
+    expect(settings()).toBeTruthy();
+    cleanup();
+
+    // Switched on since that run.
+    projects.list = [alpha("Python")];
+    await show(notRun("off", { project_id: "p1" }));
+    expect(settings()).toBeNull();
+    expect(block().textContent).toContain(c.projectOn("Alpha"));
+    cleanup();
+
+    // The settings show no switch on such a server.
+    projects.environments = [];
+    projects.list = [alpha(null)];
+    await show(notRun("off", { project_id: "p1" }));
+    expect(settings()).toBeNull();
+    expect(block().textContent).toContain(c.noEnvironment);
   });
 
   it("does not call the open parts of a dropped item still to do", async () => {
