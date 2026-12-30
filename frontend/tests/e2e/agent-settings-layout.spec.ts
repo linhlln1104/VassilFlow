@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { openAgentForm } from "./utils/agent-form";
 import { mockLangGraphAPI } from "./utils/mock-api";
 
 const description =
@@ -71,16 +72,14 @@ async function openSettings(
     }
     return route.fulfill({ json: agent });
   });
-  await page.goto("/workspace/agents");
-  await page
-    .getByRole("button", { name: "Agent settings", exact: true })
+  const form = await openAgentForm(page, "test-agent");
+  await form
+    .getByRole("combobox", { name: "Subagent access", exact: true })
     .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox").last().click();
   await page
     .getByRole("option", { name: "Selected subagents", exact: true })
     .click();
-  return { dialog, saved: () => saved };
+  return { form, saved: () => saved };
 }
 
 for (const viewport of [
@@ -91,27 +90,24 @@ for (const viewport of [
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
-    const { dialog, saved } = await openSettings(page);
-    await expectInsideViewport(dialog);
+    const { form, saved } = await openSettings(page);
+    await expectInsideViewport(form);
     await expectInsideViewport(
-      dialog.getByRole("heading", { name: "Agent settings" }),
+      page.getByRole("heading", { name: "Edit agent" }),
     );
     await expectInsideViewport(
-      dialog.getByRole("button", { name: "Close", exact: true }),
+      form.getByRole("button", { name: "Save", exact: true }),
     );
     await expectInsideViewport(
-      dialog.getByRole("button", { name: "Save", exact: true }),
-    );
-    await expectInsideViewport(
-      dialog.getByRole("button", { name: "Cancel", exact: true }),
+      form.getByRole("link", { name: "Cancel", exact: true }),
     );
 
-    const general = dialog.getByRole("checkbox", {
+    const general = form.getByRole("checkbox", {
       name: "general-purpose",
       exact: true,
     });
     await general.check();
-    const details = dialog
+    const details = form
       .locator("details")
       .filter({ hasText: description })
       .first();
@@ -136,19 +132,19 @@ for (const viewport of [
     await expect(details.locator("p")).toHaveText(description);
     await expect(general).toBeChecked();
     await expectInsideViewport(
-      dialog.getByRole("button", { name: "Save", exact: true }),
+      form.getByRole("button", { name: "Save", exact: true }),
     );
     await page.keyboard.press("Enter");
     await expect(details).not.toHaveAttribute("open", "");
-    await dialog.getByRole("checkbox", { name: "bash", exact: true }).check();
+    await form.getByRole("checkbox", { name: "bash", exact: true }).check();
     const screenshotPath = testInfo.outputPath("agent-settings.png");
     await page.screenshot({ path: screenshotPath });
     await testInfo.attach("agent-settings", {
       path: screenshotPath,
       contentType: "image/png",
     });
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(dialog).toBeHidden();
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form).toBeHidden();
     expect(saved()?.allowed_subagents).toEqual(["general-purpose", "bash"]);
   });
 
@@ -156,8 +152,8 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
-    const { dialog } = await openSettings(page);
-    const summary = dialog.locator(
+    const { form } = await openSettings(page);
+    const summary = form.locator(
       'summary[aria-label="general-purpose: Delegation description"]',
     );
     await summary.focus();
@@ -172,8 +168,8 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
-    const { dialog } = await openSettings(page);
-    const details = dialog
+    const { form } = await openSettings(page);
+    const details = form
       .locator("details")
       .filter({ hasText: description })
       .first();
@@ -211,12 +207,12 @@ for (const viewport of [
       .toBe(true);
     await expect(summary).toBeFocused();
     await expectInsideViewport(
-      dialog.getByRole("button", { name: "Save", exact: true }),
+      form.getByRole("button", { name: "Save", exact: true }),
     );
     await page.keyboard.press("Enter");
     await expect(details).not.toHaveAttribute("open", "");
     await expect(
-      dialog.getByRole("checkbox", { name: "general-purpose", exact: true }),
+      form.getByRole("checkbox", { name: "general-purpose", exact: true }),
     ).not.toBeChecked();
   });
 
@@ -224,9 +220,9 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
-    const { dialog, saved } = await openSettings(page, [missingName]);
+    const { form, saved } = await openSettings(page, [missingName]);
     for (const name of [longName, missingName]) {
-      const checkbox = dialog.getByRole("checkbox", {
+      const checkbox = form.getByRole("checkbox", {
         name: new RegExp(`^${name}`),
       });
       await checkbox.scrollIntoViewIfNeeded();
@@ -258,8 +254,8 @@ for (const viewport of [
         await expect(checkbox).toHaveCount(0);
       }
     }
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(dialog).toBeHidden();
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form).toBeHidden();
     expect(saved()?.allowed_subagents).toEqual([longName]);
   });
 }

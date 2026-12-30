@@ -2,11 +2,19 @@ import type { LucideIcon } from "lucide-react";
 
 import type {
   ExperimentFailure,
+  ExperimentGroup,
   ExperimentStatus,
+  Level,
   Phase,
   RunKind,
 } from "@/core/harness-search/experiment";
-import type { ExperimentMode } from "@/core/harness-search/types";
+import type {
+  CostRole,
+  ExperimentMode,
+  ExperimentProfile,
+  ProductState,
+  SelectionMethod,
+} from "@/core/harness-search/types";
 import type { ThreadExecutionStatus } from "@/core/threads/types";
 
 export interface Translations {
@@ -586,6 +594,132 @@ export interface Translations {
     truncatedSummary: string;
   };
 
+  // Side panel with tabs
+  workbench: {
+    title: string;
+    description: string;
+    open: string;
+    close: string;
+    closeTab: (name: string) => string;
+    addTab: string;
+    maximize: string;
+    restore: string;
+    openWindow: string;
+    startTitle: string;
+    tabs: {
+      changes: string;
+      files: string;
+      log: string;
+      run: string;
+      browser: string;
+      details: string;
+    };
+    hints: {
+      changes: string;
+      files: string;
+      log: string;
+      run: string;
+      browser: string;
+      sidecar: string;
+    };
+    changes: {
+      scope: string;
+      newest: string;
+      all: string;
+      working: (count: number) => string;
+      workingHint: string;
+      loadFailed: string;
+      retry: string;
+      olderLeftOut: string;
+      emptyTitle: string;
+      emptyDescription: string;
+    };
+    files: {
+      search: string;
+      refresh: string;
+      loadFailed: string;
+      emptyTitle: string;
+      emptyDescription: string;
+      noMatch: string;
+      truncated: (count: number) => string;
+    };
+    log: {
+      filter: string;
+      filters: {
+        all: string;
+        command: string;
+        edit: string;
+        failed: string;
+      };
+      states: { running: string; done: string; failed: string };
+      emptyTitle: string;
+      emptyDescription: string;
+      noMatch: string;
+      earlier: string;
+      loadedOnly: string;
+      command: string;
+      output: string;
+      cut: string;
+      waiting: string;
+      noOutput: string;
+    };
+    remark: {
+      onLine: (line: number) => string;
+      label: (where: string) => string;
+      placeholder: string;
+      add: string;
+      added: string;
+    };
+    run: {
+      idleTitle: string;
+      idleDescription: string;
+      nothingTitle: string;
+      nothingDescription: string;
+      unavailableTitle: string;
+      noEnvironment: string;
+      noBrowser: string;
+      noLocalFiles: string;
+      program: string;
+      start: string;
+      restart: string;
+      stop: string;
+      starting: string;
+      connecting: string;
+      failedTitle: string;
+      ended: {
+        stopped: string;
+        idle: string;
+        exited: string;
+        replaced: string;
+        failed: string;
+        slow: string;
+        too_large: string;
+        files: string;
+        browser: string;
+      };
+      retry: string;
+      severalWorkers: string;
+      outdated: string;
+      leaveHint: string;
+      ok: string;
+      pageErrors: string;
+      back: string;
+      forward: string;
+      reload: string;
+      address: string;
+      phone: string;
+      log: string;
+      noLog: string;
+      point: string;
+      pointHint: string;
+      screen: string;
+      otherConversation: string;
+      requestFailed: string;
+      disconnected: string;
+      reconnect: string;
+    };
+  };
+
   // Input Box
   inputBox: {
     mentionPicker: string;
@@ -875,6 +1009,18 @@ export interface Translations {
     localModelsOnly: string;
     localModelsOnlyHint: string;
     localModelsOnlyFailed: string;
+    /** Running the project's code in an environment without a network. */
+    checks: {
+      label: string;
+      hint: string;
+      environment: string;
+      gone: (name: string) => string;
+      goneNoOther: (name: string) => string;
+      entry: string;
+      entryAutomatic: string;
+      entryHint: string;
+      saveFailed: string;
+    };
     notFound: string;
     projectUnavailable: string;
     // Project page — Documents / Instructions tabs (Phase 2)
@@ -963,6 +1109,7 @@ export interface Translations {
 
   // Trash view (Projects Phase 2)
   trash: {
+    description: (days: number) => string;
     title: string;
     empty: string;
     loadFailed: string;
@@ -1530,25 +1677,21 @@ export interface Translations {
     title: string;
     description: string;
     catalogDescription: string;
-    newAgent: string;
     importAgent: string;
     importTitle: string;
     importDescription: string;
     importName: string;
     importInvalidFile: string;
     importSuccess: string;
-    exportAgent: string;
     exportSuccess: string;
     emptyTitle: string;
     emptyDescription: string;
     featureDisabledTitle: string;
     featureDisabledDescription: string;
     searchPlaceholder: string;
-    filterAll: string;
     originBuiltin: string;
     originPersonal: string;
     originTeam: string;
-    categoryAll: string;
     categoryGeneral: string;
     categoryCreate: string;
     categoryResearch: string;
@@ -1557,7 +1700,6 @@ export interface Translations {
     categoryAutomate: string;
     categoryCustom: string;
     pinned: string;
-    allAgents: string;
     resultCount: (count: number) => string;
     noMatchesTitle: string;
     noMatchesDescription: string;
@@ -1570,7 +1712,6 @@ export interface Translations {
     launchUnavailable: string;
     statusDegraded: string;
     limitedAvailability: string;
-    viewDetails: (name: string) => string;
     profileOverview: string;
     profileCategory: string;
     profileCapabilities: string;
@@ -1586,9 +1727,7 @@ export interface Translations {
     dataThreadUploads: string;
     dataThreadWorkspace: string;
     dataThreadOutputs: string;
-    chat: string;
     delete: string;
-    deleteConfirm: string;
     deleteSuccess: string;
     newChat: string;
     createPageTitle: string;
@@ -1615,17 +1754,13 @@ export interface Translations {
     agentCreated: string;
     startChatting: string;
     backToGallery: string;
-    settings: string;
-    settingsTitle: string;
     settingsDisplayName: string;
     settingsDisplayNameTooLong: string;
-    settingsDisplayNameHint: string;
     settingsToolGroups: string;
     settingsToolGroupsHint: string;
     settingsToolGroupsAll: string;
     settingsToolGroupsLoadFailed: string;
     settingsToolGroupUnavailable: string;
-    settingsDescription: string;
     settingsKnowledge: string;
     settingsKnowledgeHint: string;
     settingsKnowledgeReset: string;
@@ -1648,6 +1783,115 @@ export interface Translations {
     settingsSaved: string;
     settingsInvalidTemperature: string;
     settingsInvalidMaxTokens: string;
+    form: {
+      createTitle: string;
+      editTitle: string;
+      copyTitle: (name: string) => string;
+      byChat: string;
+      loadFailed: string;
+      notFound: string;
+      readOnly: string;
+      backToList: string;
+      askLabel: string;
+      askHint: string;
+      askPlaceholder: string;
+      fill: string;
+      filling: string;
+      filled: string;
+      fillUndo: string;
+      fillFailed: (reason: string) => string;
+      templatesLabel: string;
+      identifier: string;
+      identifierEdit: string;
+      identifierFixed: string;
+      identifierTaken: string;
+      nameRequired: string;
+      description: string;
+      descriptionHint: string;
+      instructions: string;
+      instructionsHint: string;
+      team: string;
+      teamHint: string;
+      teamNone: string;
+      teamNow: (teams: string) => string;
+      teamRole: string;
+      teamRolePlaceholder: string;
+      copies: string;
+      copiesHint: string;
+      copiesPreview: (names: string) => string;
+      capabilities: string;
+      capabilitiesHint: string;
+      behaviour: string;
+      behaviourHint: string;
+      knowledgeAfterCreate: string;
+      saveAndChat: string;
+      create: string;
+      created: (count: number) => string;
+      createdPartly: (done: number, total: number, failures: string) => string;
+      teamFailed: (reason: string) => string;
+    };
+    templates: Record<
+      "developer" | "tester" | "reviewer" | "designer" | "writer" | "lead",
+      { name: string; description: string; instructions: string }
+    >;
+    manage: {
+      count: (total: number, attention: number) => string;
+      tableLabel: string;
+      columns: {
+        agent: string;
+        teams: string;
+        model: string;
+        current: string;
+        runs: string;
+        actions: string;
+      };
+      noDescription: string;
+      failedRuns: (count: number) => string;
+      tokens: (count: string) => string;
+      teamFilter: string;
+      teamAll: string;
+      teamNone: string;
+      modelFilter: string;
+      modelAll: string;
+      stateFilter: string;
+      stateAll: string;
+      stateWorking: string;
+      stateAttention: string;
+      sortName: string;
+      attention: string;
+      attentionReasons: {
+        no_description: string;
+        model_missing: string;
+        failing: string;
+      };
+      rosterFailed: string;
+      menu: (name: string) => string;
+      edit: string;
+      copy: string;
+      pin: string;
+      unpin: string;
+      export: string;
+      details: string;
+      select: (name: string) => string;
+      selectAll: string;
+      selected: (count: number) => string;
+      clearSelection: string;
+      changeModel: string;
+      addToTeam: string;
+      noTeams: string;
+      apply: string;
+      changed: (count: number) => string;
+      failedTitle: (count: number) => string;
+      deleteTitle: (names: string, count: number) => string;
+      deleteBody: string;
+      deleteLeavesTeams: (name: string, teams: string) => string;
+      deleteKept: (name: string, teams: string) => string;
+      deleteAction: (count: number) => string;
+      deletedMany: (count: number) => string;
+      inUseItems: (items: string) => string;
+      inUseTeams: (teams: string) => string;
+      importedMany: (count: number) => string;
+    };
   };
 
   // Breadcrumb
@@ -1714,6 +1958,7 @@ export interface Translations {
 
   // Chats
   chats: {
+    pageDescription: string;
     runStatus: Record<
       Exclude<ThreadExecutionStatus, "stopped"> | "scheduled",
       string
@@ -1976,6 +2221,9 @@ export interface Translations {
     proposeWorkPending: string;
     proposeWork: string;
     proposeWorkFailed: string;
+    tellWorkPending: string;
+    tellWork: string;
+    tellWorkFailed: string;
     checkWork: string;
     stopScheduledTask: string;
   };
@@ -2740,6 +2988,28 @@ type WorkStatusKey =
 
 /** "Improve this request" (harness search). */
 export interface ImproveTranslations {
+  emptyDescription: string;
+  groups: Record<ExperimentGroup, string>;
+  search: string;
+  noMatches: string;
+  /** The title of the conversation the request comes from. */
+  from: (title: string) => string;
+  sourceDeleted: string;
+  tokensUsed: (tokens: string) => string;
+  elapsed: (duration: string) => string;
+  compare: string;
+  menu: (title: string) => string;
+  remove: {
+    action: string;
+    title: (name: string, count: number) => string;
+    body: string;
+    confirm: (count: number) => string;
+    removing: (done: number, total: number) => string;
+    removed: (count: number) => string;
+    failed: string;
+    clearDone: string;
+  };
+  lessons: { title: (count: number) => string; hint: string; from: string };
   /** The page and its sidebar entry. */
   name: string;
   /** The action on one request. */
@@ -2753,19 +3023,25 @@ export interface ImproveTranslations {
   notFound: string;
   newRequest: string;
   emptyTitle: string;
-  emptyDescription: string;
   listLabel: string;
   started: (time: string) => string;
   statuses: Record<ExperimentStatus, string>;
   start: {
     description: string;
-    unchanged: string;
-    filesOnly: string;
-    takesLong: string;
-    chat: string;
-    chatPlaceholder: string;
-    chatHint: string;
+    taskHint: string;
+    chatSearch: string;
+    chatNoMatch: string;
+    chatOtherAgent: string;
+    chatChange: string;
     noChats: string;
+    level: string;
+    levels: Record<Level, { name: string; hint: (runs: number) => string }>;
+    customLevel: string;
+    advanced: string;
+    busyOwn: string;
+    busyOther: string;
+    openRunning: string;
+    chat: string;
     chatsFailed: string;
     task: string;
     taskPlaceholder: string;
@@ -2775,6 +3051,14 @@ export interface ImproveTranslations {
     mode: string;
     modes: Record<ExperimentMode, string>;
     modeHints: Record<ExperimentMode, string>;
+    profile: string;
+    profiles: Record<ExperimentProfile, string>;
+    profileHints: Record<ExperimentProfile, string>;
+    files: string;
+    filesHint: string;
+    tokenCap: string;
+    tokenCapHint: string;
+    tokenCapNone: string;
     editorModel: string;
     editorModelDefault: string;
     editorModelHint: string;
@@ -2817,19 +3101,30 @@ export interface ImproveTranslations {
   plainUsable: string;
   serverMessage: string;
   results: {
+    fullRequest: string;
+    why: string;
+    /** Which run a letter in the reason stands for. */
+    letter: (letter: string, run: string) => string;
+    compareWith: string;
+    pickFirst: string;
+    view: string;
+    preview: string;
+    changes: string;
+    missingFile: string;
+    deletedFile: string;
+    accept: string;
+    acceptPlain: string;
+    acceptRun: (run: string) => string;
+    acceptHint: string;
+    sourceDeleted: string;
     title: string;
     offered: string;
-    offeredHint: string;
     offeredUnchangedHint: string;
     plain: string;
-    plainHint: string;
-    other: string;
-    pickOther: string;
-    pickOtherPlaceholder: string;
-    accept: string;
-    acceptOther: string;
+    acceptAnyway: string;
+    acceptAnywayTitle: string;
+    acceptAnywayBody: string;
     accepting: string;
-    acceptHint: string;
     acceptedToast: string;
     acceptFailed: string;
     decline: string;
@@ -2839,19 +3134,43 @@ export interface ImproveTranslations {
     declineFailed: string;
   };
   conflict: { title: string; body: string; advice: string };
+  cost: {
+    title: string;
+    summary: (total: string, toResult: string) => string;
+    role: string;
+    runs: string;
+    calls: string;
+    roles: Record<CostRole, string>;
+    incomplete: string;
+    failedCalls: (count: number) => string;
+    fallback: (label: string) => string;
+  };
   run: {
+    file: string;
+    fileCount: (count: number) => string;
+    checks: string;
     names: Record<RunKind, (index: number, k: number) => string>;
+    products: Record<ProductState, string>;
+    verified: string;
+    problems: Record<
+      | "run_ended"
+      | "stopped_early"
+      | "missing_file"
+      | "unchanged_file"
+      | "no_file"
+      | "no_answer"
+      | "empty_file"
+      | "broken_file"
+      | "checks_failed",
+      string
+    >;
     answer: string;
     noAnswer: string;
     noResult: string;
-    files: (count: number) => string;
-    noFiles: string;
     fileStatuses: Record<"added" | "changed" | "deleted", string>;
     openFile: (path: string) => string;
     noDiff: string;
     diffCut: string;
-    checks: string;
-    noChecks: string;
     checkedFiles: (written: number, checked: number, failing: number) => string;
     tests: (passed: number, failed: number) => string;
     partial: (written: number) => string;
@@ -2882,10 +3201,9 @@ export interface ImproveTranslations {
     time: string;
     lastStep: string;
     selection: string;
-    selectionMethods: Record<
-      "trivial" | "selector" | "fallback" | "none",
-      string
-    >;
+    selectionMethods: Record<SelectionMethod, string>;
+    notCompared: string;
+    profile: string;
     pool: string;
     dropped: string;
     stages: string;
@@ -2931,12 +3249,22 @@ export interface WorkBoardTranslations {
   /** The built-in agent, which has no display name of its own. */
   defaultAgent: string;
   /** What a card waits for. */
-  waits: Record<"approval" | "acceptance" | "user" | "subtask", string>;
+  waits: Record<
+    "approval" | "acceptance" | "user" | "subtask" | "items",
+    string
+  >;
   phases: Record<
-    "queued" | "starting" | "working" | "reviewing" | "planning" | "replanning",
+    | "queued"
+    | "starting"
+    | "working"
+    | "reviewing"
+    | "checking"
+    | "planning"
+    | "replanning",
     string
   >;
   phaseSubtasks: (keys: string) => string;
+  phaseTidy: (keys: string) => string;
   /** The host's own checks after a run. */
   verdicts: Record<
     "success" | "partial" | "failed" | "unverified" | "interrupted" | "waiting",
@@ -2955,7 +3283,26 @@ export interface WorkBoardTranslations {
   noProject: string;
   agentsWorking: (count: number) => string;
   showCancelled: string;
-  hideCancelled: string;
+  search: string;
+  searchPlaceholder: string;
+  display: string;
+  noMatchesTitle: string;
+  noMatchesDescription: string;
+  clearFilters: string;
+  columnMenu: (column: string) => string;
+  deleteColumn: (count: number) => string;
+  select: {
+    start: string;
+    stop: string;
+    label: string;
+    hint: string;
+    pick: (key: string, title: string) => string;
+    count: (count: number) => string;
+    all: (count: number) => string;
+    cancel: (count: number) => string;
+    cancelled: (count: number) => string;
+    cancelFailed: string;
+  };
   showSubtasks: string;
   newItem: string;
   emptyColumn: string;
@@ -2972,6 +3319,10 @@ export interface WorkBoardTranslations {
     subtasks: (done: number, total: number) => string;
     subtaskCount: (count: number) => string;
     subtasksOf: (key: string, count: number) => string;
+    doneSubtasks: (count: number) => string;
+    doneSubtasksOf: (key: string, count: number) => string;
+    menu: (key: string) => string;
+    openAction: string;
     tokens: (count: string) => string;
     unknownModel: string;
     unassigned: string;
@@ -3035,6 +3386,10 @@ export interface WorkBoardTranslations {
   };
   actions: {
     approve: string;
+    runNow: string;
+    runNowHint: (keys: string) => string;
+    waitFor: (key: string) => string;
+    waits: string;
     approving: string;
     approved: string;
     approveAndTake: string;
@@ -3075,7 +3430,7 @@ export interface WorkBoardTranslations {
   /** What a reviewer raised. */
   points: {
     kinds: Record<
-      "request" | "broken" | "contract" | "elsewhere" | "note",
+      "request" | "broken" | "contract" | "elsewhere" | "later" | "note",
       string
     >;
     /** The user's own words, for a point that breaks a request. */
@@ -3083,6 +3438,7 @@ export interface WorkBoardTranslations {
     proof: string;
     file: string;
     fix: string;
+    details: string;
   };
   /** Why an item stopped. */
   stops: {
@@ -3104,6 +3460,7 @@ export interface WorkBoardTranslations {
     leadAsks: (key: string) => string;
     planRejected: string;
     subtasks: (keys: string, count: number) => string;
+    baseGone: (keys: string) => string;
     interrupted: string;
     details: string;
   };
@@ -3122,14 +3479,21 @@ export interface WorkBoardTranslations {
     finished: string;
     failed: string;
     approved: (agent: string) => string;
+    /** Rare faults wait for one round at the end, or are left after it. */
+    approvedLater: (agent: string, rare: number) => string;
+    approvedLeft: (agent: string, rare: number) => string;
     changes: (agent: string) => string;
     noDecision: (agent: string) => string;
     redo: string;
     conflict: string;
     plan: string;
+    tidy: string;
     restarted: string;
     working: string;
     reviewing: string;
+    /** The server's own run of the result. */
+    returned: string;
+    checking: string;
     show: (count: number, key: string) => string;
     hide: (key: string) => string;
     none: string;
@@ -3150,6 +3514,8 @@ export interface WorkBoardTranslations {
     noFiles: string;
     deleted: string;
     objection: string;
+    rare: (count: number) => string;
+    rareHint: string;
     points: (count: number) => string;
     pointsHint: string;
     notRun: string;
@@ -3161,14 +3527,110 @@ export interface WorkBoardTranslations {
     kept: string;
     aside: string;
   };
+  /** What a finished item leaves undone, and the item that goes on with it. */
+  follow: {
+    left: string;
+    open: (count: number) => string;
+    before: (count: number) => string;
+    rare: (count: number) => string;
+    small: (count: number) => string;
+    pickHint: string;
+    /** On a card of the board: errors only. */
+    openErrors: (count: number) => string;
+    given: (key: string, status: string) => string;
+    followers: string;
+    /** On the new item: the one it goes on with. */
+    of: (key: string) => string;
+    ofLabel: string;
+    start: string;
+    startPicked: (count: number) => string;
+    acceptLater: string;
+    acceptLaterHint: string;
+    dialogTitle: (key: string) => string;
+    fromChat: string;
+    fromSession: (key: string) => string;
+    titleFor: (count: number, key: string) => string;
+    beforeProblem: (problem: string) => string;
+    others: (keys: string) => string;
+    replaced: string;
+    aside: (folder: string) => string;
+    keep: string;
+    keeping: string;
+    kept: (key: string) => string;
+  };
+  /** What the server found when it ran a result. */
+  checks: {
+    title: string;
+    tests: string;
+    pages: string;
+    /** `count` is 0 when the server gave no number. */
+    testsPassed: (count: number) => string;
+    testsFailed: (failed: number, passed: number) => string;
+    oldFailures: (count: number, names: string) => string;
+    removed: (count: number, names: string) => string;
+    skipped: (count: number, names: string) => string;
+    failedTests: (count: number, names: string) => string;
+    unstable: (count: number, names: string) => string;
+    /** Modules that neither the project nor the environment has. */
+    missing: (count: number, names: string) => string;
+    offline: (count: number, names: string) => string;
+    unclear: (count: number, names: string) => string;
+    pagesPassed: (count: number) => string;
+    pagesFailed: string;
+    pagesUnsure: string;
+    pagesOld: string;
+    /** Why no tests ran. */
+    notRun: Record<
+      | "no_project"
+      | "off"
+      | "no_tests"
+      | "unavailable"
+      | "timeout"
+      | "too_big"
+      | "missing_library"
+      | "outside"
+      | "before",
+      (detail: string) => string
+    >;
+    /** Why no page was opened or judged; `detail` is an error or a library. */
+    pagesNotRun: Record<
+      | "no_entry"
+      | "no_start"
+      | "outside"
+      | "missing_library"
+      | "unavailable"
+      | "off"
+      | "timeout"
+      | "too_big"
+      | "no_tables"
+      | "before"
+      | "other",
+      (detail?: string) => string
+    >;
+    projectOn: (project: string) => string;
+    projectOff: (project: string) => string;
+    noEnvironment: string;
+    pickProject: string;
+    pickProjectHint: string;
+    noProjects: string;
+    projectFailed: string;
+    openSettings: string;
+    run: string;
+    running: string;
+    runFailed: string;
+    outcomes: Record<"returned" | "passed" | "failed" | "not_run", string>;
+    byOwner: string;
+  };
   /** The card a proposal shows as in the chat. */
   proposal: {
     label: (key: string, title: string) => string;
     approvalNote: string;
     acceptanceOn: string;
     acceptanceOff: string;
-    readyInChat: string;
+    startsAfter: (keys: string) => string;
+    approvedThenWaits: (keys: string) => string;
     ready: string;
+    copiesToChat: string;
     doHereMessage: (title: string) => string;
     openOnBoard: string;
     newerBelow: string;
@@ -3179,6 +3641,18 @@ export interface WorkBoardTranslations {
     editDescription: string;
     goal: string;
     reviewerHint: string;
+    youAdded: string;
+    takenIn: string;
+    waitsForStep: string;
+    /** Who does what when a team gets the work; `reviewer` is null without one. */
+    teamPlans: (
+      lead: string,
+      members: string,
+      reviewer: string | null,
+    ) => string;
+    teamHint: string;
+    teamReplacesParts: string;
+    assigneePerPart: string;
     part: (key: string) => string;
     remove: (key: string) => string;
     removed: (key: string) => string;
@@ -3226,10 +3700,15 @@ export interface WorkBoardTranslations {
     usage: string;
     usageRow: (model: string, tokens: string, runs: number) => string;
     delete: string;
-    deleting: string;
-    deleteTitle: (key: string) => string;
+    deleting: (done: number, total: number) => string;
+    deleteTitle: (keys: string, count: number) => string;
+    deleteAction: (count: number) => string;
     deleteBody: string;
-    deleted: string;
+    /** Some of the items run, so they stay. */
+    deleteRunning: (keys: string) => string;
+    /** Other items wait for the results that go away. */
+    deleteWaiting: (keys: string) => string;
+    deleted: (count: number) => string;
     deleteFailed: string;
     stopBeforeDelete: string;
   };
@@ -3244,6 +3723,9 @@ export interface WorkBoardTranslations {
     planRejected: (attempt: number) => string;
     replanned: (key: string, count: number) => string;
     needsUser: string;
+    added: string;
+    addedByLead: string;
+    planTookNotes: string;
     /** The new plan's own changes follow in separate phrases. */
     planChanged: (key: string) => string;
     planAdded: (keys: string) => string;
@@ -3255,17 +3737,24 @@ export interface WorkBoardTranslations {
     replaced: string;
     merged: (key: string) => string;
     mergeConflict: string;
+    /** `keys` is empty on an item of one agent. */
+    tidy: (keys: string) => string;
     combinedReview: string;
+    checks: string;
     after: (keys: string) => string;
     stopped: string;
     interrupted: string;
     proposed: string;
     userApproved: string;
+    startedByItself: string;
+    waits: (keys: string) => string;
     ready: string;
     accepted: string;
     acceptedByItself: string;
     declined: string;
     feedback: string;
+    follows: (key: string) => string;
+    followed: (key: string, count: number) => string;
     delivered: (count: number) => string;
     aside: (files: string) => string;
     unknown: (kind: string) => string;
@@ -3281,32 +3770,14 @@ export interface WorkBoardTranslations {
     notes: string;
   };
   roster: {
-    description: string;
-    search: string;
     sortLabel: string;
     sortLastActivity: string;
     sortRuns: string;
-    tableLabel: string;
-    columns: {
-      agent: string;
-      state: string;
-      model: string;
-      teams: string;
-      current: string;
-      runs: string;
-      failed: string;
-      lastActivity: string;
-      tokens: string;
-    };
     working: string;
     idle: string;
     never: string;
     defaultModel: string;
     none: string;
-    emptyTitle: string;
-    emptyDescription: string;
-    createAgent: string;
-    noMatches: string;
     openAgent: (name: string) => string;
     teamRole: (team: string, role: string) => string;
   };
@@ -3353,7 +3824,12 @@ export interface WorkBoardTranslations {
     kinds: Record<"work_item" | "thread" | "harness_result", string>;
     waitingForInput: string;
     approval: string;
-    needs: Record<"approval" | "acceptance" | "user" | "subtask", string>;
+    groups: Record<"answer" | "result" | "proposal", string>;
+    next: string;
+    hide: string;
+    hidden: string;
+    undo: string;
+    hideFailed: string;
     open: Record<"approval" | "acceptance" | "user" | "subtask", string>;
     openThread: string;
     openSession: string;

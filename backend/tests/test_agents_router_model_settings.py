@@ -9,19 +9,24 @@ unknown ``model`` is rejected before it reaches the runtime.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 
+from app.gateway.routers import agents as router_module
 from app.gateway.routers.agents import (
     AgentCreateRequest,
+    AgentDraftRequest,
     AgentUpdateRequest,
     create_agent_endpoint,
+    draft_agent,
     get_agent,
     update_agent,
 )
 from vassilflow.config.agents_api_config import load_agents_api_config_from_dict
-from vassilflow.config.app_config import AppConfig, reset_app_config, set_app_config
+from vassilflow.config.app_config import AppConfig, get_app_config, reset_app_config, set_app_config
 from vassilflow.config.model_config import ModelConfig
 from vassilflow.config.sandbox_config import SandboxConfig
 
@@ -168,3 +173,25 @@ async def test_plugin_selection_persists_empty_omitted_and_null(_agent_env):
     cleared = await update_agent("selected", AgentUpdateRequest(mcp_plugins=None))
     assert cleared.mcp_plugins is None
     assert cleared.skills == ["research"]
+
+
+async def test_a_draft_fills_the_form_and_saves_nothing(_agent_env, monkeypatch) -> None:
+    answer = '```json\n{"display_name": "Kiểm thử", "description": "Viết và chạy test.\\nKhông sửa mã.", "instructions": "## Việc\\nChạy test."}\n```'
+    call = AsyncMock(return_value=SimpleNamespace(text=answer))
+    monkeypatch.setattr(router_module, "run_oneshot_llm_detailed", call)
+    monkeypatch.setattr(router_module, "get_current_user_from_request", AsyncMock(return_value=SimpleNamespace()))
+    monkeypatch.setattr(router_module, "authorize_model_use", lambda *_args, **_kwargs: None)
+
+    async def draft(**body):
+        return await draft_agent.__wrapped__(AgentDraftRequest(**body), request=SimpleNamespace(), config=get_app_config())
+
+    drafted = await draft(text="Người chạy test", model_name="agent-model")
+    assert (drafted.display_name, drafted.description, drafted.soul) == ("Kiểm thử", "Viết và chạy test. Không sửa mã.", "## Việc\nChạy test.")
+    assert call.await_args.kwargs["model_name"] == "agent-model" and "Người chạy test" in call.await_args.kwargs["user_content"]
+    assert router_module.get_agent_store().list(user_id=router_module.get_effective_user_id()) == []
+
+    for body, answer, status in [({"text": "x", "model_name": "ghost"}, answer, 422), ({"text": "  "}, answer, 422), ({"text": "x"}, "Sure!", 503), ({"text": "x"}, '{"display_name": "Only a name"}', 503)]:
+        call.return_value = SimpleNamespace(text=answer)
+        with pytest.raises(HTTPException) as excinfo:
+            await draft(**body)
+        assert excinfo.value.status_code == status

@@ -6,6 +6,7 @@ import { productOf } from "./catalog";
 import type {
   Agent,
   AgentCatalog,
+  AgentDraft,
   AgentPackage,
   AgentProductMetadata,
   CatalogAgent,
@@ -39,6 +40,46 @@ export class AgentsApiDisabledError extends Error {
     super(message);
     this.name = "AgentsApiDisabledError";
   }
+}
+
+/** The server keeps the agent, because work or a team on the board needs it. */
+export class AgentInUseError extends Error {
+  constructor(
+    message: string,
+    /** Keys of the open items that it works on or reviews. */
+    public readonly items: string[],
+    /** Names of the teams that it leads or reviews for. */
+    public readonly teams: string[],
+  ) {
+    super(message);
+    this.name = "AgentInUseError";
+  }
+}
+
+function textList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+/** The words of an error body: a text, `{message}`, or validation issues. */
+function detailText(detail: unknown): string | null {
+  if (typeof detail === "string") return detail.trim() || null;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((issue: unknown) => (issue as { msg?: unknown } | null)?.msg)
+      .filter((msg): msg is string => typeof msg === "string" && !!msg.trim());
+    return messages.join("; ") || null;
+  }
+  const message = (detail as { message?: unknown } | null | undefined)?.message;
+  return typeof message === "string" && message.trim() ? message : null;
+}
+
+async function errorDetail(res: Response): Promise<unknown> {
+  const body = (await res.json().catch(() => null)) as {
+    detail?: unknown;
+  } | null;
+  return body?.detail;
 }
 
 function isAgentsApiDisabledDetail(detail: string | undefined): boolean {
@@ -125,13 +166,32 @@ export async function createAgent(request: CreateAgentRequest): Promise<Agent> {
     body: JSON.stringify(request),
   });
   if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { detail?: string };
-    if (isAgentsApiDisabledDetail(err.detail)) {
-      throw new AgentsApiDisabledError(err.detail!);
+    const detail = detailText(await errorDetail(res));
+    if (detail && isAgentsApiDisabledDetail(detail)) {
+      throw new AgentsApiDisabledError(detail);
     }
-    throw new Error(err.detail ?? `Failed to create agent: ${res.statusText}`);
+    throw new Error(detail ?? `Failed to create agent: ${res.statusText}`);
   }
   return res.json() as Promise<Agent>;
+}
+
+/** Suggest a name, a description and instructions; nothing is saved. */
+export async function draftAgent(
+  text: string,
+  modelName: string | null,
+): Promise<AgentDraft> {
+  const res = await fetch(`${getBackendBaseURL()}/api/agents/draft`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, model_name: modelName }),
+  });
+  if (!res.ok) {
+    throw new Error(
+      detailText(await errorDetail(res)) ??
+        `Failed to draft agent: ${res.statusText}`,
+    );
+  }
+  return res.json() as Promise<AgentDraft>;
 }
 
 export async function exportAgentPackage(name: string): Promise<AgentPackage> {
@@ -156,27 +216,9 @@ export async function importAgentPackage(
     body: JSON.stringify(agentPackage),
   });
   if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as {
-      detail?: unknown;
-    } | null;
-    const detail = err?.detail;
-    const message = Array.isArray(detail)
-      ? detail
-          .filter(
-            (issue): issue is { msg: string } =>
-              typeof issue === "object" &&
-              issue !== null &&
-              "msg" in issue &&
-              typeof issue.msg === "string" &&
-              issue.msg.trim().length > 0,
-          )
-          .map((issue) => issue.msg)
-          .join("; ")
-      : typeof detail === "string"
-        ? detail
-        : null;
     throw new Error(
-      message?.trim() ? message : `Failed to import agent: ${res.statusText}`,
+      detailText(await errorDetail(res)) ??
+        `Failed to import agent: ${res.statusText}`,
     );
   }
   return res.json() as Promise<Agent>;
@@ -192,8 +234,10 @@ export async function updateAgent(
     body: JSON.stringify(request),
   });
   if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { detail?: string };
-    throw new Error(err.detail ?? `Failed to update agent: ${res.statusText}`);
+    throw new Error(
+      detailText(await errorDetail(res)) ??
+        `Failed to update agent: ${res.statusText}`,
+    );
   }
   return res.json() as Promise<Agent>;
 }
@@ -202,7 +246,23 @@ export async function deleteAgent(name: string): Promise<void> {
   const res = await fetch(`${getBackendBaseURL()}/api/agents/${name}`, {
     method: "DELETE",
   });
-  if (!res.ok) throw new Error(`Failed to delete agent: ${res.statusText}`);
+  if (!res.ok) {
+    const detail = await errorDetail(res);
+    const message =
+      detailText(detail) ?? `Failed to delete agent: ${res.statusText}`;
+    const use = detail as {
+      code?: unknown;
+      items?: unknown;
+      teams?: unknown;
+    } | null;
+    if (use?.code === "agent_in_use")
+      throw new AgentInUseError(
+        message,
+        textList(use.items),
+        textList(use.teams),
+      );
+    throw new Error(message);
+  }
 }
 
 export async function checkAgentName(

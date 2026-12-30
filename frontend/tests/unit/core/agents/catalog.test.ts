@@ -2,7 +2,6 @@ import { describe, expect, test } from "@rstest/core";
 
 import {
   MAX_PINNED_AGENTS,
-  filterAgentCatalog,
   getPinnedAgentIdsKey,
   isAgentLaunchActive,
   isSafeAgentLaunchPath,
@@ -80,59 +79,6 @@ function makeStorage(): Storage {
 }
 
 describe("agent catalog", () => {
-  test("searches across names, descriptions, and skills", () => {
-    const agents = [
-      makeAgent("reporter", { description: "Writes weekly updates" }),
-      makeAgent("reviewer", { skills: ["security-audit"] }),
-    ];
-
-    expect(
-      filterAgentCatalog(agents, {
-        query: "weekly",
-        origin: "all",
-        category: "all",
-      }).map((agent) => agent.name),
-    ).toEqual(["reporter"]);
-    expect(
-      filterAgentCatalog(agents, {
-        query: "security",
-        origin: "all",
-        category: "all",
-      }).map((agent) => agent.name),
-    ).toEqual(["reviewer"]);
-  });
-
-  test("filters by product origin", () => {
-    const agents = [
-      makeAgent("sample", { origin: "builtin" }),
-      makeAgent("proposal", { origin: "team" }),
-      makeAgent("reviewer"),
-    ];
-
-    expect(
-      filterAgentCatalog(agents, {
-        query: "",
-        origin: "team",
-        category: "all",
-      }).map((agent) => agent.name),
-    ).toEqual(["proposal"]);
-  });
-
-  test("filters by product category", () => {
-    const agents = [
-      makeAgent("sample", { origin: "builtin", category: "create" }),
-      makeAgent("reviewer", { category: "custom" }),
-    ];
-
-    expect(
-      filterAgentCatalog(agents, {
-        query: "",
-        origin: "all",
-        category: "create",
-      }).map((agent) => agent.name),
-    ).toEqual(["sample"]);
-  });
-
   test("keeps pinned agents in the user's chosen order", () => {
     const agents = [makeAgent("one"), makeAgent("two"), makeAgent("three")];
     const result = partitionPinnedAgents(agents, [

@@ -9,22 +9,32 @@ import {
 import { toast } from "sonner";
 
 import { AgentWelcome } from "@/components/workspace/agent-welcome";
-import { AgentSettingsDialog } from "@/components/workspace/agents/agent-settings-dialog";
-import type * as Agents from "@/core/agents";
+import { AgentForm } from "@/components/workspace/agents/agent-form";
 import type { Agent } from "@/core/agents";
 import { enUS } from "@/core/i18n/locales/en-US";
 
 const { mutateAsync } = rs.hoisted(() => ({
   mutateAsync: rs.fn().mockResolvedValue({}),
 }));
-rs.mock("@/core/agents", () => ({
-  ...(rs.requireActual<typeof Agents>("@/core/agents") as object),
+rs.mock("next/navigation", () => ({ useRouter: () => ({ push: rs.fn() }) }));
+rs.mock("@/core/agents/api", () => ({
+  updateAgent: (name: string, request: unknown) =>
+    mutateAsync({ name, request }) as Promise<unknown>,
+}));
+rs.mock("@/core/agents/hooks", () => ({
+  useAgents: () => ({ agents: [], isLoading: false }),
+  useRefreshAgents: () => rs.fn(),
   useAgentToolGroups: () => ({
     toolGroups: ["web", "file:read"],
     isLoading: false,
     error: null,
   }),
-  useUpdateAgent: () => ({ mutateAsync, isPending: false }),
+}));
+rs.mock("@/core/features/hooks", () => ({
+  useWorkBoardFeature: () => ({ enabled: false, isLoading: false }),
+}));
+rs.mock("@/core/work-board/hooks", () => ({
+  useAgentTeams: () => ({ data: [] }),
 }));
 rs.mock("@/core/features", () => ({
   useKnowledgeBaseEnabled: () => ({ scopeSelectionEnabled: false }),
@@ -58,24 +68,24 @@ afterEach(() => {
 
 describe("custom agent display names", () => {
   it("accepts 100 astral code points without an HTML code-unit limit", async () => {
-    render(<AgentSettingsDialog agent={agent} open onOpenChange={rs.fn()} />);
+    render(<AgentForm agent={agent} saved />);
     const input = screen.getByLabelText("Display name");
     expect(input.hasAttribute("maxlength")).toBe(false);
-    fireEvent.change(input, { target: { value: "🦌".repeat(100) } });
+    fireEvent.change(input, { target: { value: "🦊".repeat(100) } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          request: expect.objectContaining({ display_name: "🦌".repeat(100) }),
+          request: expect.objectContaining({ display_name: "🦊".repeat(100) }),
         }),
       ),
     );
   });
 
   it("rejects 101 code points before saving", () => {
-    render(<AgentSettingsDialog agent={agent} open onOpenChange={rs.fn()} />);
+    render(<AgentForm agent={agent} saved />);
     fireEvent.change(screen.getByLabelText("Display name"), {
-      target: { value: "🦌".repeat(101) },
+      target: { value: "🦊".repeat(101) },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(mutateAsync).not.toHaveBeenCalled();
@@ -99,23 +109,23 @@ describe("custom agent display names", () => {
   });
 
   it("saves a display name using the stable identifier", async () => {
-    render(<AgentSettingsDialog agent={agent} open onOpenChange={rs.fn()} />);
+    render(<AgentForm agent={agent} saved />);
     fireEvent.change(screen.getByLabelText("Display name"), {
-      target: { value: "审查员 🦌" },
+      target: { value: "审查员 🦊" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           name: "reviewer",
-          request: expect.objectContaining({ display_name: "审查员 🦌" }),
+          request: expect.objectContaining({ display_name: "审查员 🦊" }),
         }),
       ),
     );
   });
 
   it("clears a blank name without renaming the agent", async () => {
-    render(<AgentSettingsDialog agent={agent} open onOpenChange={rs.fn()} />);
+    render(<AgentForm agent={agent} saved />);
     fireEvent.change(screen.getByLabelText("Display name"), {
       target: { value: "  " },
     });
@@ -138,18 +148,15 @@ describe("capability selection update isolation", () => {
       mcp_plugins: ["old-plugin"],
       skills: ["old-skill"],
     };
-    const { rerender } = render(
-      <AgentSettingsDialog agent={opened} open onOpenChange={rs.fn()} />,
-    );
+    const { rerender } = render(<AgentForm agent={opened} saved />);
     rerender(
-      <AgentSettingsDialog
+      <AgentForm
         agent={{
           ...opened,
           mcp_plugins: ["new-plugin"],
           skills: ["new-skill"],
         }}
-        open
-        onOpenChange={rs.fn()}
+        saved
       />,
     );
     fireEvent.change(screen.getByLabelText("Display name"), {
@@ -173,13 +180,7 @@ describe("capability selection update isolation", () => {
   ] as const)(
     "saves an intentional %s change at index %s from %s to %s only",
     async (field, index, initial, selected) => {
-      render(
-        <AgentSettingsDialog
-          agent={{ ...agent, [field]: initial }}
-          open
-          onOpenChange={rs.fn()}
-        />,
-      );
+      render(<AgentForm agent={{ ...agent, [field]: initial }} saved />);
       fireEvent.click(screen.getAllByLabelText("Use all enabled")[index]!);
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
@@ -194,7 +195,7 @@ describe("capability selection update isolation", () => {
   );
 
   it("omits a selection that was changed and restored", async () => {
-    render(<AgentSettingsDialog agent={agent} open onOpenChange={rs.fn()} />);
+    render(<AgentForm agent={agent} saved />);
     const all = screen.getAllByLabelText("Use all enabled")[0]!;
     fireEvent.click(all);
     fireEvent.click(all);
@@ -210,7 +211,7 @@ describe("capability selection update isolation", () => {
 
 describe("custom agent tool groups", () => {
   it("saves an explicit tool-group allowlist", async () => {
-    render(<AgentSettingsDialog agent={agent} open onOpenChange={rs.fn()} />);
+    render(<AgentForm agent={agent} saved />);
 
     fireEvent.click(screen.getByLabelText("Use every configured tool group"));
     fireEvent.click(screen.getByLabelText("web"));
@@ -225,11 +226,7 @@ describe("custom agent tool groups", () => {
 
   it("keeps unavailable selected groups visible so they can be removed", async () => {
     render(
-      <AgentSettingsDialog
-        agent={{ ...agent, tool_groups: ["legacy-tools"] }}
-        open
-        onOpenChange={rs.fn()}
-      />,
+      <AgentForm agent={{ ...agent, tool_groups: ["legacy-tools"] }} saved />,
     );
 
     fireEvent.click(screen.getByLabelText("legacy-tools (unavailable)"));
@@ -244,15 +241,9 @@ describe("custom agent tool groups", () => {
 
   it("omits untouched tool groups after a concurrent agent refresh", async () => {
     const opened = { ...agent, tool_groups: ["web"] };
-    const { rerender } = render(
-      <AgentSettingsDialog agent={opened} open onOpenChange={rs.fn()} />,
-    );
+    const { rerender } = render(<AgentForm agent={opened} saved />);
     rerender(
-      <AgentSettingsDialog
-        agent={{ ...opened, tool_groups: ["file:read"] }}
-        open
-        onOpenChange={rs.fn()}
-      />,
+      <AgentForm agent={{ ...opened, tool_groups: ["file:read"] }} saved />,
     );
 
     fireEvent.change(screen.getByLabelText("Display name"), {

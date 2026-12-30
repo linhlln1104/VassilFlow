@@ -27,8 +27,11 @@ rs.mock("@/core/config", () => ({
 }));
 
 import {
+  AgentInUseError,
   AgentsApiDisabledError,
   checkAgentName,
+  deleteAgent,
+  draftAgent,
   exportAgentPackage,
   importAgentPackage,
   listAgentCatalog,
@@ -484,6 +487,43 @@ describe("listAgentCatalog", () => {
         project_kind: null,
       },
       management: { can_edit: true, can_delete: true },
+    });
+  });
+});
+
+describe("deleteAgent", () => {
+  test("names the work and the teams that hold an agent", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(409, {
+        detail: {
+          code: "agent_in_use",
+          message: "In use",
+          items: ["VF-3"],
+          teams: ["Web", 7],
+        },
+      }),
+    );
+    const error: unknown = await deleteAgent("coder").catch(
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(AgentInUseError);
+    expect(error).toMatchObject({ items: ["VF-3"], teams: ["Web"] });
+  });
+});
+
+describe("draftAgent", () => {
+  test("sends the text and the model, and shows why no draft came", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(503, { detail: "The model did not return a usable draft" }),
+    );
+    await expect(draftAgent("a tester", "small")).rejects.toThrow(
+      "The model did not return a usable draft",
+    );
+    const [url, init] = mockedFetch.mock.calls[0]!;
+    expect(url).toBe("/api/agents/draft");
+    expect(JSON.parse(init!.body as string)).toEqual({
+      text: "a tester",
+      model_name: "small",
     });
   });
 });

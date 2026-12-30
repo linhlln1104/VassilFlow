@@ -1,8 +1,6 @@
 import type {
   Agent,
-  AgentCategory,
   AgentLaunchMetadata,
-  AgentOrigin,
   AgentProductMetadata,
   CatalogAgent,
 } from "./types";
@@ -10,15 +8,6 @@ import type {
 export const PINNED_AGENT_IDS_KEY_PREFIX = "vassilflow.agents.pinned.";
 export const AGENT_PINS_CHANGED_EVENT = "vassilflow:agent-pins-changed";
 export const MAX_PINNED_AGENTS = 4;
-
-export type AgentOriginFilter = "all" | AgentOrigin;
-export type AgentCategoryFilter = "all" | AgentCategory;
-
-export interface AgentCatalogFilter {
-  query: string;
-  origin: AgentOriginFilter;
-  category: AgentCategoryFilter;
-}
 
 export interface ToggleAgentPinResult {
   ids: string[];
@@ -56,43 +45,6 @@ function legacyCustomAgentProduct(agent: Agent): AgentProductMetadata {
 /** Product metadata of an agent; custom-agent defaults when the API sent none. */
 export function productOf(agent: Agent): AgentProductMetadata {
   return agent.product ?? legacyCustomAgentProduct(agent);
-}
-
-function normalizedQuery(query: string): string {
-  return query.trim().toLocaleLowerCase();
-}
-
-function searchableAgentText(agent: CatalogAgent): string {
-  return [
-    agent.product.display_name,
-    agent.name,
-    agent.description,
-    agent.model,
-    agent.product.category,
-    ...agent.product.required_tools,
-    ...agent.product.starter_prompts,
-    ...(agent.tool_groups ?? []),
-    ...(agent.skills ?? []),
-  ]
-    .filter((value): value is string => typeof value === "string")
-    .join(" ")
-    .toLocaleLowerCase();
-}
-
-export function filterAgentCatalog(
-  agents: CatalogAgent[],
-  filter: AgentCatalogFilter,
-): CatalogAgent[] {
-  const query = normalizedQuery(filter.query);
-  return agents.filter((agent) => {
-    const matchesOrigin =
-      filter.origin === "all" || agent.product.origin === filter.origin;
-    const matchesCategory =
-      filter.category === "all" || agent.product.category === filter.category;
-    const matchesQuery =
-      query.length === 0 || searchableAgentText(agent).includes(query);
-    return matchesOrigin && matchesCategory && matchesQuery;
-  });
 }
 
 export function partitionPinnedAgents(

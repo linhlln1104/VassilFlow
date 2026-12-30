@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { openAgentForm, openAgentMenu } from "./utils/agent-form";
 import {
   handleRunStream,
   mockLangGraphAPI,
@@ -68,23 +69,20 @@ test.describe("Agent chat", () => {
       savedName = request.display_name;
       await route.fulfill({ json: { ...MOCK_AGENTS[0], ...request } });
     });
-    await page.goto("/workspace/agents");
-    await page
-      .getByRole("button", { name: "Agent settings", exact: true })
-      .click();
+    await openAgentForm(page, "test-agent");
     const input = page.getByLabel("Display name", { exact: true });
-    await input.fill("🦌".repeat(101));
+    await input.fill("🦊".repeat(101));
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
       page.getByText("Display name must be at most 100 Unicode code points."),
     ).toBeVisible();
     expect(savedName).toBeUndefined();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await input.fill("🦌".repeat(100));
-    await expect(input).toHaveValue("🦌".repeat(100));
+    await expect(page.getByRole("form")).toBeVisible();
+    await input.fill("🦊".repeat(100));
+    await expect(input).toHaveValue("🦊".repeat(100));
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => savedName).toBe("🦌".repeat(100));
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect.poll(() => savedName).toBe("🦊".repeat(100));
+    await expect(page.getByRole("form")).toBeHidden();
   });
 
   test("Unicode display names keep the stable agent route and run context", async ({
@@ -108,18 +106,15 @@ test.describe("Agent chat", () => {
       agent.display_name = request.display_name;
       await route.fulfill({ json: agent });
     });
-    await page.goto("/workspace/agents");
-    await page
-      .getByRole("button", { name: "Agent settings", exact: true })
-      .click();
+    await openAgentForm(page, "test-agent");
     await page.getByLabel("Display name", { exact: true }).fill("代码审查助手");
     await page.screenshot({
       path: testInfo.outputPath("display-name-settings.png"),
     });
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("form")).toBeHidden();
     await expect(page.getByText("代码审查助手", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    await page.getByRole("link", { name: "代码审查助手", exact: true }).click();
     await page.waitForURL("**/workspace/agents/test-agent/chats/**");
     await expect(
       page.getByText("代码审查助手", { exact: true }).first(),
@@ -127,7 +122,7 @@ test.describe("Agent chat", () => {
     await page.screenshot({
       path: testInfo.outputPath("display-name-gallery.png"),
     });
-    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    const textarea = page.getByPlaceholder(/describe what you need/i);
     await textarea.fill("Review this code");
     await textarea.press("Enter");
     await expect.poll(() => streamBody).toBeDefined();
@@ -137,64 +132,14 @@ test.describe("Agent chat", () => {
     });
   });
 
-  test("agent gallery page loads and shows agents", async ({ page }) => {
+  test("agents page loads and shows agents", async ({ page }) => {
     mockLangGraphAPI(page, { agents: MOCK_AGENTS });
 
     await page.goto("/workspace/agents");
 
-    // The agent card should appear with the agent name
     await expect(page.getByText("test-agent")).toBeVisible({
       timeout: 15_000,
     });
-  });
-
-  // VassilFlow lists skills and tools in the profile sheet, not on the card.
-  for (const { label, toolGroups } of [
-    { label: "empty", toolGroups: [] },
-    { label: "unrestricted", toolGroups: null },
-  ]) {
-    test(`agent profile shows skill badges with ${label} tool groups`, async ({
-      page,
-    }) => {
-      mockLangGraphAPI(page, {
-        agents: [
-          {
-            ...MOCK_AGENTS[0]!,
-            tool_groups: toolGroups,
-            skills: ["data-analysis"],
-          },
-        ],
-      });
-
-      await page.goto("/workspace/agents");
-
-      const card = page.locator('[data-slot="card"]').filter({
-        has: page.getByText("test-agent", { exact: true }),
-      });
-      await expect(card).toBeVisible({ timeout: 15_000 });
-      await card
-        .getByRole("button", { name: "View test-agent details", exact: true })
-        .click();
-      await expect(
-        page.getByRole("dialog").getByText("data-analysis", { exact: true }),
-      ).toBeVisible();
-    });
-  }
-
-  test("agent gallery hides the badge block with no tool groups or skills", async ({
-    page,
-  }) => {
-    mockLangGraphAPI(page, {
-      agents: [{ ...MOCK_AGENTS[0]!, tool_groups: [], skills: [] }],
-    });
-
-    await page.goto("/workspace/agents");
-
-    const card = page.locator('[data-slot="card"]').filter({
-      has: page.getByText("test-agent", { exact: true }),
-    });
-    await expect(card).toBeVisible({ timeout: 15_000 });
-    await expect(card.locator('[data-slot="card-content"]')).toHaveCount(0);
   });
 
   test("agent chat page loads with input box and AI disclaimer", async ({
@@ -205,7 +150,7 @@ test.describe("Agent chat", () => {
     await page.goto("/workspace/agents/test-agent/chats/new");
 
     // The prompt input textarea should be visible
-    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    const textarea = page.getByPlaceholder(/describe what you need/i);
     await expect(textarea).toBeVisible({ timeout: 15_000 });
     await expect(
       page.getByText("VassilFlow is AI and can make mistakes", { exact: true }),
@@ -249,7 +194,7 @@ test.describe("Agent chat", () => {
     await threadLink.click();
     await page.waitForURL(`**/workspace/agents/researcher/chats/${threadId}`);
 
-    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    const textarea = page.getByPlaceholder(/describe what you need/i);
     await expect(textarea).toBeVisible({ timeout: 15_000 });
     await textarea.fill("Continue this research");
     await textarea.press("Enter");
@@ -318,17 +263,17 @@ test.describe("Agent chat", () => {
     mockLangGraphAPI(page, { agents: MOCK_AGENTS });
 
     await page.goto("/workspace/agents/test-agent/chats/new");
-    const firstAgentInput = page.getByPlaceholder(/how can i assist you/i);
+    const firstAgentInput = page.getByPlaceholder(/describe what you need/i);
     await expect(firstAgentInput).toBeVisible({ timeout: 15_000 });
     await firstAgentInput.fill("Draft for the first agent");
 
     await page.goto("/workspace/agents/second-agent/chats/new");
-    const secondAgentInput = page.getByPlaceholder(/how can i assist you/i);
+    const secondAgentInput = page.getByPlaceholder(/describe what you need/i);
     await expect(secondAgentInput).toHaveValue("");
     await secondAgentInput.fill("Draft for the second agent");
 
     await page.goto("/workspace/agents/test-agent/chats/new");
-    await expect(page.getByPlaceholder(/how can i assist you/i)).toHaveValue(
+    await expect(page.getByPlaceholder(/describe what you need/i)).toHaveValue(
       "Draft for the first agent",
     );
   });
@@ -456,7 +401,7 @@ test.describe("Agent chat", () => {
     });
 
     await page.goto("/workspace/agents/browser-agent/chats/new");
-    await expect(page.getByPlaceholder(/how can i assist you/i)).toBeVisible({
+    await expect(page.getByPlaceholder(/describe what you need/i)).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.getByTestId("browser-trigger")).toHaveCount(0);
@@ -737,10 +682,12 @@ test.describe("Agent chat", () => {
     await page.goto("/workspace/agents");
 
     await expect(
-      page.getByLabel("All agents").getByText("Sample", { exact: true }),
+      page.getByRole("table").getByText("Sample", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "New Agent" })).toBeHidden();
-    await page.getByRole("button", { name: "View Sample details" }).click();
+    await expect(page.getByRole("link", { name: "New Agent" })).toBeHidden();
+    await (await openAgentMenu(page, "Sample"))
+      .getByRole("menuitem", { name: "View details" })
+      .click();
     await expect(page.getByRole("heading", { name: "Sample" })).toBeVisible();
   });
 
@@ -754,7 +701,7 @@ test.describe("Agent chat", () => {
 
     await page.goto("/workspace/agents/test-agent/chats/new");
 
-    await expect(page.getByPlaceholder(/how can i assist you/i)).toBeVisible({
+    await expect(page.getByPlaceholder(/describe what you need/i)).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.getByRole("button", { name: "New Agent" })).toBeHidden();
@@ -780,11 +727,13 @@ test.describe("Agent chat", () => {
     await expect(page.getByText("test-agent")).toBeHidden();
 
     await search.clear();
-    await page.getByRole("button", { name: "Pin test-agent" }).click();
-    await expect(page.getByRole("heading", { name: "Pinned" })).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Unpin test-agent" }),
-    ).toBeVisible();
+    await (await openAgentMenu(page, "test-agent"))
+      .getByRole("menuitem", { name: "Pin", exact: true })
+      .click();
+    // A pinned agent moves to the top of the table.
+    await expect(page.getByRole("table").getByRole("row").nth(1)).toContainText(
+      "test-agent",
+    );
     await expect(
       page
         .locator('[data-sidebar="content"]')
@@ -800,27 +749,22 @@ test.describe("Agent chat", () => {
 
     await page.reload();
     await expect(
-      page.getByRole("button", { name: "Unpin test-agent" }),
+      (await openAgentMenu(page, "test-agent")).getByRole("menuitem", {
+        name: "Unpin",
+        exact: true,
+      }),
     ).toBeVisible();
   });
 
-  test("agent catalog filters categories and opens the Sample profile", async ({
-    page,
-  }) => {
+  test("agent catalog opens the Sample profile", async ({ page }) => {
     mockLangGraphAPI(page, {
       agents: [MOCK_SAMPLE_AGENT, ...MOCK_AGENTS],
     });
 
     await page.goto("/workspace/agents");
-    await page.getByRole("combobox", { name: "All categories" }).click();
-    await page.getByRole("option", { name: "Create" }).click();
-
-    await expect(
-      page.getByLabel("All agents").getByText("Sample", { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText("test-agent", { exact: true })).toBeHidden();
-
-    await page.getByRole("button", { name: "View Sample details" }).click();
+    await (await openAgentMenu(page, "Sample"))
+      .getByRole("menuitem", { name: "View details" })
+      .click();
     await expect(page.getByRole("heading", { name: "Sample" })).toBeVisible();
     await expect(
       page.getByText("sample_render", { exact: true }),
@@ -849,7 +793,9 @@ test.describe("Agent chat", () => {
     await collapsedSampleShortcut.hover();
     await expect(page.getByRole("tooltip", { name: "Sample" })).toBeVisible();
 
-    await page.getByRole("button", { name: "View Sample details" }).click();
+    await (await openAgentMenu(page, "Sample"))
+      .getByRole("menuitem", { name: "View details" })
+      .click();
     await page.getByRole("button", { name: "Chat", exact: true }).click();
     await expect(page).toHaveURL(/\/workspace\/agents\/sample\/chats\/new$/);
   });
@@ -877,9 +823,9 @@ test.describe("Agent chat", () => {
     await expect(
       page.getByRole("searchbox", { name: "Search agents" }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "New Agent" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "New Agent" })).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Pin test-agent" }),
+      page.getByRole("link", { name: "test-agent", exact: true }).first(),
     ).toBeVisible();
 
     const viewport = await page.evaluate(() => ({
@@ -888,7 +834,9 @@ test.describe("Agent chat", () => {
     }));
     expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.clientWidth);
 
-    await page.getByRole("button", { name: "View Sample details" }).click();
+    await (await openAgentMenu(page, "Sample"))
+      .getByRole("menuitem", { name: "View details" })
+      .click();
     const profile = page.getByRole("dialog");
     await expect(
       profile.getByRole("heading", { name: "Sample" }),
@@ -980,7 +928,9 @@ test.describe("Agent chat", () => {
     await expect(page.getByText(aiMessage.content)).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByPlaceholder(/how can i assist you/i)).toBeDisabled();
+    await expect(
+      page.getByPlaceholder(/describe what you need/i),
+    ).toBeDisabled();
     await expect(
       page.getByRole("button", { name: "Regenerate" }),
     ).toBeDisabled();

@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 
-import { AgentSettingsDialog } from "@/components/workspace/agents/agent-settings-dialog";
+import { AgentForm } from "@/components/workspace/agents/agent-form";
 import type { Agent } from "@/core/agents";
 import { enUS } from "@/core/i18n/locales/en-US";
 import type { Model, ModelsResponse } from "@/core/models/types";
@@ -18,9 +18,25 @@ const { mutateAsync, loadModels } = rs.hoisted(() => ({
   mutateAsync: rs.fn().mockResolvedValue({}),
   loadModels: rs.fn<() => Promise<ModelsResponse>>(),
 }));
-rs.mock("@/core/agents", () => ({
-  useAgentToolGroups: () => ({ toolGroups: [], isLoading: false, error: null }),
-  useUpdateAgent: () => ({ mutateAsync, isPending: false }),
+rs.mock("next/navigation", () => ({ useRouter: () => ({ push: rs.fn() }) }));
+rs.mock("@/core/agents/api", () => ({
+  updateAgent: (name: string, request: unknown) =>
+    mutateAsync({ name, request }) as Promise<unknown>,
+}));
+rs.mock("@/core/agents/hooks", () => ({
+  useAgents: () => ({ agents: [], isLoading: false }),
+  useRefreshAgents: () => rs.fn(),
+  useAgentToolGroups: () => ({
+    toolGroups: [],
+    isLoading: false,
+    error: null,
+  }),
+}));
+rs.mock("@/core/features/hooks", () => ({
+  useWorkBoardFeature: () => ({ enabled: false, isLoading: false }),
+}));
+rs.mock("@/core/work-board/hooks", () => ({
+  useAgentTeams: () => ({ data: [] }),
 }));
 rs.mock("@/core/models/api", () => ({ loadModels }));
 rs.mock("@/core/features", () => ({
@@ -86,14 +102,11 @@ function renderSettings(value: Agent = agent) {
   const client = new QueryClient();
   client.setQueryDefaults(["models"], { retryDelay: 0 });
   clients.push(client);
-  const view = render(
-    <AgentSettingsDialog agent={value} open onOpenChange={rs.fn()} />,
-    {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    },
-  );
+  const view = render(<AgentForm agent={value} saved />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
   return { ...view, client };
 }
 
@@ -221,10 +234,9 @@ describe("custom agent reasoning update isolation", () => {
     const { rerender } = renderSettings();
     await screen.findByText("Thinking mode");
     rerender(
-      <AgentSettingsDialog
+      <AgentForm
         agent={{ ...agent, thinking_enabled: true, reasoning_effort: "low" }}
-        open
-        onOpenChange={rs.fn()}
+        saved
       />,
     );
     expectReasoningOmitted(await saveRequest());

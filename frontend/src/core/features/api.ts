@@ -54,6 +54,7 @@ export interface FeaturesResponse {
     data_policy?: string;
     harness_search?: boolean;
     harness_search_max_k?: number;
+    harness_search_profile?: string;
     model_routing?: boolean;
     auto_delegate?: boolean;
     parallel_subtasks?: number;
@@ -73,6 +74,7 @@ export interface HarnessSettings {
   harnessSearch: boolean;
   /** Largest experiment size the server accepts. */
   harnessSearchMaxK: number;
+  harnessSearchProfile: "reference" | "optimized";
   modelRouting: boolean;
   autoDelegate: boolean;
   /** Subtasks of one work item that may run at the same time. */
@@ -262,6 +264,10 @@ export function normalizeHarnessSettings(
     judge: harness.judge === true,
     dataPolicy: harness.data_policy === "local_only" ? "local_only" : "any",
     harnessSearch: harness.harness_search === true,
+    harnessSearchProfile:
+      harness.harness_search_profile === "optimized"
+        ? "optimized"
+        : "reference",
     harnessSearchMaxK:
       typeof maxK === "number" && Number.isInteger(maxK) && maxK > 1 ? maxK : 1,
     modelRouting: harness.model_routing === true,

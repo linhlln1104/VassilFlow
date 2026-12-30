@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { openAgentForm } from "./utils/agent-form";
 import { mockLangGraphAPI } from "./utils/mock-api";
 
 const agent = {
@@ -70,11 +71,7 @@ for (const state of ["pending", "failed", "loaded", "missing"] as const) {
       return route.fulfill({ json: agent });
     });
     try {
-      await page.goto("/workspace/agents", { waitUntil: "domcontentloaded" });
-      await page
-        .getByRole("button", { name: "Agent settings", exact: true })
-        .click();
-      const dialog = page.getByRole("dialog");
+      const form = await openAgentForm(page, "test-agent");
       if (state === "failed" || state === "missing") {
         await expect
           .poll(() => catalogResponses)
@@ -82,11 +79,11 @@ for (const state of ["pending", "failed", "loaded", "missing"] as const) {
       }
       if (state === "loaded")
         await expect(
-          dialog.getByText("Thinking mode", { exact: true }),
+          form.getByText("Thinking mode", { exact: true }),
         ).toBeVisible();
-      await dialog.getByLabel("Display name").fill("Renamed reviewer");
-      await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(dialog).toBeHidden();
+      await form.getByLabel("Display name").fill("Renamed reviewer");
+      await form.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(form).toBeHidden();
       expect(requests).toHaveLength(1);
       expect(requests[0]).toMatchObject({ display_name: "Renamed reviewer" });
       expect(requests[0]).not.toHaveProperty("thinking_enabled");
@@ -113,20 +110,14 @@ test("an explicit switch to a model without reasoning clears incompatible defaul
     }
     return route.fulfill({ json: agent });
   });
-  await page.goto("/workspace/agents");
-  await page
-    .getByRole("button", { name: "Agent settings", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog");
-  await expect(
-    dialog.getByText("Thinking mode", { exact: true }),
-  ).toBeVisible();
-  await dialog
+  const form = await openAgentForm(page, "test-agent");
+  await expect(form.getByText("Thinking mode", { exact: true })).toBeVisible();
+  await form
     .getByRole("combobox", { name: "Default model", exact: true })
     .click();
   await page.getByRole("option", { name: "Plain model", exact: true }).click();
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toBeHidden();
   expect(saved).toMatchObject({
     model: "plain",
     thinking_enabled: null,
@@ -166,30 +157,26 @@ test("stale reasoning values are visible and can be explicitly cleared", async (
     }
     return route.fulfill({ json: agent });
   });
-  await page.goto("/workspace/agents");
-  await page
-    .getByRole("button", { name: "Agent settings", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog");
-  const thinking = dialog.getByRole("combobox", {
+  const form = await openAgentForm(page, "test-agent");
+  const thinking = form.getByRole("combobox", {
     name: "Thinking mode",
     exact: true,
   });
-  const effort = dialog.getByRole("combobox", {
+  const effort = form.getByRole("combobox", {
     name: "Reasoning effort",
     exact: true,
   });
   await expect(thinking).toContainText("Off (not supported)");
   await expect(effort).toContainText("high (not supported)");
-  await expect(dialog.getByRole("alert")).toContainText(
+  await expect(form.getByRole("alert")).toContainText(
     "can prevent runs from starting",
   );
   await thinking.click();
   await page.getByRole("option", { name: "Inherit", exact: true }).click();
   await effort.click();
   await page.getByRole("option", { name: "Inherit", exact: true }).click();
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toBeHidden();
   expect(saved).toMatchObject({
     thinking_enabled: null,
     reasoning_effort: null,
@@ -234,37 +221,31 @@ for (const state of ["pending", "failed"] as const) {
       return route.fulfill({ json: agent });
     });
     try {
-      await page.goto("/workspace/agents", { waitUntil: "domcontentloaded" });
-      await page
-        .getByRole("button", { name: "Agent settings", exact: true })
-        .click();
-      const dialog = page.getByRole("dialog");
+      const form = await openAgentForm(page, "test-agent");
       if (state === "failed")
         await expect.poll(() => responses).toBeGreaterThanOrEqual(2);
-      await dialog
+      await form
         .getByRole("combobox", { name: "Default model", exact: true })
         .click();
       await page
         .getByRole("option", { name: "Use global default", exact: true })
         .click();
       await expect(
-        dialog.getByRole("button", { name: "Save", exact: true }),
+        form.getByRole("button", { name: "Save", exact: true }),
       ).toBeDisabled();
-      await expect(dialog.getByRole("status")).toContainText(
+      await expect(form.getByRole("status")).toContainText(
         "Load the selected model before saving",
       );
       expect(saved).toBeUndefined();
       ready = true;
       if (state === "pending") release();
       else
-        await dialog
-          .getByRole("button", { name: "Retry", exact: true })
-          .click();
+        await form.getByRole("button", { name: "Retry", exact: true }).click();
       await expect(
-        dialog.getByRole("button", { name: "Save", exact: true }),
+        form.getByRole("button", { name: "Save", exact: true }),
       ).toBeEnabled();
-      await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(dialog).toBeHidden();
+      await form.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(form).toBeHidden();
       expect(saved).toMatchObject({
         model: null,
         thinking_enabled: null,

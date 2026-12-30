@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
+import { WORK_BOARD_QUERY_KEY } from "@/core/work-board/hooks";
+
 import {
-  createAgent,
-  deleteAgent,
   fetchAgentsApiEnabled,
+  getAgent,
   importAgentPackage,
   listAgentCatalog,
   listAgentToolGroups,
-  updateAgent,
 } from "./api";
 import {
   AGENT_PINS_CHANGED_EVENT,
@@ -22,7 +22,6 @@ import {
   resolveAgentsApiEnabled,
   writeCachedAgentsApiEnabled,
 } from "./feature-cache";
-import type { CreateAgentRequest, UpdateAgentRequest } from "./types";
 
 export function useAgentsApiEnabled() {
   const { data, isPending } = useQuery({
@@ -139,18 +138,37 @@ export function useAgent(name: string | null | undefined) {
   return { agent: data ?? null, isLoading, error };
 }
 
-export function useCreateAgent() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (request: CreateAgentRequest) => createAgent(request),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
-    },
+/**
+ * One agent with its instructions, read anew for its form: a cached copy could
+ * put back what somebody changed since.
+ */
+export function useAgentDefinition(name: string) {
+  const query = useQuery({
+    queryKey: ["agents", "definition", name],
+    queryFn: () => getAgent(name),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    retry: false,
   });
+  return {
+    agent: query.isFetchedAfterMount ? (query.data ?? null) : null,
+    isLoading: !query.isFetchedAfterMount,
+    error: query.error,
+  };
+}
+
+/** Load the lists again that name an agent: the catalog, the roster and the teams. */
+export function useRefreshAgents() {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["agents"] });
+    void queryClient.invalidateQueries({ queryKey: WORK_BOARD_QUERY_KEY });
+  }, [queryClient]);
 }
 
 export function useImportAgentPackage() {
-  const queryClient = useQueryClient();
+  const refresh = useRefreshAgents();
   return useMutation({
     mutationFn: ({
       agentPackage,
@@ -159,35 +177,6 @@ export function useImportAgentPackage() {
       agentPackage: unknown;
       name?: string;
     }) => importAgentPackage(agentPackage, name),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
-    },
-  });
-}
-
-export function useUpdateAgent() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      name,
-      request,
-    }: {
-      name: string;
-      request: UpdateAgentRequest;
-    }) => updateAgent(name, request),
-    onSuccess: (_data, { name }) => {
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
-      void queryClient.invalidateQueries({ queryKey: ["agents", name] });
-    },
-  });
-}
-
-export function useDeleteAgent() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) => deleteAgent(name),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
-    },
+    onSuccess: refresh,
   });
 }

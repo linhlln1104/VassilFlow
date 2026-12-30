@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 
-import { AgentSettingsDialog } from "@/components/workspace/agents/agent-settings-dialog";
+import { AgentForm } from "@/components/workspace/agents/agent-form";
 import type { Agent } from "@/core/agents";
 import { enUS } from "@/core/i18n/locales/en-US";
 import type { KnowledgeScopeSnapshot } from "@/core/knowledge";
@@ -17,13 +17,25 @@ import type { KnowledgeScopeSnapshot } from "@/core/knowledge";
 const { mutateAsync } = rs.hoisted(() => ({
   mutateAsync: rs.fn().mockResolvedValue({}),
 }));
-rs.mock("@/core/agents", () => ({
+rs.mock("next/navigation", () => ({ useRouter: () => ({ push: rs.fn() }) }));
+rs.mock("@/core/agents/api", () => ({
+  updateAgent: (name: string, request: unknown) =>
+    mutateAsync({ name, request }) as Promise<unknown>,
+}));
+rs.mock("@/core/agents/hooks", () => ({
+  useAgents: () => ({ agents: [], isLoading: false }),
+  useRefreshAgents: () => rs.fn(),
   useAgentToolGroups: () => ({
     toolGroups: ["web", "knowledge", "file:read"],
     isLoading: false,
     error: null,
   }),
-  useUpdateAgent: () => ({ mutateAsync, isPending: false }),
+}));
+rs.mock("@/core/features/hooks", () => ({
+  useWorkBoardFeature: () => ({ enabled: false, isLoading: false }),
+}));
+rs.mock("@/core/work-board/hooks", () => ({
+  useAgentTeams: () => ({ data: [] }),
 }));
 rs.mock("@/core/features", () => ({
   useKnowledgeBaseEnabled: () => ({ scopeSelectionEnabled: true }),
@@ -71,10 +83,7 @@ function renderSettings(value: Agent) {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
   }
-  return render(
-    <AgentSettingsDialog agent={value} open onOpenChange={rs.fn()} />,
-    { wrapper: Wrapper },
-  );
+  return render(<AgentForm agent={value} saved />, { wrapper: Wrapper });
 }
 
 async function saveRequest() {
@@ -130,14 +139,13 @@ describe("tool access and default knowledge", () => {
   it("preserves concurrent defaults on a rename-only save", async () => {
     const { rerender } = renderSettings(agent);
     rerender(
-      <AgentSettingsDialog
+      <AgentForm
         agent={{
           ...agent,
           tool_groups: ["web"],
           knowledge_scope: { version: 1, mode: "disabled" },
         }}
-        open
-        onOpenChange={rs.fn()}
+        saved
       />,
     );
     fireEvent.change(screen.getByLabelText("Display name"), {
@@ -217,13 +225,7 @@ describe("tool access and default knowledge", () => {
       knowledge_scope: null,
     });
     fireEvent.click(screen.getByLabelText("knowledge"));
-    rerender(
-      <AgentSettingsDialog
-        agent={{ ...agent, knowledge_scope: null }}
-        open
-        onOpenChange={rs.fn()}
-      />,
-    );
+    rerender(<AgentForm agent={{ ...agent, knowledge_scope: null }} saved />);
 
     const trigger = screen.getByTestId("knowledge-scope-trigger");
     expect((trigger as HTMLButtonElement).disabled).toBe(false);

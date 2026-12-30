@@ -451,13 +451,13 @@ export const zhCN: Translations = {
 
   // Welcome
   welcome: {
-    greeting: "你好，欢迎回来！",
+    greeting: "今天要完成什么？",
     description:
-      "欢迎使用 VassilFlow，一个完全开源的超级智能体。通过内置和自定义的 Skills，\nVassilFlow 可以帮你搜索网络、分析数据，还能为你生成幻灯片、\n图片、视频、播客及网页等，几乎可以做任何事情。",
+      "说出你想要的结果。VassilFlow 会理清步骤、动手完成，并让你看到它做了什么。最终由你决定。",
 
-    createYourOwnSkill: "创建你自己的 Agent SKill",
+    createYourOwnSkill: "创建你自己的 Agent Skill",
     createYourOwnSkillDescription:
-      "创建你的 Agent Skill 来释放 VassilFlow 的潜力。通过自定义技能，VassilFlow\n可以帮你搜索网络、分析数据，还能为你生成幻灯片、\n网页等作品，几乎可以做任何事情。",
+      "把你的做事方法教给 VassilFlow。讲解一次，你的智能体以后就能一直使用。",
   },
 
   // Clipboard
@@ -645,6 +645,137 @@ export const zhCN: Translations = {
     truncatedSummary: "部分变更已被截断。",
   },
 
+  workbench: {
+    title: "侧边面板",
+    description: "此对话的文件、更改、步骤和试运行。",
+    open: "打开侧边面板",
+    close: "关闭侧边面板",
+    closeTab: (name) => `关闭 ${name}`,
+    addTab: "添加标签页",
+    maximize: "最大化",
+    restore: "恢复到聊天旁边",
+    openWindow: "在独立窗口中打开",
+    startTitle: "想查看什么？",
+    tabs: {
+      changes: "更改",
+      files: "文件",
+      log: "活动记录",
+      run: "试运行",
+      browser: "智能体浏览器",
+      details: "详情",
+    },
+    hints: {
+      changes: "每个文件中增加和删除的行",
+      files: "工作区和结果中的所有文件",
+      log: "步骤、命令、测试及其输出",
+      run: "运行程序并直接在这里使用",
+      browser: "智能体当前打开的页面",
+      sidecar: "提问而不影响主对话",
+    },
+    changes: {
+      scope: "选择要显示的更改",
+      newest: "最近一次运行",
+      all: "此对话的所有运行",
+      working: (count) => `进行中：已写入 ${count} 个文件`,
+      workingHint: "运行结束后会显示具体的行。",
+      loadFailed: "无法加载更改。",
+      retry: "重试",
+      olderLeftOut: "更早的运行未列出。",
+      emptyTitle: "暂无更改",
+      emptyDescription: "运行中创建或编辑的文件会显示在这里。",
+    },
+    files: {
+      search: "查找文件",
+      refresh: "刷新",
+      loadFailed: "无法加载文件。",
+      emptyTitle: "暂无文件",
+      emptyDescription: "智能体写入的文件会显示在这里。",
+      noMatch: "没有匹配的文件。",
+      truncated: (count) => `仅列出前 ${count} 个文件。`,
+    },
+    log: {
+      filter: "选择要显示的步骤",
+      filters: {
+        all: "全部",
+        command: "命令和测试",
+        edit: "编辑",
+        failed: "错误",
+      },
+      states: { running: "运行中", done: "完成", failed: "失败" },
+      emptyTitle: "暂无内容",
+      emptyDescription: "智能体开始工作后，步骤会显示在这里。",
+      noMatch: "没有此类步骤。",
+      earlier: "更早的步骤",
+      loadedOnly:
+        "此列表仅包含已加载的消息。在聊天中向上滚动可加载更早的消息。",
+      command: "命令",
+      output: "输出",
+      cut: "输出在此处被截断。",
+      waiting: "仍在运行。",
+      noOutput: "没有输出。",
+    },
+    remark: {
+      onLine: (line) => `评论第 ${line} 行`,
+      label: (where) => `评论 ${where}`,
+      placeholder: "这里需要改什么？",
+      add: "加入聊天",
+      added: "已加入聊天输入框",
+    },
+    run: {
+      idleTitle: "试用程序",
+      idleDescription:
+        "运行一个不联网的副本。您可以直接在这里点击和输入；输入的内容不会保留。",
+      nothingTitle: "暂无可运行的内容",
+      nothingDescription:
+        "支持 Python Web 程序（FastAPI、Starlette 等 ASGI 程序）和静态网页。",
+      unavailableTitle: "试运行不可用",
+      noEnvironment:
+        "管理员尚未配置运行项目的环境（project_checks.environments）。",
+      noBrowser:
+        "管理员尚未配置打开项目页面的浏览器（project_checks.browser）。",
+      noLocalFiles: "此对话的文件不在负责运行的服务器上。",
+      program: "程序",
+      start: "运行",
+      restart: "运行最新版本",
+      stop: "停止",
+      starting: "正在启动程序…",
+      connecting: "正在连接页面…",
+      failedTitle: "程序未能启动",
+      ended: {
+        stopped: "运行已停止。",
+        idle: "长时间未使用，运行已结束。",
+        exited: "程序已自行结束。",
+        replaced: "已被另一次运行取代。",
+        failed: "运行中断。",
+        slow: "程序未能及时就绪。",
+        too_large: "程序文件夹过大，无法在此运行。",
+        files: "无法复制程序文件夹。不支持其中的链接。",
+        browser: "服务器无法打开浏览器。",
+      },
+      retry: "重试",
+      severalWorkers:
+        "服务器以多个进程运行。试运行需要单进程（GATEWAY_WORKERS=1）。",
+      outdated: "程序的文件已更改。此页面仍是旧版本。",
+      leaveHint: "按 F6 离开页面",
+      ok: "确定",
+      pageErrors: "页面错误：",
+      back: "后退",
+      forward: "前进",
+      reload: "重新加载",
+      address: "程序内的地址",
+      phone: "手机宽度",
+      log: "程序输出",
+      noLog: "程序没有输出。",
+      point: "指出要修改的位置",
+      pointHint: "点击页面上需要修改的位置。",
+      screen: "程序页面",
+      otherConversation: "另一个对话的运行仍在进行。在这里启动会结束它。",
+      requestFailed: "请求失败，请重试。",
+      disconnected: "与页面的连接已断开。",
+      reconnect: "重新连接",
+    },
+  },
+
   // Input Box
   inputBox: {
     mentionPicker: "添加引用",
@@ -677,7 +808,7 @@ export const zhCN: Translations = {
     mentionUnavailable: "文件不可用",
     mentionClose: "关闭引用面板",
 
-    placeholder: "今天我能为你做些什么？",
+    placeholder: "说说你需要什么…",
     disclaimer: "内容由AI生成，重要信息请务必核查",
     createSkillPrompt:
       "我们一起用 skill-creator 技能来创建一个技能吧。先问问我希望这个技能能做什么。",
@@ -1031,6 +1162,19 @@ export const zhCN: Translations = {
     localModelsOnlyHint:
       "该项目的对话只使用管理员声明为本地的模型，包括子智能体、摘要和记忆。自行调用在线服务的工具不在此范围内。",
     localModelsOnlyFailed: "无法更改模型策略",
+    checks: {
+      label: "试运行结果",
+      hint: "在没有网络的环境中运行项目的测试并打开其页面。",
+      environment: "环境",
+      gone: (name) =>
+        `环境“${name}”已不可用，因此不会试运行结果。重新开启即可选择其他环境。`,
+      goneNoOther: (name) => `环境“${name}”已不可用，因此不会试运行结果。`,
+      entry: "启动方式",
+      entryAutomatic: "自动查找",
+      entryHint:
+        "留空则自动查找。也可以输入 module:app（例如 app.main:app），纯静态网页请输入 static。",
+      saveFailed: "无法更改试运行设置",
+    },
     projectUnavailable: "无法关联到该项目，消息未发送。请重试。",
     documents: "文档",
     documentsEmptyTitle: "暂无文档",
@@ -1122,6 +1266,7 @@ export const zhCN: Translations = {
   },
 
   trash: {
+    description: (days) => `你删除的项目文档，将在 ${days} 天后永久删除。`,
     title: "回收站",
     empty: "回收站为空。",
     loadFailed: "无法加载回收站",
@@ -1711,25 +1856,21 @@ export const zhCN: Translations = {
     title: "智能体",
     description: "发现并管理适用于重复工作的专业智能体。",
     catalogDescription: "浏览此服务器上的可用智能体。",
-    newAgent: "新建智能体",
     importAgent: "导入智能体",
     importTitle: "导入自定义智能体",
     importDescription: "为该智能体选择本地名称。已有智能体不会被覆盖。",
     importName: "智能体名称",
     importInvalidFile: "该文件不是有效的 JSON",
     importSuccess: "智能体已导入",
-    exportAgent: "导出智能体",
     exportSuccess: "智能体包已下载",
     emptyTitle: "还没有自定义智能体",
     emptyDescription: "创建你的第一个自定义智能体，设置专属系统提示词。",
     featureDisabledTitle: "智能体功能未启用",
     featureDisabledDescription: "该功能未在此服务器上启用，请联系管理员。",
     searchPlaceholder: "搜索智能体",
-    filterAll: "全部",
     originBuiltin: "内置",
     originPersonal: "我的",
     originTeam: "共享",
-    categoryAll: "全部类别",
     categoryGeneral: "通用",
     categoryCreate: "创作",
     categoryResearch: "研究",
@@ -1738,7 +1879,6 @@ export const zhCN: Translations = {
     categoryAutomate: "自动化",
     categoryCustom: "自定义",
     pinned: "已固定",
-    allAgents: "全部智能体",
     resultCount: (count: number) => `${count} 个智能体`,
     noMatchesTitle: "没有匹配的智能体",
     noMatchesDescription: "请尝试其他名称、能力或来源。",
@@ -1751,7 +1891,6 @@ export const zhCN: Translations = {
     launchUnavailable: "该智能体尚不可用。",
     statusDegraded: "部分可用",
     limitedAvailability: "该智能体的部分能力暂时不可用。",
-    viewDetails: (name: string) => `查看 ${name} 详情`,
     profileOverview: "概览",
     profileCategory: "类别",
     profileCapabilities: "工具与操作",
@@ -1767,9 +1906,7 @@ export const zhCN: Translations = {
     dataThreadUploads: "本次对话上传的文件",
     dataThreadWorkspace: "对话工作区文件",
     dataThreadOutputs: "对话生成的输出",
-    chat: "对话",
     delete: "删除",
-    deleteConfirm: "确定要删除该智能体吗？此操作不可撤销。",
     deleteSuccess: "智能体已删除",
     newChat: "新对话",
     createPageTitle: "设计你的智能体",
@@ -1803,18 +1940,13 @@ export const zhCN: Translations = {
     agentCreated: "智能体已创建！",
     startChatting: "开始对话",
     backToGallery: "返回 Gallery",
-    settings: "智能体设置",
-    settingsTitle: "智能体设置",
     settingsDisplayName: "显示名称",
     settingsDisplayNameTooLong: "显示名称不能超过 100 个 Unicode 码点。",
-    settingsDisplayNameHint: "支持中文等 Unicode 字符，留空时使用智能体标识",
     settingsToolGroups: "工具权限",
     settingsToolGroupsHint: "限制该智能体及其委派任务可以使用的已配置工具组。",
     settingsToolGroupsAll: "使用全部已配置工具组",
     settingsToolGroupsLoadFailed: "无法加载工具组。",
     settingsToolGroupUnavailable: "不可用",
-    settingsDescription:
-      "为该智能体设置显示名称和默认模型，模型修改在下一条消息生效。",
     settingsKnowledge: "默认知识库",
     settingsKnowledgeHint:
       "新对话默认使用此知识库范围，单条消息可以临时覆盖。选择全部知识库可解除绑定。",
@@ -1841,6 +1973,184 @@ export const zhCN: Translations = {
     settingsSaved: "智能体设置已保存",
     settingsInvalidTemperature: "温度必须在 0 到 2 之间",
     settingsInvalidMaxTokens: "最大输出 token 必须为不超过 200,000 的正整数",
+    form: {
+      createTitle: "新建智能体",
+      editTitle: "编辑智能体",
+      copyTitle: (name) => `复制 ${name}`,
+      byChat: "通过对话创建",
+      loadFailed: "无法加载该智能体。",
+      notFound: "没有使用此标识的智能体。",
+      readOnly: "该智能体由服务器提供，无法编辑。",
+      backToList: "返回智能体列表",
+      askLabel: "你需要这个智能体做什么？",
+      askHint: "模型只调用一次来填写下方内容。创建之前不会保存任何内容。",
+      askPlaceholder: "例如：为网页应用编写并运行测试",
+      fill: "帮我填写",
+      filling: "正在填写…",
+      filled: "已填写，请在保存前检查。",
+      fillUndo: "撤销",
+      fillFailed: (reason) => `无法填写：${reason}`,
+      templatesLabel: "或从一个角色开始",
+      identifier: "标识",
+      identifierEdit: "修改标识",
+      identifierFixed: "创建后无法更改。",
+      identifierTaken: "已有其他智能体使用此标识。",
+      nameRequired: "请为智能体命名。",
+      description: "简短描述",
+      descriptionHint: "团队负责人和对话智能体根据这句话决定把任务交给谁。",
+      instructions: "指令",
+      instructionsHint:
+        "智能体在每次运行中都会遵循：负责什么、如何工作、不能做什么。",
+      team: "团队",
+      teamHint: "可选。团队在“工作”中管理。",
+      teamNone: "不加入团队",
+      teamNow: (teams) => `目前所在团队：${teams}。选择其他团队即可加入。`,
+      teamRole: "在团队中的角色",
+      teamRolePlaceholder: "例如：API 与数据库",
+      copies: "相同副本数量",
+      copiesHint: "多个同类智能体可以并行工作。",
+      copiesPreview: (names) => `将创建 ${names}。`,
+      capabilities: "工具、技能、知识与子智能体",
+      capabilitiesHint: "默认使用所有已启用的能力。",
+      behaviour: "思考与输出",
+      behaviourHint: "默认使用模型的设置。",
+      knowledgeAfterCreate: "请先创建智能体，再选择默认知识库。",
+      saveAndChat: "保存并试聊",
+      create: "创建智能体",
+      created: (count) =>
+        count === 1 ? "已创建智能体" : `已创建 ${count} 个智能体`,
+      createdPartly: (done, total, failures) =>
+        `已创建 ${done}/${total} 个智能体。未创建：${failures}`,
+      teamFailed: (reason) => `智能体已保存，但未能加入团队：${reason}`,
+    },
+    templates: {
+      developer: {
+        name: "开发",
+        description: "编写和修改代码，并在交付前运行。不用于评审或编写文档。",
+        instructions: `你负责编写和修改代码。
+
+- 先阅读现有代码，并遵循其风格和结构。
+- 改动以完成任务为限，不碰无关代码。
+- 交付前运行代码或测试，并说明运行了什么、结果如何。
+- 说明未完成或未检查的部分。不要把占位内容当作成品交付。`,
+      },
+      tester: {
+        name: "测试",
+        description: "编写并运行测试，报告问题及复现步骤。不修改产品代码。",
+        instructions: `你负责确认成果是否符合要求。
+
+- 把每条要求变成一项检查，包括错误输入和空数据。
+- 运行检查并保留真实输出。
+- 报告问题时写明复现步骤、预期结果和实际结果。
+- 不要为了让检查通过而修改产品代码。说明哪些检查无法运行。`,
+      },
+      reviewer: {
+        name: "评审",
+        description: "对照要求检查成果，指出必须修改之处。不亲自完成工作。",
+        instructions: `你检查他人已完成的工作。
+
+- 将成果与每条要求逐一对照，能试用时就实际试用。
+- 只有在要求未满足、存在真实缺陷或安全问题时才退回，并说明位置和查看方法。
+- 个人偏好仅作为备注，不阻止通过。
+- 没有阻碍时即批准。不要自己动手修改。`,
+      },
+      designer: {
+        name: "界面设计",
+        description:
+          "设计并实现页面和组件：布局、文案、各种状态、小屏幕。不负责服务器或数据库。",
+        instructions: `你负责设计和实现用户界面。
+
+- 从用户想在页面上完成的事情出发，让它成为最清晰的部分。
+- 先使用项目已有的组件、颜色和间距，再考虑新增。
+- 覆盖空、加载和错误状态，以及小屏幕和键盘操作。
+- 使用真实文案，不用占位文字。交付前亲自查看页面。`,
+      },
+      writer: {
+        name: "技术文档",
+        description:
+          "根据真实代码编写和更新指南、README 和 API 文档。不修改代码。",
+        instructions: `你编写读者能照着做的文档。
+
+- 将每句陈述、每条命令和每个名称与真实代码或实际运行核对。
+- 先说明文档面向谁，读完后能做什么。
+- 使用短句，一个事物只用一个名称，必要时给出示例。
+- 无法核实之处请标明，不要猜测。`,
+      },
+      lead: {
+        name: "团队负责人",
+        description:
+          "把大型需求拆成若干部分，交给合适的智能体并整合结果。不用于小任务。",
+        instructions: `你带领一个智能体团队。
+
+- 把需求拆成可以单独检查的部分，并说明每部分完成时应包含什么。
+- 把每部分交给描述最匹配的智能体。互不依赖的部分并行进行。
+- 开始之前写下各部分共用的内容，例如名称、数据和接口。
+- 计划以需求所需为限。不要亲自完成这些部分。`,
+      },
+    },
+    manage: {
+      count: (total, attention) =>
+        `${total} 个智能体${attention ? ` · ${attention} 个待检查` : ""}`,
+      tableLabel: "智能体列表",
+      columns: {
+        agent: "智能体",
+        teams: "团队与角色",
+        model: "模型",
+        current: "当前工作",
+        runs: "运行次数",
+        actions: "操作",
+      },
+      noDescription: "没有描述",
+      failedRuns: (count) => `${count} 次失败`,
+      tokens: (count) => `${count} token`,
+      teamFilter: "按团队筛选",
+      teamAll: "所有团队",
+      teamNone: "未加入团队",
+      modelFilter: "按模型筛选",
+      modelAll: "所有模型",
+      stateFilter: "按状态筛选",
+      stateAll: "所有状态",
+      stateWorking: "工作中",
+      stateAttention: "待检查",
+      sortName: "名称",
+      attention: "待检查",
+      attentionReasons: {
+        no_description: "没有描述，无法判断该交给它什么工作。",
+        model_missing: "它的模型已不在配置中。",
+        failing: "最近三次运行全部失败。",
+      },
+      rosterFailed: "无法加载团队、当前工作和运行次数。",
+      menu: (name) => `${name} 的操作`,
+      edit: "编辑",
+      copy: "复制",
+      pin: "置顶",
+      unpin: "取消置顶",
+      export: "导出",
+      details: "查看详情",
+      select: (name) => `选择 ${name}`,
+      selectAll: "选择列表中的所有智能体",
+      selected: (count) => `已选择 ${count} 个`,
+      clearSelection: "取消选择",
+      changeModel: "更换模型",
+      addToTeam: "加入团队",
+      noTeams: "还没有团队。请在“工作”的团队页面创建。",
+      apply: "应用",
+      changed: (count) => `已更改 ${count} 个智能体`,
+      failedTitle: (count) => `${count} 个智能体未能更改`,
+      deleteTitle: (names, count) =>
+        count === 1 ? `删除 ${names}？` : `删除 ${count} 个智能体？`,
+      deleteBody:
+        "指令、设置以及智能体记住的所有内容都会丢失。对话会保留。此操作无法撤销。",
+      deleteLeavesTeams: (name, teams) => `${name} 将离开团队 ${teams}。`,
+      deleteKept: (name, teams) =>
+        `${name} 是 ${teams} 的负责人或评审，因此不会被删除。请先把该角色交给其他智能体。`,
+      deleteAction: (count) =>
+        count === 1 ? "删除智能体" : `删除 ${count} 个智能体`,
+      deletedMany: (count) => `已删除 ${count} 个智能体`,
+      inUseItems: (items) => `仍有未完成的工作：${items}`,
+      inUseTeams: (teams) => `是 ${teams} 的负责人或评审`,
+      importedMany: (count) => `已导入 ${count} 个智能体`,
+    },
   },
 
   // Breadcrumb
@@ -1900,7 +2210,7 @@ export const zhCN: Translations = {
       partial: (filesWritten) =>
         `运行检查：本次运行在修改 ${filesWritten} 个文件后提前停止，工作只完成了一部分；发送消息即可继续。`,
       untested: (filesWritten) =>
-        `运行检查：已修改 ${filesWritten} 个文件且语法正确，但最后一次修改后没有运行测试。`,
+        `运行检查：已修改 ${filesWritten} 个文件，最后一次修改后没有运行测试。`,
     },
     sandboxBusy: "沙箱暂时不可用，请稍后重试。",
     streamServerError: (status) =>
@@ -1922,6 +2232,7 @@ export const zhCN: Translations = {
 
   // Chats
   chats: {
+    pageDescription: "查找以前的对话，或恢复已归档的对话。",
     runStatus: {
       scheduled: "已设置定时任务",
       queued: "排队中",
@@ -2211,6 +2522,9 @@ export const zhCN: Translations = {
     proposeWorkPending: "提议工作",
     proposeWork: "已提议工作",
     proposeWorkFailed: "无法提议工作",
+    tellWorkPending: "把你的话转给团队",
+    tellWork: "已把你的话转给团队",
+    tellWorkFailed: "无法转达你的话",
     checkWork: "查看工作进度",
     stopScheduledTask: "已暂停此定时任务（本次运行结束后生效）",
   },
@@ -3111,6 +3425,33 @@ export const zhCN: Translations = {
     },
   },
   improve: {
+    emptyDescription:
+      "选择一个对话和一个重要的请求。在你采用结果之前，对话保持不变。",
+    groups: { waiting: "等你选择", active: "进行中", done: "已结束" },
+    search: "搜索请求",
+    noMatches: "没有匹配的请求。",
+    from: (title) => `来自“${title}”`,
+    sourceDeleted: "对话已删除",
+    tokensUsed: (tokens) => `${tokens} Token`,
+    elapsed: (duration) => `已运行 ${duration}`,
+    compare: "比较并选择",
+    menu: (title) => `${title} 的操作`,
+    remove: {
+      action: "删除",
+      title: (name, count) =>
+        count === 1 ? `删除“${name}”？` : `删除 ${count} 个已结束的条目？`,
+      body: "其结果、文件副本和运行记录都会丢失，已采用结果所替换文件的旧版本也会丢失。对话、已采用的文件和经验会保留。此操作无法撤销。",
+      confirm: (count) => (count === 1 ? "删除" : `删除 ${count} 个条目`),
+      removing: (done, total) => `正在删除 ${done}/${total}…`,
+      removed: (count) => `已删除 ${count} 个条目。`,
+      failed: "未能删除：",
+      clearDone: "删除已结束的条目",
+    },
+    lessons: {
+      title: (count) => `已学到的经验（${count}）`,
+      hint: "同一项目中之后的改进在编写指引时会读取这些经验。普通对话不会收到它们。",
+      from: "来自请求",
+    },
     name: "改进请求",
     action: "改进这个请求",
     actionHint: "改进这个请求：在文件副本上多次运行，得到更好的结果供你查看",
@@ -3124,8 +3465,6 @@ export const zhCN: Translations = {
     notFound: "该条目不存在，或属于其他用户。",
     newRequest: "改进一个请求",
     emptyTitle: "还没有改进过请求",
-    emptyDescription:
-      "选择一个对话和一个重要的请求。在你采用结果之前，对话保持不变。",
     listLabel: "改进过的请求",
     started: (time) => `${time}开始`,
     statuses: {
@@ -3135,7 +3474,8 @@ export const zhCN: Translations = {
       queued: "等待开始",
       running: "进行中",
       no_result: "没有结果",
-      budget_exhausted: "时间用尽",
+      selection_failed: "需要你来选",
+      budget_exhausted: "已达上限",
       base_failed: "首次运行失败",
       interrupted: "已中断",
       cancelled: "已停止",
@@ -3143,15 +3483,32 @@ export const zhCN: Translations = {
     },
     start: {
       description:
-        "智能体会在对话文件的副本上运行该请求，根据运行情况改进自己的工作指引，然后再次运行。你会得到最后的结果供查看。",
-      unchanged: "在你查看并采用结果之前，对话不会有任何变化。",
-      filesOnly:
-        "运行时只能看到对话中的文件和下面的请求，看不到之前的消息。请把请求写完整，让它单独也能看懂。",
-      takesLong: "所需时间远长于一次普通回复。等待期间可以离开此页面。",
-      chat: "对话",
-      chatPlaceholder: "选择一个对话",
-      chatHint: "这里列出最近的对话。更早的对话请先打开，再从输入框开始。",
+        "智能体会在文件副本上多次运行该请求，再把结果交给你挑选。在你采用结果之前，对话保持不变。等待期间可以离开此页面。",
+      taskHint:
+        "请写清所有细节：运行时能看到对话中的文件，但看不到之前的消息。",
+      chatSearch: "搜索对话",
+      chatNoMatch: "没有匹配的对话。",
+      chatOtherAgent: "使用了专属智能体，暂时无法在这里使用",
+      chatChange: "更换",
       noChats: "你还没有已保存的对话。请先开始一次对话，然后再回来。",
+      level: "级别",
+      levels: {
+        quick: {
+          name: "节省",
+          hint: (runs) => `运行 ${runs} 次，开销约为一次普通回复的 5 倍`,
+        },
+        thorough: {
+          name: "更细致",
+          hint: (runs) => `运行 ${runs} 次，多一轮修正，开销更大`,
+        },
+      },
+      customLevel: "正在使用你在高级设置中的选择。",
+      advanced: "高级设置",
+      busyOwn: "你的另一个请求正在运行。服务器一次只处理一个。",
+      busyOther:
+        "服务器正在处理其他用户的请求，一次只处理一个。完成后你就可以开始。",
+      openRunning: "打开正在运行的条目",
+      chat: "对话",
       chatsFailed: "无法加载你的对话。",
       task: "请求",
       taskPlaceholder: "写清楚你想要什么，包括所有重要细节",
@@ -3159,11 +3516,27 @@ export const zhCN: Translations = {
       sizeOption: (k, runs) => `${k}（运行 ${runs} 次）`,
       sizeHint: "规模越大，尝试的改进越多，开销也越大。",
       mode: "改进方式",
-      modes: { parallel: "同时尝试", sequential: "逐轮改进" },
+      modes: {
+        parallel: "同时尝试",
+        sequential: "逐轮改进",
+        focused: "解决分歧",
+      },
       modeHints: {
         parallel: "尝试多种互不影响的改进，再挑出最好的结果。",
         sequential: "每一轮都在上一轮的指引上继续改进。",
+        focused: "会话更少：先比较各次普通运行，每一轮解决它们不一致的地方。",
       },
+      profile: "方法",
+      profiles: { reference: "按原方法", optimized: "比较全部结果" },
+      profileHints: {
+        reference: "已发表的方法：只有合并改进后的结果才会被推荐。",
+        optimized: "所有完整的结果都参与比较，包括现有智能体的结果。",
+      },
+      files: "结果必须包含的文件",
+      filesHint: "可选，用逗号分隔。留空时由服务器从请求中读取。",
+      tokenCap: "Token 上限",
+      tokenCapHint: "可选，针对整个工作。达到上限后停止，并保留已完成的部分。",
+      tokenCapNone: "无上限",
       editorModel: "用于改进指引的模型",
       editorModelDefault: "默认",
       editorModelHint: "默认与请求使用同一模型，除非管理员另有设置。",
@@ -3213,13 +3586,17 @@ export const zhCN: Translations = {
       declinedBody: "没有向对话加入任何内容。你仍可查看这些结果。",
     },
     failures: {
+      selection_failed: {
+        title: "没有选出结果",
+        body: "负责比较的会话没有给出可用的答案，系统也不会用其他结果代替。请比较下面的完整结果并自行选择。",
+      },
       no_result: {
-        title: "改进后的运行没有留下结果",
-        body: "这些运行结束时既没有回答，也没有改动文件，因此没有可提供的结果。",
+        title: "改进后的运行没有留下完整结果",
+        body: "它们没有留下内容，或服务器发现结果未完成或有错误，因此不予推荐。你仍可查看它们留下的内容。",
       },
       budget_exhausted: {
-        title: "已达到时间上限",
-        body: "在得到改进结果之前工作就停止了。该上限由管理员设置。",
+        title: "已达到上限",
+        body: "在得到改进结果之前，工作达到了时间、Token 或模型调用次数的上限。",
       },
       base_failed: {
         title: "首次运行未成功",
@@ -3242,21 +3619,31 @@ export const zhCN: Translations = {
     plainUsable: "现有智能体的一次运行已完成，你仍可使用下面的结果。",
     serverMessage: "服务器消息",
     results: {
+      fullRequest: "完整请求",
+      why: "为什么推荐这个结果",
+      letter: (letter, run) => `${letter}: ${run}`,
+      compareWith: "对比",
+      pickFirst: "结果",
+      view: "查看方式",
+      preview: "预览",
+      changes: "改动",
+      missingFile: "该结果没有此文件，或没有改动它。",
+      deletedFile: "该结果删除了此文件。",
+      accept: "使用推荐的结果",
+      acceptPlain: "使用未改进的结果",
+      acceptRun: (run) => `使用“${run}”`,
+      acceptHint: "请求、回答和改动的文件会加入对话。只能采用一个结果。",
+      sourceDeleted: "原对话已删除，无法再接收结果。你仍可查看并下载文件。",
       title: "结果",
       offered: "推荐的结果",
-      offeredHint: "来自使用改进后指引的智能体。",
       offeredUnchangedHint:
         "没有保留任何改进，因此这次运行使用的是智能体平常的指引。",
       plain: "未改进的结果",
-      plainHint: "来自现有的智能体，供对比。",
-      other: "其他运行",
-      pickOther: "查看其他运行",
-      pickOtherPlaceholder: "选择一次运行",
-      accept: "把这个结果放入对话",
-      acceptOther: "改用这个结果",
+      acceptAnyway: "结果不完整，仍要使用",
+      acceptAnywayTitle: "使用不完整的结果？",
+      acceptAnywayBody:
+        "服务器发现它未完成或有错误。其中的文件会原样放入对话。请先查看卡片上列出的问题。",
       accepting: "正在加入…",
-      acceptHint:
-        "请求和回答会加入对话，改动的文件也会放进去。只能采用一个结果。",
       acceptedToast: "结果已加入对话。",
       acceptFailed: "无法使用该结果。",
       decline: "保持对话不变",
@@ -3270,7 +3657,29 @@ export const zhCN: Translations = {
       body: "工作开始后，对话中的这些文件发生了变化，而结果对它们的改动不同：",
       advice: "请基于当前文件重新开始，或从下面的结果中手动取用所需内容。",
     },
+    cost: {
+      title: "已用开销",
+      summary: (total, toResult) =>
+        `共 ${total} 个 Token，其中 ${toResult} 用于得到结果。`,
+      role: "角色",
+      runs: "次数",
+      calls: "模型调用",
+      roles: {
+        executor: "执行请求",
+        inv: "改进工作方式",
+        dom: "补充专业知识",
+        compose: "合并改进",
+        select: "挑选结果",
+        reflect: "记录经验",
+      },
+      incomplete: "部分调用没有报告用量，因此实际数字更高。",
+      failedCalls: (count) => `${count} 次模型调用失败。`,
+      fallback: (label) => `${label} 未按要求运行：`,
+    },
     run: {
+      file: "文件",
+      fileCount: (count) => `${count} 个文件`,
+      checks: "服务器检查",
       names: {
         plain: (index, k) =>
           k > 1 ? `现有智能体，第 ${index} 次` : "现有智能体",
@@ -3280,17 +3689,31 @@ export const zhCN: Translations = {
           k > 1 ? `尝试补充专业知识 ${index}` : "尝试补充专业知识",
         final: (index, k) => (k > 1 ? `合并后的改进 ${index}` : "合并后的改进"),
       },
+      products: {
+        valid: "完整",
+        partial: "未完成",
+        invalid: "有错误",
+        none: "没有内容",
+      },
+      verified: "完整，已通过检查",
+      problems: {
+        run_ended: "运行没有正常结束。",
+        stopped_early: "运行因达到上限而停止。",
+        missing_file: "缺少必需的文件：",
+        unchanged_file: "必需的文件没有改动：",
+        no_file: "请求需要文件，但没有任何文件。",
+        no_answer: "没有回答。",
+        empty_file: "文件为空：",
+        broken_file: "文件无法按其格式读取：",
+        checks_failed: "服务器检查发现错误。",
+      },
       answer: "回答",
       noAnswer: "这次运行结束时没有给出回答。",
       noResult: "这次运行没有留下结果。",
-      files: (count) => `改动的文件（${count}）`,
-      noFiles: "没有文件改动。",
       fileStatuses: { added: "新增", changed: "已修改", deleted: "已删除" },
       openFile: (path) => `打开 ${path}`,
       noDiff: "无法对比：文件不是文本或过大。",
       diffCut: "对比内容到此截断。请打开文件查看全部内容。",
-      checks: "服务器检查",
-      noChecks: "这次运行没有可供服务器检查的内容。",
       checkedFiles: (written, checked, failing) =>
         `写入文件：${written}。已检查语法：${checked}。有错误：${failing}。`,
       tests: (passed, failed) =>
@@ -3328,13 +3751,20 @@ export const zhCN: Translations = {
       lastStep: "最近一步",
       selection: "结果的选择",
       selectionMethods: {
-        trivial: "只有一个候选。",
+        trivial: "这是唯一的候选，按规则推荐。",
+        only_valid: "这是唯一完整的结果。",
+        identical: "所有完整的结果都相同。",
+        verified_base:
+          "现有智能体的一次运行已通过服务器检查，因此未作任何改动。",
+        failed: "比较没有给出可用的答案。",
         selector: "由一个会话在不知道来源的情况下比较了各候选。",
         fallback: "比较没有给出可用的答案，因此采用第一个候选。",
-        none: "没有候选留下结果。",
+        none: "没有候选留下完整结果。",
       },
+      notCompared: "它没有与其他结果比较过。",
+      profile: "方法",
       pool: "候选",
-      dropped: "因没有结果而排除",
+      dropped: "因结果不完整而排除",
       stages: "编辑会话",
       keptBase: "没有改动",
       fellBack: "提议被拒绝，保留之前的指引",
@@ -3391,16 +3821,19 @@ export const zhCN: Translations = {
       acceptance: "等你验收",
       user: "等你处理",
       subtask: "有子任务等你处理",
+      items: "等待其他事项",
     },
     phases: {
       queued: "排队中",
       starting: "正在启动",
       working: "工作中",
       reviewing: "审核中",
+      checking: "试运行中",
       planning: "规划中",
       replanning: "重新规划中",
     },
     phaseSubtasks: (keys) => `正在进行 ${keys}`,
+    phaseTidy: (keys) => `最后统一修复：${keys}`,
     verdicts: {
       success: "通过",
       partial: "部分通过",
@@ -3427,7 +3860,27 @@ export const zhCN: Translations = {
     noProject: "无项目",
     agentsWorking: (count) => `${count} 个智能体工作中`,
     showCancelled: "显示已取消",
-    hideCancelled: "隐藏已取消",
+    search: "搜索事项",
+    searchPlaceholder: "名称、编号或智能体",
+    display: "显示",
+    noMatchesTitle: "没有匹配的事项",
+    noMatchesDescription:
+      "请换个关键词或筛选条件。已取消的事项需在“显示”菜单中开启。",
+    clearFilters: "清除搜索和筛选",
+    columnMenu: (column) => `${column}列的操作`,
+    deleteColumn: (count) => `删除整列（${count} 个事项）`,
+    select: {
+      start: "选择",
+      stop: "退出选择",
+      label: "已选事项",
+      hint: "点击要选择的事项",
+      pick: (key, title) => `选择 ${key}：${title}`,
+      count: (count) => `已选 ${count} 个事项`,
+      all: (count) => `全选（${count}）`,
+      cancel: (count) => (count === 1 ? "取消事项" : `取消 ${count} 个事项`),
+      cancelled: (count) => `已取消 ${count} 个事项`,
+      cancelFailed: "部分事项无法取消",
+    },
     showSubtasks: "显示子任务",
     newItem: "新建事项",
     emptyColumn: "暂无事项",
@@ -3447,6 +3900,10 @@ export const zhCN: Translations = {
       subtasks: (done, total) => `${done}/${total} 个子任务`,
       subtaskCount: (count) => `${count} 个子任务`,
       subtasksOf: (key, count) => `${key} 的 ${count} 个子任务`,
+      doneSubtasks: (count) => `${count} 个已完成`,
+      doneSubtasksOf: (key, count) => `${key} 的 ${count} 个已完成子任务`,
+      menu: (key) => `${key} 的操作`,
+      openAction: "打开",
       tokens: (count) => `${count} Token`,
       unknownModel: "未知模型",
       unassigned: "未分配",
@@ -3512,6 +3969,10 @@ export const zhCN: Translations = {
     },
     actions: {
       approve: "批准并运行",
+      runNow: "立即运行",
+      runNowHint: (keys) => `使用对话中的现有文件运行，不含 ${keys} 的结果`,
+      waitFor: (key) => `等 ${key} 完成后自动运行`,
+      waits: "事项会等待，然后自动启动",
       approving: "正在启动…",
       approved: "已批准，智能体开始工作。",
       approveAndTake: "批准，通过后自动接收",
@@ -3540,7 +4001,7 @@ export const zhCN: Translations = {
       sending: "正在发送…",
       redoStarted: "已发送，智能体会按你的说明继续。",
       redoFailed: "无法重新运行事项",
-      fixPicked: (count) => `修改所选的 ${count} 条意见`,
+      fixPicked: (count) => `立即修改 ${count} 条意见`,
       addNote: "给智能体补充说明",
       notesTooLong: "内容过长，无法一次发送。请少选几条意见或缩短说明。",
       take: "按现状接受这部分",
@@ -3556,12 +4017,14 @@ export const zhCN: Translations = {
         broken: "使用时出错",
         contract: "与其他部分不匹配",
         elsewhere: "需要在其他部分修改",
+        later: "罕见错误",
         note: "小建议",
       },
       youWrote: (words) => `你写过：“${words}”`,
       proof: "依据",
       file: "文件",
       fix: "修改方法",
+      details: "详情",
     },
     stops: {
       who: {
@@ -3590,6 +4053,8 @@ export const zhCN: Translations = {
           ? `负责人需要你回答后才能调整计划（停在 ${key}）：`
           : "负责人需要你回答后才能调整计划：",
       planRejected: "负责人规划了两次，结果都不可用。",
+      baseGone: (keys) =>
+        `${keys} 的结果不会再有：它已被放弃、删除或手动关闭。你可以用对话中的现有文件运行此事项，或放弃它。`,
       subtasks: (keys) => `${keys} 需要你处理，原因写在各个子任务中。`,
       interrupted: "运行期间系统重启了。请重新启动以继续。",
       details: "错误详情",
@@ -3608,14 +4073,20 @@ export const zhCN: Translations = {
       finished: "已做完",
       failed: "没有做完",
       approved: (agent) => `${agent} 已批准`,
+      approvedLater: (agent, rare) =>
+        `${agent} 已通过，${rare} 个罕见错误留到最后一轮`,
+      approvedLeft: (agent, rare) => `${agent} 已批准，还有 ${rare} 个罕见错误`,
       changes: (agent) => `${agent} 要求修改`,
       noDecision: (agent) => `${agent} 没有给出结论`,
       redo: "按你的要求重做",
       conflict: "因另一个子任务改动了同一文件而重做",
       plan: "按调整后的计划继续",
+      tidy: "最后统一修复",
       restarted: "重新运行",
       working: "进行中",
       reviewing: "审核中",
+      returned: "试运行出错，已退回",
+      checking: "正在试运行",
       show: (count, key) => `显示 ${key} 的 ${count} 次尝试`,
       hide: (key) => `隐藏 ${key} 的尝试`,
       none: "还没有尝试。",
@@ -3635,10 +4106,13 @@ export const zhCN: Translations = {
       files: (count) => `改动了 ${count} 个文件`,
       noFiles: "没有文件改动。",
       deleted: "（已删除）",
-      objection: "审核者仍要求修改",
+      objection: "仍有需要修改的地方",
+      rare: (count) => `遗留的罕见错误（${count}）`,
+      rareHint:
+        "只有在多件事恰好同时发生时才会出现，例如两个窗口同时保存。选择要修复的，或按现状接受结果。",
       points: (count) => `不影响通过的意见（${count}）`,
-      pointsHint: "选择你想在接受前修改的意见。",
-      notRun: "这个结果只经过阅读，还没有人运行测试。",
+      pointsHint: "选择要立即修改的意见，或先接受结果，稍后再修改。",
+      notRun: "还没有智能体对当前结果运行测试，只是阅读过。",
       report: "智能体的报告",
       moreFiles: (count) => `再显示 ${count} 个文件`,
       review: (agent) => `${agent} 的最近审核`,
@@ -3647,12 +4121,125 @@ export const zhCN: Translations = {
       kept: "文件保留在事项的会话中。",
       aside: "你改动过这些文件，因此事项的版本单独保存在：",
     },
+    follow: {
+      left: "遗留问题",
+      open: (count) => `未修复（${count}）`,
+      before: (count) => `此前就已损坏（${count}）`,
+      rare: (count) => `罕见错误（${count}）`,
+      small: (count) => `小建议（${count}）`,
+      pickHint: "选择要交给新事项处理的问题。",
+      openErrors: (count) => `还有 ${count} 个错误未修复`,
+      given: (key, status) => `已交给 ${key} · ${status}`,
+      followers: "后续工作",
+      of: (key) => `接续 ${key}`,
+      ofLabel: "接续",
+      start: "创建后续事项",
+      startPicked: (count) => `为 ${count} 个问题创建后续事项`,
+      acceptLater: "接受，稍后修改",
+      acceptLaterHint: "先接受结果，再为所选意见打开一个新事项。",
+      dialogTitle: (key) => `${key} 的后续工作`,
+      fromChat:
+        "智能体在对话当前文件的副本上工作。你接受结果后，文件会复制回对话。",
+      fromSession: (key) => `智能体从 ${key} 的文件开始。`,
+      titleFor: (count, key) => `修复 ${key} 遗留的 ${count} 个问题`,
+      beforeProblem: (problem) => `此前就已损坏：${problem}`,
+      others: (keys) =>
+        `${keys} 也在处理此对话的文件。如果智能体需要这些改动，请先接受其结果，再启动此事项。`,
+      replaced:
+        "之前的部分选择已不存在，已改用默认值。请检查智能体、审核智能体和模型。",
+      aside: (folder) => `部分文件保留了你的版本，智能体的版本位于 ${folder}`,
+      keep: "放入待办",
+      keeping: "正在保存…",
+      kept: (key) => `${key} 已放入待办`,
+    },
+    checks: {
+      title: "已试运行",
+      tests: "测试",
+      pages: "打开页面",
+      testsPassed: (count) => (count > 0 ? `${count} 个通过` : "通过"),
+      testsFailed: (failed, passed) =>
+        failed > 0 ? `${failed} 个失败，${passed} 个通过` : "失败",
+      oldFailures: (count, names) => `此前就已失败（${count}）：${names}`,
+      removed: (count, names) => `已不存在的测试（${count}）：${names}`,
+      skipped: (count, names) => `现在被跳过的测试（${count}）：${names}`,
+      failedTests: (count, names) => `失败的测试（${count}）：${names}`,
+      unstable: (count, names) => `时而失败时而通过（${count}）：${names}`,
+      missing: (_, names) => `部分测试无法运行，因为缺少这些模块：${names}`,
+      offline: (count, names) =>
+        `需要网络或其他服务，因此无法判断（${count}）：${names}`,
+      unclear: (count, names) =>
+        `现在失败，但不清楚此前是否也失败（${count}）：${names}`,
+      pagesPassed: (count) =>
+        count > 0 ? `${count} 个页面，没有错误` : "没有错误",
+      pagesFailed: "打开时出错",
+      pagesUnsure: "以下错误可能是试运行环境造成的：",
+      pagesOld: "此前就已出错：",
+      notRun: {
+        no_project: () => "结果未试运行，因为该事项不属于任何项目。",
+        off: () => "结果未试运行，因为所属项目没有开启试运行。",
+        no_tests: () => "没有运行测试，因为项目中没有测试。",
+        unavailable: () => "结果未能试运行，因为环境没有响应。",
+        timeout: () => "测试运行时间过长，已被停止。",
+        too_big: () => "结果未能试运行，因为项目过大。",
+        missing_library: (name) =>
+          name
+            ? `测试无法运行，因为环境缺少库 ${name}。`
+            : "测试无法运行，因为环境缺少所需的库。",
+        outside: () =>
+          "无法判断测试结果，因为它们需要网络或其他服务，而试运行环境没有。",
+        before: () =>
+          "有测试失败，但此前的版本无法运行，因此不清楚是否为新问题。",
+      },
+      pagesNotRun: {
+        no_entry: () => "未打开，因为不清楚程序如何启动",
+        off: () => "未打开，因为没有开启试运行",
+        unavailable: () => "未能打开，因为环境没有响应",
+        timeout: () => "打开时间过长，已被停止",
+        too_big: () => "未能打开，因为项目太大",
+        outside: () => "无法判断，因为页面需要网络或其他服务，而试运行环境没有",
+        no_tables: () =>
+          "无法判断，因为程序启动时数据库为空，数据表需由单独的步骤创建",
+        before: () =>
+          "打开时出错，但此前的版本无法运行，因此不清楚是否为新问题",
+        no_start: (error) =>
+          error
+            ? `未能打开，因为程序无法在试运行环境中启动：${error}`
+            : "未能打开，因为程序无法在试运行环境中启动",
+        missing_library: (name) =>
+          name
+            ? `未能打开，因为环境缺少库 ${name}`
+            : "未能打开，因为环境缺少库",
+        other: () => "未能打开",
+      },
+      projectOn: (project) => `项目 ${project} 已开启试运行。`,
+      projectOff: (project) =>
+        `项目 ${project} 尚未开启试运行，请在项目设置中开启。`,
+      noEnvironment: "该服务器没有可用的试运行环境，请联系管理员。",
+      pickProject: "选择项目",
+      pickProjectHint: "结果将按该项目的设置试运行。",
+      noProjects: "你还没有项目。",
+      projectFailed: "无法更改项目",
+      openSettings: "打开项目设置",
+      run: "立即试运行",
+      running: "正在试运行…可能需要两分钟",
+      runFailed: "无法试运行",
+      outcomes: {
+        returned: "退回给智能体修改",
+        passed: "通过",
+        failed: "发现错误",
+        not_run: "未运行",
+      },
+      byOwner: "应你的要求",
+    },
     proposal: {
       label: (key, title) => `工作 ${key}：${title}`,
       approvalNote: "在你批准之前不会运行任何内容。",
       acceptanceOn: "你验收结果后才算完成，除非你选择通过后自动接收。",
+      startsAfter: (keys) => `${keys} 的结果被验收后自动启动。`,
+      approvedThenWaits: (keys) =>
+        `你批准后，它会等 ${keys} 的结果被验收，然后自动启动。`,
       acceptanceOff: "智能体做完即算完成，文件会自动进入对话。",
-      readyInChat: "结果已就绪。接受后，改动的文件会复制到来源对话中。",
+      copiesToChat: "接受后，改动的文件会复制到来源对话中。",
       ready: "结果已就绪。",
       doHereMessage: (title) =>
         `这件事不需要任务，请直接在本对话中完成：${title}`,
@@ -3665,6 +4252,15 @@ export const zhCN: Translations = {
       editDescription: "在你批准提议之前不会运行任何内容。",
       goal: "目标",
       reviewerHint: "检查每个子任务的结果。",
+      youAdded: "你补充的内容",
+      takenIn: "已纳入计划",
+      waitsForStep: "当前步骤完成后纳入",
+      teamPlans: (lead, members, reviewer) =>
+        `你批准后，${lead} 会把工作分给：${members}。${reviewer ? `${reviewer} 会检查每个子任务。` : ""}`,
+      teamHint: "你批准后，由团队负责人分配工作。",
+      teamReplacesParts:
+        "你批准后，团队负责人会重新拆分工作。此提案中的子任务将被移除。",
+      assigneePerPart: "每个子任务有各自的智能体",
       part: (key) => `子任务 ${key}`,
       remove: (key) => `移除 ${key}`,
       removed: (key) => `${key} 将被移除。`,
@@ -3713,12 +4309,17 @@ export const zhCN: Translations = {
       usageRow: (model, tokens, runs) =>
         `${model}：${tokens} Token，${runs} 次运行`,
       delete: "删除",
-      deleting: "正在删除…",
-      deleteTitle: (key) => `删除 ${key}？`,
+      deleting: (done, total) =>
+        total > 1 ? `正在删除 ${done}/${total}…` : "正在删除…",
+      deleteTitle: (keys, count) =>
+        count === 1 ? `删除 ${keys}？` : `删除 ${count} 个事项？`,
+      deleteAction: (count) => (count === 1 ? "删除" : `删除 ${count} 个事项`),
       deleteBody:
-        "事项、子任务及其所有智能体会话和其中的文件都会被删除，无法恢复。来源对话会保留。",
-      deleted: "事项已删除",
-      deleteFailed: "无法删除事项",
+        "子任务、智能体会话及其中的文件也会被删除，且无法撤销。事项来源的对话会保留。",
+      deleteRunning: (keys) => `仍在运行，不会删除：${keys}。请先停止。`,
+      deleteWaiting: (keys) => `正在等待这里的结果，将停下来询问你：${keys}。`,
+      deleted: (count) => `已删除 ${count} 个事项`,
+      deleteFailed: "无法删除：",
       stopBeforeDelete: "请先停止事项再删除。",
     },
     history: {
@@ -3750,17 +4351,30 @@ export const zhCN: Translations = {
       replaced: "已被新计划取代",
       merged: (key) => `已合并 ${key}`,
       mergeConflict: "两个子任务改动了同一个文件",
+      tidy: (keys) =>
+        keys ? `最后统一修复 ${keys} 中的罕见错误` : "最后统一修复罕见错误",
       combinedReview: "合并结果的审核",
+      checks: "服务器试运行结果",
       after: (keys) => `等待 ${keys}`,
       stopped: "已停止",
       interrupted: "因重启而中断",
       proposed: "由智能体提议",
+      startedByItself: "已自动启动",
+      waits: (keys) => `等待 ${keys}`,
       userApproved: "你已批准",
-      ready: "结果已就绪",
+      ready: "已提交结果",
       accepted: "你已接受结果",
       acceptedByItself: "结果已直接交付，无需验收",
       declined: "你已放弃",
       feedback: "你发送了说明",
+      added: "你补充了要求",
+      addedByLead: "负责人转达了你的补充",
+      planTookNotes: "负责人已把你的话纳入计划",
+      follows: (key) => `从 ${key} 继续`,
+      followed: (key, count) =>
+        count === 0
+          ? `你创建了 ${key} 来继续这项工作`
+          : `你把 ${count} 个问题交给了 ${key}`,
       delivered: (count) => `${count} 个文件已复制到对话`,
       aside: (files) => `保存在你的版本旁边：${files}`,
       unknown: (kind) => kind,
@@ -3776,32 +4390,14 @@ export const zhCN: Translations = {
       notes: "意见",
     },
     roster: {
-      description: "你的自定义智能体、它们当前的工作和运行情况。",
-      search: "搜索智能体",
       sortLabel: "智能体排序",
       sortLastActivity: "最近活动",
       sortRuns: "运行次数",
-      tableLabel: "智能体",
-      columns: {
-        agent: "智能体",
-        state: "状态",
-        model: "模型",
-        teams: "团队",
-        current: "当前工作",
-        runs: "运行",
-        failed: "失败",
-        lastActivity: "最近活动",
-        tokens: "Token",
-      },
       working: "工作中",
       idle: "空闲",
       never: "从未",
       defaultModel: "默认",
       none: "—",
-      emptyTitle: "还没有自定义智能体",
-      emptyDescription: "创建自定义智能体后，就能给它分配工作事项并加入团队。",
-      createAgent: "创建智能体",
-      noMatches: "没有符合搜索的智能体。",
       openAgent: (name) => `与 ${name} 对话`,
       teamRole: (team, role) => `${team} · ${role}`,
     },
@@ -3854,12 +4450,16 @@ export const zhCN: Translations = {
       },
       waitingForInput: "等待你的回答",
       approval: "等待你的批准",
-      needs: {
-        approval: "批准或修改提议",
-        acceptance: "验收结果",
-        user: "回答或处理后继续",
-        subtask: "有子任务需要你回答或处理",
+      groups: {
+        answer: "需要你回答",
+        result: "待验收的结果",
+        proposal: "待批准的提议",
       },
+      next: "下一项",
+      hide: "从收件箱隐藏",
+      hidden: "已隐藏，此对话有新问题时会再次出现",
+      undo: "撤销",
+      hideFailed: "无法更改收件箱",
       open: {
         approval: "查看提议",
         acceptance: "查看结果",

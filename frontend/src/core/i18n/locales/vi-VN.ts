@@ -481,13 +481,13 @@ export const viVN: Translations = {
 
   // Welcome
   welcome: {
-    greeting: "Xin chào, rất vui gặp lại bạn!",
+    greeting: "Hôm nay mình làm gì?",
     description:
-      "Chào mừng bạn đến với VassilFlow, một super agent mã nguồn mở. Với các kỹ năng tích hợp sẵn và tùy chỉnh, VassilFlow giúp bạn tìm kiếm trên web, phân tích dữ liệu, tạo các tệp kết quả như bản trình chiếu, trang web và làm gần như mọi việc.",
+      "Cứ nói kết quả bạn cần. VassilFlow tự tìm ra các bước, bắt tay vào làm và cho bạn xem đã làm những gì. Quyết định cuối cùng vẫn là của bạn.",
 
     createYourOwnSkill: "Tạo kỹ năng của riêng bạn",
     createYourOwnSkillDescription:
-      "Tạo kỹ năng của riêng bạn để phát huy sức mạnh của VassilFlow. Với các kỹ năng tùy chỉnh,\nVassilFlow có thể giúp bạn tìm kiếm trên web, phân tích dữ liệu, tạo\n các tệp kết quả như bản trình chiếu, trang web và làm gần như mọi việc.",
+      "Dạy VassilFlow cách làm việc của bạn. Chỉ một lần, các agent của bạn dùng được từ đó về sau.",
   },
 
   // Clipboard
@@ -703,6 +703,141 @@ export const viVN: Translations = {
     truncatedSummary: "Một số thay đổi đã bị cắt bớt.",
   },
 
+  workbench: {
+    title: "Khung bên hông",
+    description:
+      "Tệp, thay đổi, các bước đã làm và bản chạy thử của cuộc trò chuyện này.",
+    open: "Mở khung bên hông",
+    close: "Đóng khung bên hông",
+    closeTab: (name) => `Đóng ${name}`,
+    addTab: "Thêm tab",
+    maximize: "Phóng to",
+    restore: "Thu về cạnh khung chat",
+    openWindow: "Mở cửa sổ riêng",
+    startTitle: "Bạn muốn xem gì?",
+    tabs: {
+      changes: "Thay đổi",
+      files: "Tệp",
+      log: "Nhật ký",
+      run: "Chạy thử",
+      browser: "Trình duyệt của agent",
+      details: "Chi tiết",
+    },
+    hints: {
+      changes: "Dòng thêm, dòng bớt trong từng tệp",
+      files: "Mọi tệp trong chỗ làm việc và kết quả",
+      log: "Các bước, lệnh, test và kết quả in ra",
+      run: "Chạy chương trình và dùng ngay tại đây",
+      browser: "Trang mà agent đang mở",
+      sidecar: "Hỏi thêm mà không làm lệch cuộc trò chuyện chính",
+    },
+    changes: {
+      scope: "Chọn thay đổi cần xem",
+      newest: "Lượt mới nhất",
+      all: "Mọi lượt của cuộc trò chuyện",
+      working: (count) => `Đang làm: đã ghi ${count} tệp`,
+      workingHint: "Từng dòng thay đổi sẽ hiện khi lượt này xong.",
+      loadFailed: "Không tải được các thay đổi.",
+      retry: "Thử lại",
+      olderLeftOut: "Các lượt cũ hơn không có trong danh sách.",
+      emptyTitle: "Chưa có thay đổi",
+      emptyDescription: "Tệp được tạo hoặc sửa trong mỗi lượt sẽ hiện ở đây.",
+    },
+    files: {
+      search: "Tìm tệp",
+      refresh: "Tải lại",
+      loadFailed: "Không tải được danh sách tệp.",
+      emptyTitle: "Chưa có tệp",
+      emptyDescription: "Tệp do agent viết sẽ hiện ở đây.",
+      noMatch: "Không có tệp nào khớp.",
+      truncated: (count) => `Chỉ liệt kê ${count} tệp đầu tiên.`,
+    },
+    log: {
+      filter: "Chọn loại bước cần xem",
+      filters: {
+        all: "Tất cả",
+        command: "Lệnh và test",
+        edit: "Sửa tệp",
+        failed: "Lỗi",
+      },
+      states: { running: "Đang chạy", done: "Xong", failed: "Lỗi" },
+      emptyTitle: "Chưa có gì để xem",
+      emptyDescription: "Các bước sẽ hiện ở đây khi agent bắt đầu làm.",
+      noMatch: "Không có bước nào thuộc loại này.",
+      earlier: "Các bước trước đó",
+      loadedOnly:
+        "Danh sách này chỉ gồm phần tin nhắn đã tải. Cuộn lên trong khung chat để tải thêm phần cũ.",
+      command: "Lệnh",
+      output: "Kết quả in ra",
+      cut: "Phần sau đã bị cắt bớt.",
+      waiting: "Đang chạy.",
+      noOutput: "Không in ra gì.",
+    },
+    remark: {
+      onLine: (line) => `Nhận xét dòng ${line}`,
+      label: (where) => `Nhận xét về ${where}`,
+      placeholder: "Chỗ này cần sửa gì?",
+      add: "Đưa vào chat",
+      added: "Đã đưa vào ô chat",
+    },
+    run: {
+      idleTitle: "Chạy thử chương trình",
+      idleDescription:
+        "Chạy một bản sao, không nối mạng. Bạn bấm và gõ được ngay tại đây; dữ liệu nhập vào sẽ không được giữ lại.",
+      nothingTitle: "Chưa có gì để chạy",
+      nothingDescription:
+        "Phần này chạy được chương trình web Python (FastAPI, Starlette và các loại ASGI khác) và trang web tĩnh.",
+      unavailableTitle: "Chưa dùng được phần chạy thử",
+      noEnvironment:
+        "Quản trị viên chưa khai báo môi trường để chạy dự án (project_checks.environments).",
+      noBrowser:
+        "Quản trị viên chưa chọn trình duyệt để mở trang của dự án (project_checks.browser).",
+      noLocalFiles:
+        "Tệp của cuộc trò chuyện này không nằm trên máy chủ chạy thử.",
+      program: "Chương trình",
+      start: "Chạy",
+      restart: "Chạy bản mới nhất",
+      stop: "Dừng",
+      starting: "Đang khởi động chương trình…",
+      connecting: "Đang nối tới trang…",
+      failedTitle: "Chương trình không khởi động được",
+      ended: {
+        stopped: "Đã dừng chạy thử.",
+        idle: "Phần chạy thử đã tự dừng vì lâu không dùng.",
+        exited: "Chương trình đã tự kết thúc.",
+        replaced: "Một lần chạy khác đã thay chỗ.",
+        failed: "Phần chạy thử bị ngắt giữa chừng.",
+        slow: "Chương trình khởi động quá lâu.",
+        too_large: "Thư mục của chương trình quá lớn để chạy ở đây.",
+        files:
+          "Không chép được thư mục của chương trình. Thư mục có chứa liên kết thì không chạy được.",
+        browser: "Máy chủ không mở được trình duyệt của nó.",
+      },
+      retry: "Thử lại",
+      severalWorkers:
+        "Máy chủ đang chạy nhiều tiến trình. Phần chạy thử cần đúng một tiến trình (GATEWAY_WORKERS=1).",
+      outdated: "Tệp của chương trình đã thay đổi. Trang này vẫn là bản cũ.",
+      leaveHint: "Nhấn F6 để rời khỏi trang",
+      ok: "OK",
+      pageErrors: "Lỗi trên trang:",
+      back: "Quay lại",
+      forward: "Đi tới",
+      reload: "Tải lại trang",
+      address: "Địa chỉ trong chương trình",
+      phone: "Khổ điện thoại",
+      log: "Chương trình in ra",
+      noLog: "Chương trình chưa in ra gì.",
+      point: "Chỉ vào chỗ cần sửa",
+      pointHint: "Bấm vào chỗ cần sửa trên trang.",
+      screen: "Trang của chương trình",
+      otherConversation:
+        "Đang có một bản chạy thử ở cuộc trò chuyện khác. Chạy ở đây sẽ dừng bản đó.",
+      requestFailed: "Yêu cầu không thành công. Hãy thử lại.",
+      disconnected: "Mất kết nối tới trang.",
+      reconnect: "Nối lại",
+    },
+  },
+
   // Ô nhập
   inputBox: {
     mentionPicker: "Thêm tham chiếu",
@@ -737,7 +872,7 @@ export const viVN: Translations = {
     mentionUnavailable: "Tệp không khả dụng",
     mentionClose: "Đóng tham chiếu",
 
-    placeholder: "Hôm nay tôi có thể giúp gì cho bạn?",
+    placeholder: "Nói việc bạn cần…",
     disclaimer: "VassilFlow là AI và có thể mắc lỗi",
     createSkillPrompt:
       "Chúng ta sẽ xây dựng một kỹ năng mới từng bước với `skill-creator`. Trước tiên, bạn muốn kỹ năng này làm gì?",
@@ -1123,6 +1258,20 @@ export const viVN: Translations = {
     localModelsOnlyHint:
       "Các cuộc trò chuyện trong dự án này chỉ dùng những mô hình mà người quản trị khai báo là cục bộ, kể cả agent con, tóm tắt và bộ nhớ. Công cụ tự gọi dịch vụ trực tuyến không nằm trong phạm vi này.",
     localModelsOnlyFailed: "Không thể đổi chính sách mô hình",
+    checks: {
+      label: "Chạy thử kết quả",
+      hint: "Chạy test và mở các trang của dự án trong một môi trường không có mạng.",
+      environment: "Môi trường",
+      gone: (name) =>
+        `Môi trường “${name}” không còn nữa nên kết quả không được chạy thử. Bật lại để chọn môi trường khác.`,
+      goneNoOther: (name) =>
+        `Môi trường “${name}” không còn nữa nên kết quả không được chạy thử.`,
+      entry: "Cách khởi động",
+      entryAutomatic: "Tự động tìm",
+      entryHint:
+        "Để trống thì hệ thống tự tìm. Nếu cần, hãy nhập module:app, ví dụ app.main:app, hoặc static nếu chỉ có trang web tĩnh.",
+      saveFailed: "Không thể đổi cài đặt chạy thử",
+    },
     projectUnavailable:
       "Không thể liên kết cuộc trò chuyện với dự án. Tin nhắn của bạn chưa được gửi — hãy thử lại.",
     documents: "Tài liệu",
@@ -1228,6 +1377,8 @@ export const viVN: Translations = {
   },
 
   trash: {
+    description: (days) =>
+      `Tài liệu dự án bạn đã xóa. Chúng bị xóa hẳn sau ${days} ngày.`,
     title: "Thùng rác",
     empty: "Thùng rác trống.",
     loadFailed: "Không thể tải thùng rác",
@@ -1860,7 +2011,6 @@ export const viVN: Translations = {
     description:
       "Khám phá và quản lý các agent chuyên biệt cho công việc lặp lại.",
     catalogDescription: "Duyệt các agent có sẵn trên máy chủ này.",
-    newAgent: "Agent mới",
     importAgent: "Nhập agent",
     importTitle: "Nhập agent tùy chỉnh",
     importDescription:
@@ -1868,7 +2018,6 @@ export const viVN: Translations = {
     importName: "Tên agent",
     importInvalidFile: "Tệp này không phải JSON hợp lệ",
     importSuccess: "Đã nhập agent",
-    exportAgent: "Xuất agent",
     exportSuccess: "Đã tải xuống gói agent",
     emptyTitle: "Chưa có agent tùy chỉnh nào",
     emptyDescription:
@@ -1877,11 +2026,9 @@ export const viVN: Translations = {
     featureDisabledDescription:
       "Tính năng này chưa được bật trên máy chủ này. Vui lòng liên hệ quản trị viên.",
     searchPlaceholder: "Tìm kiếm agent",
-    filterAll: "Tất cả",
     originBuiltin: "Tích hợp sẵn",
     originPersonal: "Của bạn",
     originTeam: "Được chia sẻ",
-    categoryAll: "Tất cả danh mục",
     categoryGeneral: "Chung",
     categoryCreate: "Sáng tạo",
     categoryResearch: "Nghiên cứu",
@@ -1890,7 +2037,6 @@ export const viVN: Translations = {
     categoryAutomate: "Tự động hóa",
     categoryCustom: "Tùy chỉnh",
     pinned: "Đã ghim",
-    allAgents: "Tất cả agent",
     resultCount: (count: number) => `${count} agent`,
     noMatchesTitle: "Không có agent phù hợp",
     noMatchesDescription: "Hãy thử tên, năng lực hoặc nguồn gốc khác.",
@@ -1903,7 +2049,6 @@ export const viVN: Translations = {
     launchUnavailable: "Agent này chưa khả dụng.",
     statusDegraded: "Hạn chế",
     limitedAvailability: "Một số năng lực của agent tạm thời không khả dụng.",
-    viewDetails: (name: string) => `Xem chi tiết ${name}`,
     profileOverview: "Tổng quan",
     profileCategory: "Danh mục",
     profileCapabilities: "Công cụ và hành động",
@@ -1920,10 +2065,7 @@ export const viVN: Translations = {
     dataThreadUploads: "Tệp đã tải lên cuộc trò chuyện này",
     dataThreadWorkspace: "Tệp trong không gian làm việc của cuộc trò chuyện",
     dataThreadOutputs: "Kết quả đã tạo của cuộc trò chuyện",
-    chat: "Trò chuyện",
     delete: "Xóa",
-    deleteConfirm:
-      "Bạn có chắc chắn muốn xóa agent này không? Hành động này không thể hoàn tác.",
     deleteSuccess: "Đã xóa agent",
     newChat: "Cuộc trò chuyện mới",
     createPageTitle: "Thiết kế agent của bạn",
@@ -1962,20 +2104,14 @@ export const viVN: Translations = {
     agentCreated: "Đã tạo agent!",
     startChatting: "Bắt đầu trò chuyện",
     backToGallery: "Quay lại thư viện",
-    settings: "Cài đặt agent",
-    settingsTitle: "Cài đặt agent",
     settingsDisplayName: "Tên hiển thị",
     settingsDisplayNameTooLong: "Tên hiển thị tối đa 100 điểm mã Unicode.",
-    settingsDisplayNameHint:
-      "Hỗ trợ Unicode. Để trống để dùng mã định danh của agent",
     settingsToolGroups: "Quyền truy cập công cụ",
     settingsToolGroupsHint:
       "Giới hạn các nhóm công cụ đã cấu hình mà agent này và các tác vụ được ủy quyền của nó có thể sử dụng.",
     settingsToolGroupsAll: "Dùng mọi nhóm công cụ đã cấu hình",
     settingsToolGroupsLoadFailed: "Không thể tải các nhóm công cụ.",
     settingsToolGroupUnavailable: "không khả dụng",
-    settingsDescription:
-      "Chọn tên hiển thị và mô hình mặc định cho agent này. Thay đổi mô hình có hiệu lực từ tin nhắn tiếp theo.",
     settingsKnowledge: "Tri thức mặc định",
     settingsKnowledgeHint:
       "Các cuộc trò chuyện mới dùng phạm vi tri thức này. Từng tin nhắn có thể ghi đè. Chọn tất cả cơ sở tri thức sẽ gỡ bỏ liên kết.",
@@ -2004,6 +2140,190 @@ export const viVN: Translations = {
     settingsInvalidTemperature: "Temperature phải nằm trong khoảng từ 0 đến 2",
     settingsInvalidMaxTokens:
       "Số token đầu ra tối đa phải là số nguyên dương, tối đa 200.000",
+    form: {
+      createTitle: "Tạo agent",
+      editTitle: "Sửa agent",
+      copyTitle: (name) => `Nhân bản ${name}`,
+      byChat: "Tạo bằng trò chuyện",
+      loadFailed: "Không tải được agent.",
+      notFound: "Không có agent nào mang mã này.",
+      readOnly: "Agent này có sẵn trên máy chủ nên không sửa được.",
+      backToList: "Quay lại danh sách agent",
+      askLabel: "Bạn cần agent này làm gì?",
+      askHint:
+        "Mô hình điền các ô bên dưới trong một lần gọi. Chưa có gì được lưu cho đến khi bạn tạo agent.",
+      askPlaceholder: "ví dụ: viết và chạy test cho ứng dụng web",
+      fill: "Điền giúp",
+      filling: "Đang điền…",
+      filled: "Đã điền các ô. Hãy đọc lại trước khi lưu.",
+      fillUndo: "Hoàn tác",
+      fillFailed: (reason) => `Không điền được: ${reason}`,
+      templatesLabel: "Hoặc bắt đầu từ một vai trò",
+      identifier: "Mã",
+      identifierEdit: "Sửa mã",
+      identifierFixed: "Không đổi được sau khi đã tạo.",
+      identifierTaken: "Đã có agent khác dùng mã này.",
+      nameRequired: "Hãy đặt tên cho agent.",
+      description: "Mô tả ngắn",
+      descriptionHint:
+        "Trưởng nhóm và agent trò chuyện đọc câu này để chọn ai nhận việc.",
+      instructions: "Lời dặn",
+      instructionsHint:
+        "Agent làm theo trong mọi lượt chạy: nó phụ trách gì, làm thế nào, không được làm gì.",
+      team: "Nhóm",
+      teamHint: "Không bắt buộc. Quản lý nhóm ở mục Công việc.",
+      teamNone: "Không vào nhóm nào",
+      teamNow: (teams) => `Đang ở: ${teams}. Chọn nhóm khác để thêm vào đó.`,
+      teamRole: "Vai trò trong nhóm",
+      teamRolePlaceholder: "ví dụ: API và cơ sở dữ liệu",
+      copies: "Số bản giống nhau",
+      copiesHint: "Nhiều agent cùng loại có thể làm song song.",
+      copiesPreview: (names) => `Sẽ tạo ${names}.`,
+      capabilities: "Công cụ, kỹ năng, tri thức và subagent",
+      capabilitiesHint: "Mặc định agent dùng mọi thứ đang bật.",
+      behaviour: "Suy luận và đầu ra",
+      behaviourHint: "Mặc định dùng giá trị của mô hình.",
+      knowledgeAfterCreate: "Tạo agent trước, rồi chọn tri thức mặc định.",
+      saveAndChat: "Lưu và trò chuyện thử",
+      create: "Tạo agent",
+      created: (count) =>
+        count === 1 ? "Đã tạo agent" : `Đã tạo ${count} agent`,
+      createdPartly: (done, total, failures) =>
+        `Đã tạo ${done}/${total} agent. Chưa tạo được: ${failures}`,
+      teamFailed: (reason) =>
+        `Đã lưu agent nhưng chưa thêm được vào nhóm: ${reason}`,
+    },
+    templates: {
+      developer: {
+        name: "Lập trình",
+        description:
+          "Viết và sửa mã, chạy thử trước khi giao. Không dùng để kiểm duyệt hay viết tài liệu.",
+        instructions: `Bạn viết và sửa mã nguồn.
+
+- Đọc mã đang có trước, rồi làm theo cách viết và cấu trúc của nó.
+- Sửa vừa đủ cho việc được giao, không đụng vào phần không liên quan.
+- Chạy mã hoặc chạy test trước khi giao, nói rõ đã chạy gì và kết quả ra sao.
+- Nêu phần chưa làm hoặc chưa kiểm tra. Không giao phần làm tạm như thể đã xong.`,
+      },
+      tester: {
+        name: "Kiểm thử",
+        description:
+          "Viết và chạy test, báo lỗi kèm các bước lặp lại. Không sửa mã sản phẩm.",
+        instructions: `Bạn kiểm tra xem kết quả có đúng yêu cầu không.
+
+- Đổi mỗi yêu cầu thành một phép kiểm tra, gồm cả dữ liệu sai và dữ liệu trống.
+- Chạy các phép kiểm tra và giữ lại kết quả thật.
+- Báo lỗi kèm các bước để lặp lại, điều mong đợi và điều đã xảy ra.
+- Không sửa mã sản phẩm để test qua. Nói rõ phép kiểm tra nào không chạy được.`,
+      },
+      reviewer: {
+        name: "Kiểm duyệt",
+        description:
+          "Đối chiếu kết quả với yêu cầu và chỉ ra chỗ phải sửa. Không tự làm phần việc đó.",
+        instructions: `Bạn kiểm tra phần việc người khác đã làm xong.
+
+- So kết quả với từng điểm của yêu cầu, và chạy thử khi có thể.
+- Chỉ trả lại khi có yêu cầu chưa đạt, lỗi thật hoặc vấn đề bảo mật. Nói rõ ở đâu và làm sao để thấy.
+- Điều thuộc về sở thích thì ghi thành nhận xét, không chặn.
+- Duyệt khi không còn gì chặn. Không tự sửa phần việc đó.`,
+      },
+      designer: {
+        name: "Giao diện",
+        description:
+          "Thiết kế và dựng trang, thành phần: bố cục, chữ, các trạng thái, màn hình nhỏ. Không làm máy chủ hay cơ sở dữ liệu.",
+        instructions: `Bạn thiết kế và dựng giao diện người dùng.
+
+- Bắt đầu từ việc người dùng muốn làm xong trên trang, và làm cho phần đó rõ nhất.
+- Dùng thành phần, màu và khoảng cách có sẵn của dự án trước khi thêm cái mới.
+- Làm đủ trạng thái trống, đang tải và lỗi, màn hình nhỏ và dùng bằng bàn phím.
+- Viết chữ thật, không dùng chữ giả. Tự xem lại trang trước khi giao.`,
+      },
+      writer: {
+        name: "Viết tài liệu",
+        description:
+          "Viết và cập nhật hướng dẫn, README, tài liệu API theo mã thật. Không sửa mã.",
+        instructions: `Bạn viết tài liệu để người đọc làm theo được.
+
+- Đối chiếu từng câu, từng lệnh và từng tên với mã thật hoặc một lần chạy thật.
+- Nói trước tài liệu dành cho ai và đọc xong họ làm được gì.
+- Viết câu ngắn, mỗi thứ chỉ gọi bằng một tên, thêm ví dụ khi cần.
+- Đánh dấu chỗ chưa kiểm tra được thay vì đoán.`,
+      },
+      lead: {
+        name: "Trưởng nhóm",
+        description:
+          "Chia yêu cầu lớn thành các phần, giao cho agent phù hợp và ghép kết quả. Không dùng cho việc nhỏ.",
+        instructions: `Bạn dẫn dắt một nhóm agent.
+
+- Chia yêu cầu thành các phần kiểm tra được riêng, và nói rõ mỗi phần xong thì gồm những gì.
+- Giao mỗi phần cho agent có mô tả hợp nhất. Cho các phần chạy song song khi không phần nào cần kết quả của phần kia.
+- Viết ra những gì các phần dùng chung, như tên gọi, dữ liệu và giao tiếp, trước khi ai đó bắt đầu.
+- Giữ kế hoạch gọn đúng mức yêu cầu. Không tự làm các phần đó.`,
+      },
+    },
+    manage: {
+      count: (total, attention) =>
+        `${total} agent${attention ? ` · ${attention} cần xem lại` : ""}`,
+      tableLabel: "Danh sách agent",
+      columns: {
+        agent: "Agent",
+        teams: "Nhóm và vai trò",
+        model: "Mô hình",
+        current: "Đang làm",
+        runs: "Lượt chạy",
+        actions: "Thao tác",
+      },
+      noDescription: "Chưa có mô tả",
+      failedRuns: (count) => `${count} lỗi`,
+      tokens: (count) => `${count} token`,
+      teamFilter: "Lọc theo nhóm",
+      teamAll: "Mọi nhóm",
+      teamNone: "Chưa có nhóm",
+      modelFilter: "Lọc theo mô hình",
+      modelAll: "Mọi mô hình",
+      stateFilter: "Lọc theo trạng thái",
+      stateAll: "Mọi trạng thái",
+      stateWorking: "Đang làm",
+      stateAttention: "Cần xem lại",
+      sortName: "Tên",
+      attention: "Cần xem lại",
+      attentionReasons: {
+        no_description: "Chưa có mô tả, nên không ai biết giao việc gì cho nó.",
+        model_missing: "Mô hình của nó không còn trong cấu hình.",
+        failing: "Ba lượt chạy gần nhất đều lỗi.",
+      },
+      rosterFailed: "Không tải được nhóm, việc đang làm và số lượt chạy.",
+      menu: (name) => `Thao tác với ${name}`,
+      edit: "Sửa",
+      copy: "Nhân bản",
+      pin: "Ghim",
+      unpin: "Bỏ ghim",
+      export: "Xuất",
+      details: "Xem chi tiết",
+      select: (name) => `Chọn ${name}`,
+      selectAll: "Chọn mọi agent trong danh sách",
+      selected: (count) => `Đã chọn ${count}`,
+      clearSelection: "Bỏ chọn",
+      changeModel: "Đổi mô hình",
+      addToTeam: "Thêm vào nhóm",
+      noTeams: "Chưa có nhóm nào. Hãy tạo ở mục Công việc, trang Nhóm.",
+      apply: "Áp dụng",
+      changed: (count) => `Đã đổi ${count} agent`,
+      failedTitle: (count) => `${count} agent không đổi được`,
+      deleteTitle: (names, count) =>
+        count === 1 ? `Xóa ${names}?` : `Xóa ${count} agent?`,
+      deleteBody:
+        "Lời dặn, cài đặt và mọi điều agent đã ghi nhớ sẽ mất. Các cuộc trò chuyện vẫn còn. Không thể hoàn tác.",
+      deleteLeavesTeams: (name, teams) => `${name} sẽ rời nhóm ${teams}.`,
+      deleteKept: (name, teams) =>
+        `${name} là trưởng nhóm hoặc người đánh giá của ${teams} nên không bị xóa. Hãy giao vai trò đó cho agent khác trước.`,
+      deleteAction: (count) =>
+        count === 1 ? "Xóa agent" : `Xóa ${count} agent`,
+      deletedMany: (count) => `Đã xóa ${count} agent`,
+      inUseItems: (items) => `đang giữ việc chưa xong: ${items}`,
+      inUseTeams: (teams) => `là trưởng nhóm hoặc người đánh giá của ${teams}`,
+      importedMany: (count) => `Đã nhập ${count} agent`,
+    },
   },
 
   // Breadcrumb
@@ -2065,7 +2385,7 @@ export const viVN: Translations = {
       partial: (filesWritten) =>
         `Kiểm tra lượt chạy: lượt chạy dừng sớm sau khi thay đổi ${filesWritten} tệp. Công việc mới hoàn thành một phần; hãy gửi tin nhắn để tiếp tục.`,
       untested: (filesWritten) =>
-        `Kiểm tra lượt chạy: ${filesWritten} tệp đã thay đổi và phân tích cú pháp được, nhưng không có bài kiểm thử nào chạy sau thay đổi cuối cùng.`,
+        `Kiểm tra lượt chạy: ${filesWritten} tệp đã thay đổi, và không có bài kiểm thử nào chạy sau thay đổi cuối cùng.`,
     },
     sandboxBusy:
       "Sandbox tạm thời không khả dụng. Vui lòng thử lại sau ít phút.",
@@ -2093,6 +2413,8 @@ export const viVN: Translations = {
 
   // Chats
   chats: {
+    pageDescription:
+      "Tìm lại cuộc trò chuyện cũ hoặc khôi phục cuộc trò chuyện đã lưu trữ.",
     runStatus: {
       scheduled: "Đã lên lịch",
       queued: "Đang xếp hàng",
@@ -2388,6 +2710,9 @@ export const viVN: Translations = {
     proposeWorkPending: "Đề xuất công việc",
     proposeWork: "Đã đề xuất công việc",
     proposeWorkFailed: "Không đề xuất được công việc",
+    tellWorkPending: "Chuyển lời bạn cho nhóm",
+    tellWork: "Đã chuyển lời bạn cho nhóm",
+    tellWorkFailed: "Không chuyển được lời bạn",
     checkWork: "Xem tiến độ công việc",
     stopScheduledTask:
       "Đã tạm dừng tác vụ định kỳ này (có hiệu lực khi lượt chạy này kết thúc)",
@@ -3365,6 +3690,33 @@ export const viVN: Translations = {
     },
   },
   improve: {
+    emptyDescription:
+      "Hãy chọn một cuộc trò chuyện và một yêu cầu quan trọng. Cuộc trò chuyện giữ nguyên cho đến khi bạn nhận một kết quả.",
+    groups: { waiting: "Chờ bạn chọn", active: "Đang chạy", done: "Đã xong" },
+    search: "Tìm yêu cầu",
+    noMatches: "Không có yêu cầu nào khớp.",
+    from: (title) => `Từ “${title}”`,
+    sourceDeleted: "Cuộc trò chuyện đã bị xóa",
+    tokensUsed: (tokens) => `${tokens} token`,
+    elapsed: (duration) => `đã chạy ${duration}`,
+    compare: "So sánh và chọn",
+    menu: (title) => `Thao tác với ${title}`,
+    remove: {
+      action: "Xóa",
+      title: (name, count) =>
+        count === 1 ? `Xóa “${name}”?` : `Xóa ${count} mục đã xong?`,
+      body: "Các kết quả, bản sao tệp và lượt chạy sẽ mất, kể cả bản cũ của những tệp mà kết quả đã nhận thay thế. Cuộc trò chuyện, tệp đã nhận và bài học vẫn còn. Không thể hoàn tác.",
+      confirm: (count) => (count === 1 ? "Xóa" : `Xóa ${count} mục`),
+      removing: (done, total) => `Đang xóa ${done}/${total}…`,
+      removed: (count) => `Đã xóa ${count} mục.`,
+      failed: "Chưa xóa được:",
+      clearDone: "Xóa mục đã xong",
+    },
+    lessons: {
+      title: (count) => `Điều đã học (${count})`,
+      hint: "Những lần làm tốt yêu cầu sau trong cùng dự án sẽ đọc các bài học này khi viết chỉ dẫn. Cuộc trò chuyện thông thường không nhận chúng.",
+      from: "Từ yêu cầu",
+    },
     name: "Làm tốt yêu cầu",
     action: "Làm tốt yêu cầu này",
     actionHint:
@@ -3379,8 +3731,6 @@ export const viVN: Translations = {
     notFound: "Mục này không tồn tại hoặc thuộc về người dùng khác.",
     newRequest: "Làm tốt một yêu cầu",
     emptyTitle: "Chưa có yêu cầu nào",
-    emptyDescription:
-      "Hãy chọn một cuộc trò chuyện và một yêu cầu quan trọng. Cuộc trò chuyện giữ nguyên cho đến khi bạn chấp nhận một kết quả.",
     listLabel: "Các yêu cầu đã làm tốt",
     started: (time) => `Bắt đầu ${time}`,
     statuses: {
@@ -3390,7 +3740,8 @@ export const viVN: Translations = {
       queued: "Chờ bắt đầu",
       running: "Đang làm",
       no_result: "Không có kết quả",
-      budget_exhausted: "Hết thời gian",
+      selection_failed: "Cần bạn chọn",
+      budget_exhausted: "Chạm giới hạn",
       base_failed: "Lượt đầu bị lỗi",
       interrupted: "Bị gián đoạn",
       cancelled: "Đã dừng",
@@ -3398,19 +3749,35 @@ export const viVN: Translations = {
     },
     start: {
       description:
-        "Agent chạy yêu cầu trên bản sao các tệp của cuộc trò chuyện, tự cải thiện chỉ dẫn làm việc từ những gì các lượt chạy cho thấy, rồi chạy lại. Bạn nhận kết quả cuối cùng để xem.",
-      unchanged:
-        "Cuộc trò chuyện không thay đổi cho đến khi bạn xem kết quả và chấp nhận.",
-      filesOnly:
-        "Các lượt chạy chỉ thấy tệp của cuộc trò chuyện và yêu cầu bên dưới, không thấy các tin nhắn trước đó. Hãy viết yêu cầu đầy đủ để tự nó đã rõ nghĩa.",
-      takesLong:
-        "Việc này lâu hơn nhiều so với một câu trả lời thông thường. Bạn có thể rời trang trong lúc chờ.",
-      chat: "Cuộc trò chuyện",
-      chatPlaceholder: "Chọn một cuộc trò chuyện",
-      chatHint:
-        "Các cuộc trò chuyện gần đây nhất. Với cuộc trò chuyện cũ hơn, hãy mở nó và bắt đầu từ khung soạn tin.",
+        "Agent chạy yêu cầu nhiều lần trên bản sao các tệp rồi đưa bạn các kết quả để chọn. Cuộc trò chuyện giữ nguyên cho đến khi bạn nhận một kết quả. Bạn có thể rời trang trong lúc chờ.",
+      taskHint:
+        "Viết đủ chi tiết: các lượt chạy thấy tệp của cuộc trò chuyện nhưng không thấy tin nhắn trước đó.",
+      chatSearch: "Tìm cuộc trò chuyện",
+      chatNoMatch: "Không có cuộc trò chuyện nào khớp.",
+      chatOtherAgent: "Dùng agent riêng nên chưa làm được ở đây",
+      chatChange: "Đổi",
       noChats:
         "Bạn chưa có cuộc trò chuyện nào được lưu. Hãy bắt đầu trò chuyện trước rồi quay lại đây.",
+      level: "Mức",
+      levels: {
+        quick: {
+          name: "Tiết kiệm",
+          hint: (runs) =>
+            `${runs} lượt chạy, tốn khoảng 5 lần một câu trả lời thường`,
+        },
+        thorough: {
+          name: "Kỹ hơn",
+          hint: (runs) => `${runs} lượt chạy, sửa thêm một vòng và tốn hơn`,
+        },
+      },
+      customLevel: "Đang dùng lựa chọn riêng trong phần nâng cao.",
+      advanced: "Tùy chọn nâng cao",
+      busyOwn:
+        "Một yêu cầu khác của bạn đang chạy. Máy chủ chỉ làm một yêu cầu mỗi lúc.",
+      busyOther:
+        "Máy chủ đang làm yêu cầu của người khác và chỉ làm một yêu cầu mỗi lúc. Bạn bắt đầu được khi việc đó xong.",
+      openRunning: "Mở mục đang chạy",
+      chat: "Cuộc trò chuyện",
       chatsFailed: "Không thể tải các cuộc trò chuyện của bạn.",
       task: "Yêu cầu",
       taskPlaceholder: "Nói rõ điều bạn muốn, kèm mọi chi tiết quan trọng",
@@ -3418,11 +3785,32 @@ export const viVN: Translations = {
       sizeOption: (k, runs) => `${k} (${runs} lượt chạy)`,
       sizeHint: "Quy mô lớn hơn thử nhiều cách cải thiện hơn và tốn hơn.",
       mode: "Cách cải thiện",
-      modes: { parallel: "Song song", sequential: "Lần lượt" },
+      modes: {
+        parallel: "Song song",
+        sequential: "Lần lượt",
+        focused: "Xử lý điểm khác nhau",
+      },
       modeHints: {
         parallel: "Thử nhiều cách cải thiện độc lập rồi chọn kết quả tốt nhất.",
         sequential: "Mỗi vòng cải thiện tiếp chỉ dẫn của vòng trước.",
+        focused:
+          "Ít phiên hơn: các lượt chạy thường được so với nhau, mỗi vòng xử lý những điểm chúng không khớp.",
       },
+      profile: "Phương pháp",
+      profiles: { reference: "Theo bản gốc", optimized: "So sánh tất cả" },
+      profileHints: {
+        reference:
+          "Phương pháp đã công bố: chỉ kết quả của các cải thiện đã kết hợp mới được đề xuất.",
+        optimized:
+          "Mọi kết quả trọn vẹn đều được so sánh, kể cả của agent như hiện tại.",
+      },
+      files: "Tệp mà kết quả phải có",
+      filesHint:
+        "Không bắt buộc, cách nhau bằng dấu phẩy. Nếu để trống, máy chủ tự đọc từ yêu cầu.",
+      tokenCap: "Giới hạn token",
+      tokenCapHint:
+        "Không bắt buộc, tính cho toàn bộ công việc. Chạm giới hạn thì dừng và giữ những gì đã xong.",
+      tokenCapNone: "Không giới hạn",
       editorModel: "Mô hình dùng để cải thiện chỉ dẫn",
       editorModelDefault: "Mặc định",
       editorModelHint:
@@ -3476,13 +3864,17 @@ export const viVN: Translations = {
         "Không có gì được thêm vào. Bạn vẫn có thể đọc các kết quả.",
     },
     failures: {
+      selection_failed: {
+        title: "Chưa chọn được kết quả",
+        body: "Phiên so sánh không cho câu trả lời dùng được, và không có kết quả nào được chọn thay. Hãy so sánh các kết quả trọn vẹn bên dưới rồi tự chọn.",
+      },
       no_result: {
-        title: "Các lượt chạy cải thiện không để lại kết quả",
-        body: "Chúng kết thúc mà không có câu trả lời hay tệp nào thay đổi, nên không có gì để đề xuất.",
+        title: "Các lượt chạy cải thiện không có kết quả trọn vẹn",
+        body: "Chúng không để lại gì, hoặc máy chủ thấy kết quả còn dở dang hay bị lỗi, nên không đề xuất. Bạn vẫn xem được những gì chúng để lại.",
       },
       budget_exhausted: {
-        title: "Đã hết thời gian cho phép",
-        body: "Công việc dừng trước khi có kết quả tốt hơn. Giới hạn này do quản trị viên đặt.",
+        title: "Đã chạm giới hạn",
+        body: "Công việc chạm giới hạn về thời gian, token hoặc số lần gọi mô hình trước khi có kết quả tốt hơn.",
       },
       base_failed: {
         title: "Lượt chạy đầu tiên không thành công",
@@ -3506,21 +3898,33 @@ export const viVN: Translations = {
       "Một lượt chạy của agent như hiện tại đã hoàn thành, bạn vẫn có thể dùng kết quả đó ở bên dưới.",
     serverMessage: "Thông báo từ máy chủ",
     results: {
+      fullRequest: "Yêu cầu đầy đủ",
+      why: "Vì sao đề xuất kết quả này",
+      letter: (letter, run) => `${letter}: ${run}`,
+      compareWith: "So với",
+      pickFirst: "Kết quả",
+      view: "Cách xem",
+      preview: "Xem trước",
+      changes: "Phần thay đổi",
+      missingFile: "Kết quả này không có tệp này hoặc không sửa nó.",
+      deletedFile: "Kết quả này xóa tệp này.",
+      accept: "Dùng bản đề xuất",
+      acceptPlain: "Dùng bản chưa cải thiện",
+      acceptRun: (run) => `Dùng “${run}”`,
+      acceptHint:
+        "Yêu cầu, câu trả lời và các tệp đã thay đổi sẽ vào cuộc trò chuyện. Bạn chỉ nhận được một kết quả.",
+      sourceDeleted:
+        "Cuộc trò chuyện gốc đã bị xóa nên không nhận được kết quả nữa. Bạn vẫn xem và tải được các tệp.",
       title: "Kết quả",
       offered: "Kết quả được đề xuất",
-      offeredHint: "Của agent với chỉ dẫn đã cải thiện.",
       offeredUnchangedHint:
         "Không có cải thiện nào được giữ lại, nên lượt này dùng chỉ dẫn thông thường của agent.",
       plain: "Khi chưa cải thiện",
-      plainHint: "Của agent như hiện tại, để so sánh.",
-      other: "Lượt chạy khác",
-      pickOther: "Xem lượt chạy khác",
-      pickOtherPlaceholder: "Chọn một lượt chạy",
-      accept: "Đưa kết quả này vào cuộc trò chuyện",
-      acceptOther: "Dùng kết quả này thay thế",
+      acceptAnyway: "Vẫn dùng dù chưa trọn vẹn",
+      acceptAnywayTitle: "Dùng một kết quả chưa trọn vẹn?",
+      acceptAnywayBody:
+        "Máy chủ thấy kết quả này còn dở dang hoặc bị lỗi. Các tệp sẽ được đưa vào cuộc trò chuyện đúng như hiện có. Hãy xem các điểm nêu trên thẻ trước.",
       accepting: "Đang thêm…",
-      acceptHint:
-        "Yêu cầu và câu trả lời sẽ được thêm vào cuộc trò chuyện, kèm các tệp đã thay đổi. Bạn chỉ chấp nhận được một kết quả.",
       acceptedToast: "Đã đưa kết quả vào cuộc trò chuyện.",
       acceptFailed: "Không thể dùng kết quả này.",
       decline: "Giữ nguyên cuộc trò chuyện",
@@ -3536,7 +3940,30 @@ export const viVN: Translations = {
       advice:
         "Hãy làm lại từ các tệp hiện tại, hoặc tự lấy phần bạn cần từ kết quả bên dưới.",
     },
+    cost: {
+      title: "Đã tốn bao nhiêu",
+      summary: (total, toResult) =>
+        `Tổng cộng ${total} token, trong đó ${toResult} đến lúc có kết quả.`,
+      role: "Vai trò",
+      runs: "Lượt",
+      calls: "Lần gọi mô hình",
+      roles: {
+        executor: "Làm yêu cầu",
+        inv: "Tìm cách làm việc tốt hơn",
+        dom: "Bổ sung chuyên môn",
+        compose: "Kết hợp",
+        select: "Chọn kết quả",
+        reflect: "Ghi bài học",
+      },
+      incomplete:
+        "Một số lần gọi không báo lượng dùng, nên con số thật cao hơn.",
+      failedCalls: (count) => `${count} lần gọi mô hình bị lỗi.`,
+      fallback: (label) => `${label} không chạy đúng như yêu cầu:`,
+    },
     run: {
+      file: "Tệp",
+      fileCount: (count) => `${count} tệp`,
+      checks: "Kiểm tra của máy chủ",
       names: {
         plain: (index, k) =>
           k > 1 ? `Agent như hiện tại, lượt ${index}` : "Agent như hiện tại",
@@ -3551,17 +3978,31 @@ export const viVN: Translations = {
         final: (index, k) =>
           k > 1 ? `Kết hợp các cải thiện ${index}` : "Kết hợp các cải thiện",
       },
+      products: {
+        valid: "Trọn vẹn",
+        partial: "Dở dang",
+        invalid: "Có lỗi",
+        none: "Không để lại gì",
+      },
+      verified: "Trọn vẹn, đã qua kiểm tra",
+      problems: {
+        run_ended: "Lượt chạy không kết thúc bình thường.",
+        stopped_early: "Lượt chạy dừng vì chạm giới hạn.",
+        missing_file: "Thiếu tệp bắt buộc:",
+        unchanged_file: "Tệp bắt buộc không được thay đổi:",
+        no_file: "Yêu cầu cần tệp nhưng không có tệp nào.",
+        no_answer: "Không có câu trả lời.",
+        empty_file: "Tệp rỗng:",
+        broken_file: "Tệp hỏng, không đọc được đúng định dạng:",
+        checks_failed: "Kiểm tra của máy chủ phát hiện lỗi.",
+      },
       answer: "Câu trả lời",
       noAnswer: "Lượt chạy này kết thúc mà không có câu trả lời.",
       noResult: "Lượt chạy này không để lại kết quả.",
-      files: (count) => `Tệp đã thay đổi (${count})`,
-      noFiles: "Không có tệp nào thay đổi.",
       fileStatuses: { added: "Mới", changed: "Đã sửa", deleted: "Đã xóa" },
       openFile: (path) => `Mở ${path}`,
       noDiff: "Không so sánh được: tệp không phải văn bản hoặc quá lớn.",
       diffCut: "Phần so sánh dừng tại đây. Hãy mở tệp để xem đầy đủ.",
-      checks: "Kiểm tra của máy chủ",
-      noChecks: "Lượt này không có gì để máy chủ kiểm tra.",
       checkedFiles: (written, checked, failing) =>
         `Tệp đã ghi: ${written}. Đã kiểm tra cú pháp: ${checked}. Có lỗi: ${failing}.`,
       tests: (passed, failed) =>
@@ -3599,15 +4040,22 @@ export const viVN: Translations = {
       lastStep: "Bước gần nhất",
       selection: "Cách chọn kết quả",
       selectionMethods: {
-        trivial: "Chỉ có một ứng viên.",
+        trivial: "Đây là ứng viên duy nhất nên được đề xuất theo quy tắc.",
+        only_valid: "Đây là kết quả trọn vẹn duy nhất.",
+        identical: "Mọi kết quả trọn vẹn đều giống nhau.",
+        verified_base:
+          "Một lượt chạy của agent như hiện tại đã qua kiểm tra của máy chủ nên không cần sửa gì.",
+        failed: "Phiên so sánh không cho câu trả lời dùng được.",
         selector:
           "Một phiên đã so sánh các ứng viên mà không biết nguồn gốc của chúng.",
         fallback:
           "Phiên so sánh không cho câu trả lời dùng được, nên lấy ứng viên đầu tiên.",
-        none: "Không ứng viên nào để lại kết quả.",
+        none: "Không ứng viên nào có kết quả trọn vẹn.",
       },
+      notCompared: "Kết quả này chưa được so với kết quả khác.",
+      profile: "Phương pháp",
       pool: "Ứng viên",
-      dropped: "Bị loại vì không có kết quả",
+      dropped: "Bị loại vì không trọn vẹn",
       stages: "Các phiên chỉnh sửa",
       keptBase: "Không thay đổi",
       fellBack: "Đề xuất bị từ chối, giữ chỉ dẫn trước đó",
@@ -3665,16 +4113,19 @@ export const viVN: Translations = {
       acceptance: "Chờ bạn nghiệm thu",
       user: "Chờ bạn",
       subtask: "Một tác vụ con đang chờ bạn",
+      items: "Chờ việc khác",
     },
     phases: {
       queued: "Đang xếp hàng",
       starting: "Đang khởi động",
       working: "Đang làm",
       reviewing: "Đang đánh giá",
+      checking: "Đang chạy thử",
       planning: "Đang lập kế hoạch",
       replanning: "Đang lập lại kế hoạch",
     },
     phaseSubtasks: (keys) => `Đang làm ${keys}`,
+    phaseTidy: (keys) => `Lượt sửa chung: ${keys}`,
     verdicts: {
       success: "đạt",
       partial: "đạt một phần",
@@ -3701,7 +4152,28 @@ export const viVN: Translations = {
     noProject: "Không có dự án",
     agentsWorking: (count) => `${count} agent đang làm việc`,
     showCancelled: "Hiện mục đã hủy",
-    hideCancelled: "Ẩn mục đã hủy",
+    search: "Tìm hạng mục",
+    searchPlaceholder: "Tên, mã hoặc agent",
+    display: "Hiển thị",
+    noMatchesTitle: "Không có hạng mục nào khớp",
+    noMatchesDescription:
+      "Thử từ khác hoặc đổi bộ lọc. Hạng mục đã hủy chỉ hiện khi bạn bật trong menu Hiển thị.",
+    clearFilters: "Xóa từ tìm và bộ lọc",
+    columnMenu: (column) => `Thao tác với cột ${column}`,
+    deleteColumn: (count) => `Xóa cả cột (${count} hạng mục)`,
+    select: {
+      start: "Chọn",
+      stop: "Thôi chọn",
+      label: "Các hạng mục đã chọn",
+      hint: "Bấm vào hạng mục muốn chọn",
+      pick: (key, title) => `Chọn ${key}: ${title}`,
+      count: (count) => `Đã chọn ${count} hạng mục`,
+      all: (count) => `Chọn tất cả (${count})`,
+      cancel: (count) =>
+        count === 1 ? "Hủy hạng mục" : `Hủy ${count} hạng mục`,
+      cancelled: (count) => `Đã hủy ${count} hạng mục`,
+      cancelFailed: "Có hạng mục không hủy được",
+    },
     showSubtasks: "Hiện tác vụ con",
     newItem: "Hạng mục mới",
     emptyColumn: "Chưa có gì ở đây",
@@ -3721,6 +4193,10 @@ export const viVN: Translations = {
       subtasks: (done, total) => `${done}/${total} tác vụ con`,
       subtaskCount: (count) => `${count} tác vụ con`,
       subtasksOf: (key, count) => `${count} tác vụ con của ${key}`,
+      doneSubtasks: (count) => `${count} đã xong`,
+      doneSubtasksOf: (key, count) => `${count} tác vụ con đã xong của ${key}`,
+      menu: (key) => `Thao tác với ${key}`,
+      openAction: "Mở",
       tokens: (count) => `${count} token`,
       unknownModel: "Không rõ mô hình",
       unassigned: "Chưa giao",
@@ -3789,6 +4265,11 @@ export const viVN: Translations = {
     },
     actions: {
       approve: "Duyệt và chạy",
+      runNow: "Chạy ngay",
+      runNowHint: (keys) =>
+        `Chạy với tệp đang có trong cuộc trò chuyện, không có kết quả của ${keys}`,
+      waitFor: (key) => `Chờ ${key} rồi tự chạy`,
+      waits: "Hạng mục sẽ chờ rồi tự chạy",
       approving: "Đang bắt đầu…",
       approved: "Đã duyệt. Các agent bắt đầu làm.",
       approveAndTake: "Duyệt, tự nhận khi đạt",
@@ -3817,7 +4298,7 @@ export const viVN: Translations = {
       sending: "Đang gửi…",
       redoStarted: "Đã gửi. Các agent làm tiếp theo ghi chú của bạn.",
       redoFailed: "Không thể chạy lại hạng mục",
-      fixPicked: (count) => `Sửa ${count} góp ý đã chọn`,
+      fixPicked: (count) => `Sửa ngay ${count} góp ý`,
       addNote: "Nói thêm cho agent",
       notesTooLong:
         "Nội dung quá dài cho một lần gửi. Hãy chọn ít góp ý hơn hoặc viết ngắn lại.",
@@ -3834,12 +4315,14 @@ export const viVN: Translations = {
         broken: "Lỗi khi dùng",
         contract: "Không khớp với phần khác",
         elsewhere: "Cần sửa ở phần khác",
+        later: "Lỗi hiếm",
         note: "Góp ý nhỏ",
       },
       youWrote: (words) => `Bạn đã viết: “${words}”`,
       proof: "Bằng chứng",
       file: "Tệp",
       fix: "Cách sửa",
+      details: "Chi tiết",
     },
     stops: {
       who: {
@@ -3873,6 +4356,8 @@ export const viVN: Translations = {
           : "Trưởng nhóm cần bạn trả lời trước khi sửa kế hoạch:",
       planRejected:
         "Trưởng nhóm đã lập kế hoạch hai lần nhưng đều không dùng được.",
+      baseGone: (keys) =>
+        `Kết quả của ${keys} sẽ không có: hạng mục đó đã bị bỏ, bị xóa hoặc được đóng bằng tay. Hãy chạy việc này với tệp đang có trong cuộc trò chuyện, hoặc bỏ nó.`,
       subtasks: (keys) => `${keys} đang cần bạn. Lý do nằm ở từng tác vụ con.`,
       interrupted:
         "Hệ thống khởi động lại khi việc đang chạy. Bấm bắt đầu lại để làm tiếp.",
@@ -3892,14 +4377,20 @@ export const viVN: Translations = {
       finished: "làm xong",
       failed: "chưa làm xong",
       approved: (agent) => `${agent} đã duyệt`,
+      approvedLater: (agent, rare) =>
+        `${agent} cho qua, ${rare} lỗi hiếm để lượt cuối`,
+      approvedLeft: (agent, rare) => `${agent} đã duyệt, còn ${rare} lỗi hiếm`,
       changes: (agent) => `${agent} yêu cầu sửa`,
       noDecision: (agent) => `${agent} chưa đưa ra kết luận`,
       redo: "làm lại theo ý bạn",
       conflict: "làm lại vì tác vụ con khác đã sửa cùng tệp",
       plan: "làm tiếp theo kế hoạch đã sửa",
+      tidy: "lượt sửa chung",
       restarted: "chạy lại",
       working: "đang làm",
       reviewing: "đang được đánh giá",
+      returned: "bị trả lại vì chạy thử có lỗi",
+      checking: "đang được chạy thử",
       show: (count, key) => `Xem ${count} lần làm của ${key}`,
       hide: (key) => `Ẩn các lần làm của ${key}`,
       none: "Chưa có lần làm nào.",
@@ -3919,10 +4410,13 @@ export const viVN: Translations = {
       files: (count) => `${count} tệp đã thay đổi`,
       noFiles: "Không có tệp nào thay đổi.",
       deleted: "(đã xóa)",
-      objection: "Agent đánh giá vẫn yêu cầu sửa",
+      objection: "Vẫn còn điểm phải sửa",
+      rare: (count) => `Lỗi hiếm còn lại (${count})`,
+      rareHint:
+        "Chỉ xảy ra khi nhiều việc trùng lúc, như hai cửa sổ cùng lưu. Chọn lỗi bạn muốn sửa, hoặc chấp nhận kết quả như hiện tại.",
       points: (count) => `Góp ý không chặn (${count})`,
-      pointsHint: "Chọn những góp ý bạn muốn sửa trước khi nhận.",
-      notRun: "Kết quả này chỉ được đọc, chưa ai chạy test.",
+      pointsHint: "Chọn góp ý để sửa ngay, hoặc nhận kết quả rồi sửa sau.",
+      notRun: "Chưa agent nào chạy test trên kết quả hiện tại, mới chỉ đọc.",
       report: "Báo cáo của agent",
       moreFiles: (count) => `Xem thêm ${count} tệp`,
       review: (agent) => `Đánh giá gần nhất của ${agent}`,
@@ -3931,15 +4425,134 @@ export const viVN: Translations = {
       kept: "Các tệp nằm trong phiên làm việc của hạng mục.",
       aside: "Bạn đã sửa các tệp này, nên bản của hạng mục được lưu riêng ở:",
     },
+    follow: {
+      left: "Còn lại",
+      open: (count) => `Lỗi chưa sửa (${count})`,
+      before: (count) => `Hỏng từ trước (${count})`,
+      rare: (count) => `Lỗi hiếm (${count})`,
+      small: (count) => `Góp ý nhỏ (${count})`,
+      pickHint: "Chọn những điểm bạn muốn giao cho một hạng mục mới.",
+      openErrors: (count) => `Còn ${count} lỗi chưa sửa`,
+      given: (key, status) => `Đã giao cho ${key} · ${status}`,
+      followers: "Việc nối tiếp",
+      of: (key) => `Nối tiếp ${key}`,
+      ofLabel: "Nối tiếp",
+      start: "Mở việc nối tiếp",
+      startPicked: (count) => `Mở việc nối tiếp cho ${count} điểm`,
+      acceptLater: "Nhận, sửa sau",
+      acceptLaterHint:
+        "Nhận kết quả, rồi mở một hạng mục mới cho các góp ý đã chọn.",
+      dialogTitle: (key) => `Việc nối tiếp ${key}`,
+      fromChat:
+        "Agent làm trên bản sao các tệp hiện có của cuộc trò chuyện. Khi bạn nhận kết quả, tệp được chép trở lại đó.",
+      fromSession: (key) => `Agent bắt đầu từ các tệp của ${key}.`,
+      titleFor: (count, key) => `Sửa ${count} điểm còn lại của ${key}`,
+      beforeProblem: (problem) => `Hỏng từ trước: ${problem}`,
+      others: (keys) =>
+        `Cũng đang làm trên tệp của cuộc trò chuyện này: ${keys}. Nếu agent cần những thay đổi đó, hãy nhận kết quả của chúng trước khi giao việc này.`,
+      replaced:
+        "Có lựa chọn trước đây không còn, nên biểu mẫu dùng mặc định thay. Hãy xem lại agent, người đánh giá và mô hình.",
+      aside: (folder) =>
+        `Bạn đã giữ bản của mình ở một số tệp. Bản của agent nằm ở ${folder}`,
+      keep: "Để ở Cần làm",
+      keeping: "Đang lưu…",
+      kept: (key) => `${key} đang ở cột Cần làm`,
+    },
+    checks: {
+      title: "Đã chạy thử",
+      tests: "Test",
+      pages: "Mở trang",
+      testsPassed: (count) => (count > 0 ? `${count} test đạt` : "đạt"),
+      testsFailed: (failed, passed) =>
+        failed > 0 ? `${failed} test hỏng, ${passed} test đạt` : "có lỗi",
+      oldFailures: (count, names) =>
+        `Đã hỏng từ trước lần làm này (${count}): ${names}`,
+      removed: (count, names) => `Test không còn nữa (${count}): ${names}`,
+      skipped: (count, names) => `Test nay bị bỏ qua (${count}): ${names}`,
+      failedTests: (count, names) => `Test hỏng (${count}): ${names}`,
+      unstable: (count, names) => `Test lúc hỏng lúc đạt (${count}): ${names}`,
+      missing: (_, names) =>
+        `Một số test chưa chạy được vì thiếu các module này: ${names}`,
+      offline: (count, names) =>
+        `Test cần mạng hoặc dịch vụ khác nên chưa kết luận được (${count}): ${names}`,
+      unclear: (count, names) =>
+        `Test đang hỏng nhưng chưa rõ trước đó có hỏng không (${count}): ${names}`,
+      pagesPassed: (count) =>
+        count > 0 ? `${count} trang, không có lỗi` : "không có lỗi",
+      pagesFailed: "có lỗi khi mở",
+      pagesUnsure: "Các lỗi này có thể do môi trường chạy thử:",
+      pagesOld: "Đã có lỗi từ trước lần làm này:",
+      notRun: {
+        no_project: () => "Chưa chạy thử vì hạng mục này chưa thuộc dự án nào.",
+        off: () => "Chưa chạy thử vì dự án chưa bật chạy thử.",
+        no_tests: () => "Không chạy test nào vì dự án chưa có test.",
+        unavailable: () => "Chưa chạy thử được vì môi trường không phản hồi.",
+        timeout: () => "Test chạy quá lâu nên đã bị dừng.",
+        too_big: () => "Chưa chạy thử được vì dự án quá lớn.",
+        missing_library: (name) =>
+          name
+            ? `Chưa chạy test được vì môi trường thiếu thư viện ${name}.`
+            : "Chưa chạy test được vì môi trường thiếu thư viện.",
+        outside: () =>
+          "Chưa kết luận được vì test cần mạng hoặc dịch vụ khác, mà môi trường chạy thử không có.",
+        before: () =>
+          "Có test hỏng, nhưng chưa rõ có phải lỗi mới không vì không chạy được bản trước lần làm này.",
+      },
+      pagesNotRun: {
+        no_entry: () => "chưa mở được vì chưa rõ cách khởi động chương trình",
+        off: () => "chưa mở vì chưa bật chạy thử",
+        unavailable: () => "chưa mở được vì môi trường không phản hồi",
+        timeout: () => "mở quá lâu nên đã bị dừng",
+        too_big: () => "chưa mở được vì dự án quá lớn",
+        outside: () =>
+          "chưa kết luận được vì trang cần mạng hoặc dịch vụ khác, mà môi trường chạy thử không có",
+        no_tables: () =>
+          "chưa kết luận được vì chương trình bắt đầu với cơ sở dữ liệu trống, cần một bước riêng để tạo bảng",
+        before: () =>
+          "mở có lỗi, nhưng chưa rõ có phải lỗi mới không vì không chạy được bản trước lần làm này",
+        no_start: (error) =>
+          error
+            ? `chưa mở được vì chương trình không khởi động trong môi trường chạy thử: ${error}`
+            : "chưa mở được vì chương trình không khởi động trong môi trường chạy thử",
+        missing_library: (name) =>
+          name
+            ? `chưa mở được vì môi trường thiếu thư viện ${name}`
+            : "chưa mở được vì môi trường thiếu thư viện",
+        other: () => "chưa mở được",
+      },
+      projectOn: (project) => `Dự án ${project} đã bật chạy thử.`,
+      projectOff: (project) =>
+        `Dự án ${project} chưa bật chạy thử. Hãy bật trong cài đặt dự án.`,
+      noEnvironment:
+        "Máy chủ này chưa có môi trường để chạy thử. Hãy hỏi người quản trị.",
+      pickProject: "Chọn dự án",
+      pickProjectHint: "Kết quả được chạy thử theo cài đặt của dự án này.",
+      noProjects: "Bạn chưa có dự án nào.",
+      projectFailed: "Không thể đổi dự án",
+      openSettings: "Mở cài đặt dự án",
+      run: "Chạy thử ngay",
+      running: "Đang chạy thử… có thể mất hai phút",
+      runFailed: "Không chạy thử được",
+      outcomes: {
+        returned: "Trả lại cho agent sửa",
+        passed: "Đạt",
+        failed: "Có lỗi",
+        not_run: "Chưa chạy",
+      },
+      byOwner: "theo yêu cầu của bạn",
+    },
     proposal: {
       label: (key, title) => `Công việc ${key}: ${title}`,
       approvalNote: "Chưa có gì chạy cho đến khi bạn duyệt.",
       acceptanceOn:
         "Bạn nghiệm thu kết quả rồi mới tính là hoàn thành, trừ khi bạn chọn tự nhận.",
+      startsAfter: (keys) => `Tự chạy khi kết quả ${keys} được nhận.`,
+      approvedThenWaits: (keys) =>
+        `Sau khi bạn duyệt, việc này chờ kết quả ${keys} được nhận rồi tự chạy.`,
       acceptanceOff:
         "Các agent làm xong thì tính là hoàn thành và các tệp tự vào cuộc trò chuyện.",
-      readyInChat:
-        "Kết quả đã sẵn sàng. Khi bạn nhận, các tệp đã thay đổi được chép vào cuộc trò chuyện gốc.",
+      copiesToChat:
+        "Khi bạn nhận kết quả, các tệp đã thay đổi được chép vào cuộc trò chuyện gốc.",
       ready: "Kết quả đã sẵn sàng.",
       doHereMessage: (title) =>
         `Việc này không cần task. Bạn làm luôn trong cuộc trò chuyện này: ${title}`,
@@ -3953,6 +4566,15 @@ export const viVN: Translations = {
       editDescription: "Chưa có gì chạy cho đến khi bạn duyệt đề xuất.",
       goal: "Mục tiêu",
       reviewerHint: "Kiểm tra kết quả của mọi tác vụ con.",
+      youAdded: "Bạn bổ sung",
+      takenIn: "Đã đưa vào kế hoạch",
+      waitsForStep: "Sẽ đưa vào sau khi xong bước đang làm",
+      teamPlans: (lead, members, reviewer) =>
+        `Sau khi bạn duyệt, ${lead} chia việc cho: ${members}.${reviewer ? ` ${reviewer} kiểm tra từng tác vụ con.` : ""}`,
+      teamHint: "Trưởng nhóm chia việc sau khi bạn duyệt.",
+      teamReplacesParts:
+        "Trưởng nhóm chia lại việc sau khi bạn duyệt. Các tác vụ con của đề xuất này sẽ bị bỏ.",
+      assigneePerPart: "Mỗi tác vụ con có agent riêng",
       part: (key) => `Tác vụ con ${key}`,
       remove: (key) => `Bỏ ${key}`,
       removed: (key) => `${key} sẽ bị bỏ.`,
@@ -4002,12 +4624,19 @@ export const viVN: Translations = {
       usageRow: (model, tokens, runs) =>
         `${model}: ${tokens} token, ${runs} lượt chạy`,
       delete: "Xóa",
-      deleting: "Đang xóa…",
-      deleteTitle: (key) => `Xóa ${key}?`,
+      deleting: (done, total) =>
+        total > 1 ? `Đang xóa ${done}/${total}…` : "Đang xóa…",
+      deleteTitle: (keys, count) =>
+        count === 1 ? `Xóa ${keys}?` : `Xóa ${count} hạng mục?`,
+      deleteAction: (count) => (count === 1 ? "Xóa" : `Xóa ${count} hạng mục`),
       deleteBody:
-        "Hạng mục, các tác vụ con và mọi phiên làm việc của agent cùng các tệp trong đó sẽ bị xóa. Không thể hoàn tác. Cuộc trò chuyện gốc vẫn được giữ lại.",
-      deleted: "Đã xóa hạng mục",
-      deleteFailed: "Không thể xóa hạng mục",
+        "Các tác vụ con, phiên làm việc của agent và tệp trong các phiên đó cũng bị xóa. Không thể hoàn tác. Cuộc trò chuyện gốc vẫn được giữ lại.",
+      deleteRunning: (keys) =>
+        `Đang chạy nên không xóa: ${keys}. Hãy dừng trước.`,
+      deleteWaiting: (keys) =>
+        `Đang chờ kết quả từ đây, sẽ dừng lại để hỏi bạn: ${keys}.`,
+      deleted: (count) => `Đã xóa ${count} hạng mục`,
+      deleteFailed: "Không thể xóa:",
       stopBeforeDelete: "Hãy dừng hạng mục trước khi xóa.",
     },
     history: {
@@ -4045,17 +4674,32 @@ export const viVN: Translations = {
       replaced: "Đã được thay bằng kế hoạch mới",
       merged: (key) => `Đã hợp nhất ${key}`,
       mergeConflict: "Hai tác vụ con sửa cùng một tệp",
+      tidy: (keys) =>
+        keys
+          ? `Lượt sửa chung cho các lỗi hiếm ở ${keys}`
+          : "Lượt sửa chung cho các lỗi hiếm",
       combinedReview: "Đánh giá kết quả đã gộp",
+      checks: "Máy chủ chạy thử kết quả",
       after: (keys) => `sau ${keys}`,
       stopped: "Đã dừng",
       interrupted: "Bị gián đoạn do khởi động lại",
       proposed: "Agent đề xuất",
+      startedByItself: "Tự bắt đầu",
+      waits: (keys) => `Chờ ${keys}`,
       userApproved: "Bạn đã duyệt",
-      ready: "Kết quả đã sẵn sàng",
+      ready: "Đã nộp kết quả",
       accepted: "Bạn đã nhận kết quả",
       acceptedByItself: "Kết quả được chuyển đi, không cần nghiệm thu",
       declined: "Bạn đã bỏ",
       feedback: "Bạn gửi ghi chú",
+      added: "Bạn bổ sung yêu cầu",
+      addedByLead: "Trưởng nhóm chuyển lời bổ sung của bạn",
+      planTookNotes: "Trưởng nhóm đưa lời bạn vào kế hoạch",
+      follows: (key) => `Làm tiếp từ ${key}`,
+      followed: (key, count) =>
+        count === 0
+          ? `Bạn mở ${key} để làm tiếp từ đây`
+          : `Bạn giao ${count} điểm cho ${key}`,
       delivered: (count) => `${count} tệp đã chép vào cuộc trò chuyện`,
       aside: (files) => `Lưu bên cạnh bản của bạn: ${files}`,
       unknown: (kind) => kind,
@@ -4071,34 +4715,14 @@ export const viVN: Translations = {
       notes: "Ghi chú",
     },
     roster: {
-      description:
-        "Các agent tùy chỉnh của bạn, việc chúng đang làm và số lượt chúng đã chạy.",
-      search: "Tìm agent",
       sortLabel: "Sắp xếp agent",
       sortLastActivity: "Hoạt động gần nhất",
       sortRuns: "Lượt chạy",
-      tableLabel: "Agent",
-      columns: {
-        agent: "Agent",
-        state: "Trạng thái",
-        model: "Mô hình",
-        teams: "Nhóm",
-        current: "Công việc hiện tại",
-        runs: "Lượt chạy",
-        failed: "Thất bại",
-        lastActivity: "Hoạt động gần nhất",
-        tokens: "Token",
-      },
       working: "Đang làm việc",
       idle: "Rảnh",
       never: "Chưa bao giờ",
       defaultModel: "Mặc định",
       none: "—",
-      emptyTitle: "Chưa có agent tùy chỉnh nào",
-      emptyDescription:
-        "Tạo một agent tùy chỉnh để giao hạng mục công việc và thêm nó vào nhóm.",
-      createAgent: "Tạo agent",
-      noMatches: "Không có agent nào khớp với tìm kiếm.",
       openAgent: (name) => `Trò chuyện với ${name}`,
       teamRole: (team, role) => `${team} · ${role}`,
     },
@@ -4155,12 +4779,16 @@ export const viVN: Translations = {
       },
       waitingForInput: "Đang chờ câu trả lời của bạn",
       approval: "Đang chờ bạn phê duyệt",
-      needs: {
-        approval: "Duyệt hoặc sửa đề xuất",
-        acceptance: "Nghiệm thu kết quả",
-        user: "Trả lời hoặc xử lý để làm tiếp",
-        subtask: "Một tác vụ con cần bạn trả lời hoặc xử lý",
+      groups: {
+        answer: "Cần bạn trả lời",
+        result: "Kết quả chờ nghiệm thu",
+        proposal: "Đề xuất chờ duyệt",
       },
+      next: "Việc tiếp theo",
+      hide: "Ẩn khỏi hộp thư",
+      hidden: "Đã ẩn. Cuộc trò chuyện này sẽ hiện lại khi có câu hỏi mới",
+      undo: "Hoàn tác",
+      hideFailed: "Không thể thay đổi hộp thư",
       open: {
         approval: "Xem đề xuất",
         acceptance: "Xem kết quả",

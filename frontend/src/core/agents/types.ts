@@ -103,6 +103,13 @@ export interface CreateAgentRequest {
   soul?: string;
 }
 
+/** What one model call suggests for the form of a new agent. */
+export interface AgentDraft {
+  display_name: string;
+  description: string;
+  soul: string;
+}
+
 export interface PortableAgentDefinition extends CreateAgentRequest {
   name: string;
   memory_enabled?: boolean;

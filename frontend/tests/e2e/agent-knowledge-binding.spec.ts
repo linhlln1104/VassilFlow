@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { openAgentForm } from "./utils/agent-form";
 import { handleRunStream, mockLangGraphAPI } from "./utils/mock-api";
 
 for (const width of [1280, 390]) {
@@ -37,24 +38,14 @@ for (const width of [1280, 390]) {
         },
       }),
     );
-    await page.goto("/workspace/agents");
-    await page
-      .getByRole("button", { name: "Agent settings", exact: true })
-      .click();
+    await openAgentForm(page, "researcher");
     await page.getByTestId("knowledge-scope-trigger").click();
     await page.getByLabel("Selected knowledge bases").check();
     await page.getByLabel("Company policies", { exact: true }).check();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(
-      page
-        .getByRole("dialog", { name: "Agent settings", exact: true })
-        .getByText("Company policies", { exact: true }),
+      page.getByRole("form").getByText("Company policies", { exact: true }),
     ).toBeVisible();
-    const dialog = page.getByRole("dialog", {
-      name: "Agent settings",
-      exact: true,
-    });
-    await expect(dialog).toHaveCSS("opacity", "1");
     await page.screenshot({
       path: testInfo.outputPath(`agent-knowledge-${width}.png`),
     });
@@ -67,13 +58,9 @@ for (const width of [1280, 390]) {
         dataset_ids: ["policies"],
       },
     });
-    await page
-      .getByRole("button", { name: "Agent settings", exact: true })
-      .click();
+    await openAgentForm(page, "researcher");
     await expect(
-      page
-        .getByRole("dialog", { name: "Agent settings", exact: true })
-        .getByText("Company policies", { exact: true }),
+      page.getByRole("form").getByText("Company policies", { exact: true }),
     ).toBeVisible();
     // Saving another field must not overwrite a concurrently edited binding.
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -91,7 +78,7 @@ for (const width of [1280, 390]) {
       "Knowledge · 1 base",
     );
     await page
-      .getByPlaceholder(/how can i assist you/i)
+      .getByPlaceholder(/describe what you need/i)
       .fill("Find the leave policy");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => submitted).toBeDefined();
@@ -118,7 +105,7 @@ for (const width of [1280, 390]) {
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     submitted = undefined;
     await page
-      .getByPlaceholder(/how can i assist you/i)
+      .getByPlaceholder(/describe what you need/i)
       .fill("Do not search knowledge");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => submitted).toBeDefined();
@@ -130,10 +117,7 @@ for (const width of [1280, 390]) {
       },
     });
 
-    await page.goto("/workspace/agents");
-    await page
-      .getByRole("button", { name: "Agent settings", exact: true })
-      .click();
+    await openAgentForm(page, "researcher");
     await page
       .getByRole("button", { name: "Use all knowledge bases", exact: true })
       .click();

@@ -474,13 +474,13 @@ export const enUS: Translations = {
 
   // Welcome
   welcome: {
-    greeting: "Hello, again!",
+    greeting: "What should we get done?",
     description:
-      "Welcome to VassilFlow, an open source super agent. With built-in and custom skills, VassilFlow helps you search on the web, analyze data, and generate artifacts like slides, web pages and do almost anything.",
+      "Tell VassilFlow the result you want. It works out the steps, does them, and shows you what it did. You keep the final say.",
 
     createYourOwnSkill: "Create Your Own Skill",
     createYourOwnSkillDescription:
-      "Create your own skill to release the power of VassilFlow. With customized skills,\nVassilFlow can help you search on the web, analyze data, and generate\n artifacts like slides, web pages and do almost anything.",
+      "Teach VassilFlow the way you work. Explain it once, and your agents can use it from then on.",
   },
 
   // Clipboard
@@ -694,6 +694,142 @@ export const enUS: Translations = {
     truncatedSummary: "Some changes were truncated.",
   },
 
+  workbench: {
+    title: "Side panel",
+    description: "Files, changes, steps and a trial run of this conversation.",
+    open: "Open side panel",
+    close: "Close side panel",
+    closeTab: (name) => `Close ${name}`,
+    addTab: "Add a tab",
+    maximize: "Maximize",
+    restore: "Back beside the chat",
+    openWindow: "Open in its own window",
+    startTitle: "What do you want to look at?",
+    tabs: {
+      changes: "Changes",
+      files: "Files",
+      log: "Activity",
+      run: "Try it",
+      browser: "Agent browser",
+      details: "Details",
+    },
+    hints: {
+      changes: "Lines added and removed in each file",
+      files: "Everything in the workspace and the results",
+      log: "Steps, commands and tests with their output",
+      run: "Run the program and use it here",
+      browser: "The page the agent has open",
+      sidecar: "Ask something without steering the main chat",
+    },
+    changes: {
+      scope: "Which changes to show",
+      newest: "Latest run",
+      all: "Every run of this conversation",
+      working: (count) =>
+        `Working: ${count} ${count === 1 ? "file" : "files"} written so far`,
+      workingHint: "The exact lines appear when the run ends.",
+      loadFailed: "The changes could not be loaded.",
+      retry: "Retry",
+      olderLeftOut: "Older runs are not listed.",
+      emptyTitle: "No changes yet",
+      emptyDescription: "Files that a run creates or edits appear here.",
+    },
+    files: {
+      search: "Find a file",
+      refresh: "Refresh",
+      loadFailed: "The files could not be loaded.",
+      emptyTitle: "No files yet",
+      emptyDescription: "Files that the agent writes appear here.",
+      noMatch: "No file matches.",
+      truncated: (count) => `Only the first ${count} files are listed.`,
+    },
+    log: {
+      filter: "Which steps to show",
+      filters: {
+        all: "All",
+        command: "Commands and tests",
+        edit: "Edits",
+        failed: "Errors",
+      },
+      states: { running: "Running", done: "Done", failed: "Failed" },
+      emptyTitle: "Nothing to show",
+      emptyDescription: "Steps appear here once the agent starts to work.",
+      noMatch: "No step of this kind.",
+      earlier: "Earlier steps",
+      loadedOnly:
+        "This list covers the messages that are loaded. Scroll up in the chat to load older ones.",
+      command: "Command",
+      output: "Output",
+      cut: "The output was cut here.",
+      waiting: "Still running.",
+      noOutput: "No output.",
+    },
+    remark: {
+      onLine: (line) => `Remark on line ${line}`,
+      label: (where) => `Remark on ${where}`,
+      placeholder: "What should change here?",
+      add: "Add to chat",
+      added: "Added to the chat box",
+    },
+    run: {
+      idleTitle: "Try the program",
+      idleDescription:
+        "Runs a copy without a network. You can click and type in it here; nothing you enter is kept.",
+      nothingTitle: "Nothing to run yet",
+      nothingDescription:
+        "This works for Python web programs (FastAPI, Starlette and other ASGI) and for plain web pages.",
+      unavailableTitle: "The trial run is not available",
+      noEnvironment:
+        "The administrator has not set up an environment for running projects (project_checks.environments).",
+      noBrowser:
+        "The administrator has not set a browser for project pages (project_checks.browser).",
+      noLocalFiles:
+        "The files of this conversation are not on the server that would run them.",
+      program: "Program",
+      start: "Run",
+      restart: "Run the newest version",
+      stop: "Stop",
+      starting: "Starting the program…",
+      connecting: "Connecting to the page…",
+      failedTitle: "The program did not start",
+      ended: {
+        stopped: "The run was stopped.",
+        idle: "The run ended because nobody used it for a while.",
+        exited: "The program ended by itself.",
+        replaced: "Another run took its place.",
+        failed: "The run broke off.",
+        slow: "The program was not ready in time.",
+        too_large: "The program's folder is too large to run here.",
+        files:
+          "The program's folder could not be copied. Links in it are not supported.",
+        browser: "The server could not open its browser.",
+      },
+      retry: "Try again",
+      severalWorkers:
+        "The server runs as several processes. Trying programs needs a single one (GATEWAY_WORKERS=1).",
+      outdated:
+        "The program's files changed. This page still shows the old version.",
+      leaveHint: "Press F6 to leave the page",
+      ok: "OK",
+      pageErrors: "Errors on the page:",
+      back: "Back",
+      forward: "Forward",
+      reload: "Reload",
+      address: "Address in the program",
+      phone: "Phone width",
+      log: "Program output",
+      noLog: "The program has printed nothing.",
+      point: "Point at something to change",
+      pointHint: "Click the place on the page that should change.",
+      screen: "Page of the program",
+      otherConversation:
+        "A run from another conversation is still open. Starting here ends it.",
+      requestFailed: "The request failed. Please try again.",
+      disconnected: "The connection to the page was lost.",
+      reconnect: "Reconnect",
+    },
+  },
+
   // Input Box
   inputBox: {
     mentionPicker: "Add a reference",
@@ -728,7 +864,7 @@ export const enUS: Translations = {
     mentionUnavailable: "File unavailable",
     mentionClose: "Close references",
 
-    placeholder: "How can I assist you today?",
+    placeholder: "Describe what you need…",
     disclaimer: "VassilFlow is AI and can make mistakes",
     createSkillPrompt:
       "We're going to build a new skill step by step with `skill-creator`. To start, what do you want this skill to do?",
@@ -1113,6 +1249,20 @@ export const enUS: Translations = {
     localModelsOnlyHint:
       "Chats in this project use only models that the operator declared local. This includes subagents, summaries and memory. Tools that call an online service themselves are not covered.",
     localModelsOnlyFailed: "Couldn't change the model policy",
+    checks: {
+      label: "Run results",
+      hint: "Runs the project's tests and opens its pages in an environment without a network.",
+      environment: "Environment",
+      gone: (name) =>
+        `The environment “${name}” is no longer available, so results are not run. Switch this on to pick another one.`,
+      goneNoOther: (name) =>
+        `The environment “${name}” is no longer available, so results are not run.`,
+      entry: "How it starts",
+      entryAutomatic: "Found automatically",
+      entryHint:
+        "Leave it empty to have it found automatically. Otherwise type module:app, such as app.main:app, or static for plain web pages.",
+      saveFailed: "Couldn't change how results are run",
+    },
     projectUnavailable:
       "Couldn't link the chat to the project. Your message was not sent — try again.",
     documents: "Documents",
@@ -1215,6 +1365,8 @@ export const enUS: Translations = {
   },
 
   trash: {
+    description: (days) =>
+      `Project documents you deleted. They are removed for good after ${days} ${days === 1 ? "day" : "days"}.`,
     title: "Trash",
     empty: "Trash is empty.",
     loadFailed: "Couldn't load trash",
@@ -1836,7 +1988,6 @@ export const enUS: Translations = {
     title: "Agents",
     description: "Discover and manage specialized agents for repeatable work.",
     catalogDescription: "Browse the agents available on this server.",
-    newAgent: "New Agent",
     importAgent: "Import Agent",
     importTitle: "Import custom agent",
     importDescription:
@@ -1844,7 +1995,6 @@ export const enUS: Translations = {
     importName: "Agent name",
     importInvalidFile: "This file is not valid JSON",
     importSuccess: "Agent imported",
-    exportAgent: "Export Agent",
     exportSuccess: "Agent package downloaded",
     emptyTitle: "No custom agents yet",
     emptyDescription:
@@ -1853,11 +2003,9 @@ export const enUS: Translations = {
     featureDisabledDescription:
       "This feature is not enabled on this server. Please contact your administrator.",
     searchPlaceholder: "Search agents",
-    filterAll: "All",
     originBuiltin: "Built-in",
     originPersonal: "Yours",
     originTeam: "Shared",
-    categoryAll: "All categories",
     categoryGeneral: "General",
     categoryCreate: "Create",
     categoryResearch: "Research",
@@ -1866,7 +2014,6 @@ export const enUS: Translations = {
     categoryAutomate: "Automate",
     categoryCustom: "Custom",
     pinned: "Pinned",
-    allAgents: "All agents",
     resultCount: (count: number) =>
       `${count} ${count === 1 ? "agent" : "agents"}`,
     noMatchesTitle: "No matching agents",
@@ -1880,7 +2027,6 @@ export const enUS: Translations = {
     launchUnavailable: "This Agent is not available yet.",
     statusDegraded: "Limited",
     limitedAvailability: "Some Agent capabilities are temporarily unavailable.",
-    viewDetails: (name: string) => `View ${name} details`,
     profileOverview: "Overview",
     profileCategory: "Category",
     profileCapabilities: "Tools and actions",
@@ -1896,10 +2042,7 @@ export const enUS: Translations = {
     dataThreadUploads: "Files uploaded to this conversation",
     dataThreadWorkspace: "Conversation workspace files",
     dataThreadOutputs: "Generated conversation outputs",
-    chat: "Chat",
     delete: "Delete",
-    deleteConfirm:
-      "Are you sure you want to delete this agent? This action cannot be undone.",
     deleteSuccess: "Agent deleted",
     newChat: "New chat",
     createPageTitle: "Design your Agent",
@@ -1937,21 +2080,15 @@ export const enUS: Translations = {
     agentCreated: "Agent created!",
     startChatting: "Start chatting",
     backToGallery: "Back to Gallery",
-    settings: "Agent settings",
-    settingsTitle: "Agent settings",
     settingsDisplayName: "Display name",
     settingsDisplayNameTooLong:
       "Display name must be at most 100 Unicode code points.",
-    settingsDisplayNameHint:
-      "Supports Unicode. Leave blank to use the agent identifier",
     settingsToolGroups: "Tool access",
     settingsToolGroupsHint:
       "Restrict which configured tool groups this agent and its delegated tasks may use.",
     settingsToolGroupsAll: "Use every configured tool group",
     settingsToolGroupsLoadFailed: "Tool groups could not be loaded.",
     settingsToolGroupUnavailable: "unavailable",
-    settingsDescription:
-      "Choose a display name and model defaults for this agent. Model changes take effect on the next message.",
     settingsKnowledge: "Default knowledge",
     settingsKnowledgeHint:
       "New conversations use this knowledge scope. Individual messages can override it. Selecting all knowledge bases removes the binding.",
@@ -1980,6 +2117,195 @@ export const enUS: Translations = {
     settingsInvalidTemperature: "Temperature must be between 0 and 2",
     settingsInvalidMaxTokens:
       "Max output tokens must be a positive integer up to 200,000",
+    form: {
+      createTitle: "New Agent",
+      editTitle: "Edit agent",
+      copyTitle: (name) => `Copy of ${name}`,
+      byChat: "Create by chat",
+      loadFailed: "The agent could not be loaded.",
+      notFound: "There is no agent with this name.",
+      readOnly: "This agent comes with the server and cannot be edited.",
+      backToList: "Back to the agents",
+      askLabel: "What should this agent do?",
+      askHint:
+        "One model call fills in the fields below. Nothing is saved until you create the agent.",
+      askPlaceholder: "e.g. writes and runs tests for our web app",
+      fill: "Fill in",
+      filling: "Filling in…",
+      filled: "The fields are filled in. Read them before you save.",
+      fillUndo: "Undo",
+      fillFailed: (reason) => `The fields could not be filled in: ${reason}`,
+      templatesLabel: "Or start from a role",
+      identifier: "Identifier",
+      identifierEdit: "Edit identifier",
+      identifierFixed: "It cannot change after the agent was created.",
+      identifierTaken: "Another agent already has this identifier.",
+      nameRequired: "Give the agent a name.",
+      description: "Short description",
+      descriptionHint:
+        "A team lead and the chat agent read this to choose who gets a task.",
+      instructions: "Instructions",
+      instructionsHint:
+        "The agent follows them in every run: what it is responsible for, how it works, what it must not do.",
+      team: "Team",
+      teamHint: "Optional. Teams are managed under Work.",
+      teamNone: "No team",
+      teamNow: (teams) =>
+        `Member of: ${teams}. Choose another team to add it there.`,
+      teamRole: "Role in the team",
+      teamRolePlaceholder: "e.g. API and database",
+      copies: "Identical copies",
+      copiesHint: "Several agents of the same kind can work side by side.",
+      copiesPreview: (names) => `Creates ${names}.`,
+      capabilities: "Tools, skills, knowledge and subagents",
+      capabilitiesHint: "By default the agent uses everything that is enabled.",
+      behaviour: "Thinking and output",
+      behaviourHint: "By default the values of the model apply.",
+      knowledgeAfterCreate:
+        "Create the agent first, then choose its default knowledge.",
+      saveAndChat: "Save and try in chat",
+      create: "Create agent",
+      created: (count) =>
+        count === 1 ? "Agent created" : `${count} agents created`,
+      createdPartly: (done, total, failures) =>
+        `${done} of ${total} agents created. Not created: ${failures}`,
+      teamFailed: (reason) =>
+        `The agent is saved but did not join the team: ${reason}`,
+    },
+    templates: {
+      developer: {
+        name: "Developer",
+        description:
+          "Writes and changes code, and runs it before handing it over. Not for reviews or documents.",
+        instructions: `You write and change code.
+
+- Read the existing code first and follow its style and structure.
+- Keep the change as small as the task allows, and leave unrelated code alone.
+- Run the code or its tests before you hand it over, and say what you ran and what came out.
+- Name what is not done or not checked. Never present a placeholder as finished work.`,
+      },
+      tester: {
+        name: "Tester",
+        description:
+          "Writes and runs tests and reports faults with the steps to repeat them. Does not change product code.",
+        instructions: `You find out whether the work does what was asked.
+
+- Turn each requirement into a check, including wrong input and empty data.
+- Run the checks and keep the real output.
+- Report a fault with the steps to repeat it, what you expected and what happened.
+- Do not change the product code to make a check pass. Say which checks you could not run.`,
+      },
+      reviewer: {
+        name: "Reviewer",
+        description:
+          "Checks finished work against the request and names what must be fixed. Does not do the work itself.",
+        instructions: `You check work that somebody else has finished.
+
+- Compare the result with every point of the request, and try it out where you can.
+- Send work back only for a requirement that is not met, a real fault or a security problem. Say where it is and how to see it.
+- Mention matters of taste as remarks that block nothing.
+- Approve when nothing blocks. Do not fix the work yourself.`,
+      },
+      designer: {
+        name: "Interface designer",
+        description:
+          "Designs and builds pages and components: layout, wording, states, small screens. Not for servers or databases.",
+        instructions: `You design and build user interfaces.
+
+- Start from what the person wants to get done on the page, and make that the clearest thing on it.
+- Use the project's components, colours and spacing before you add new ones.
+- Cover the empty, loading and error states, small screens and use with the keyboard.
+- Use real wording, not filler text. Look at the page before you hand it over.`,
+      },
+      writer: {
+        name: "Technical writer",
+        description:
+          "Writes and updates guides, READMEs and API documents from the real code. Does not change code.",
+        instructions: `You write documents that people can follow.
+
+- Check every statement, command and name against the real code or a real run.
+- Say first who the text is for and what they can do after reading it.
+- Use short sentences, one term for one thing, and an example where it helps.
+- Mark what you could not check instead of guessing.`,
+      },
+      lead: {
+        name: "Team lead",
+        description:
+          "Splits a large request into parts, gives each to the right agent and joins the results. Not for small tasks.",
+        instructions: `You lead a team of agents.
+
+- Split the request into parts that can be checked on their own, and say for each what a finished result contains.
+- Give each part to the agent whose description fits it best. Let parts run side by side when none needs the other's result.
+- Write down what the parts share, such as names, data and interfaces, before anybody starts.
+- Keep the plan as small as the request allows. Do not do the parts yourself.`,
+      },
+    },
+    manage: {
+      count: (total, attention) =>
+        `${total} ${total === 1 ? "agent" : "agents"}${attention ? ` · ${attention} to check` : ""}`,
+      tableLabel: "Agents",
+      columns: {
+        agent: "Agent",
+        teams: "Team and role",
+        model: "Model",
+        current: "Current work",
+        runs: "Runs",
+        actions: "Actions",
+      },
+      noDescription: "No description",
+      failedRuns: (count) => `${count} failed`,
+      tokens: (count) => `${count} tokens`,
+      teamFilter: "Filter by team",
+      teamAll: "All teams",
+      teamNone: "Without a team",
+      modelFilter: "Filter by model",
+      modelAll: "All models",
+      stateFilter: "Filter by state",
+      stateAll: "Every state",
+      stateWorking: "Working",
+      stateAttention: "To check",
+      sortName: "Name",
+      attention: "To check",
+      attentionReasons: {
+        no_description:
+          "It has no description, so nobody can tell which work to give it.",
+        model_missing: "Its model is no longer configured.",
+        failing: "Its last three runs all failed.",
+      },
+      rosterFailed: "Teams, current work and runs could not be loaded.",
+      menu: (name) => `Actions for ${name}`,
+      edit: "Edit",
+      copy: "Copy",
+      pin: "Pin",
+      unpin: "Unpin",
+      export: "Export",
+      details: "View details",
+      select: (name) => `Select ${name}`,
+      selectAll: "Select all agents in the list",
+      selected: (count) => `${count} selected`,
+      clearSelection: "Clear selection",
+      changeModel: "Change model",
+      addToTeam: "Add to team",
+      noTeams: "There is no team yet. Create one under Work, Teams.",
+      apply: "Apply",
+      changed: (count) =>
+        `${count} ${count === 1 ? "agent" : "agents"} changed`,
+      failedTitle: (count) =>
+        `${count} ${count === 1 ? "agent" : "agents"} could not be changed`,
+      deleteTitle: (names, count) =>
+        count === 1 ? `Delete ${names}?` : `Delete ${count} agents?`,
+      deleteBody:
+        "The instructions, the settings and everything the agent remembers are lost. Its chats stay. This cannot be undone.",
+      deleteLeavesTeams: (name, teams) => `${name} leaves the team ${teams}.`,
+      deleteKept: (name, teams) =>
+        `${name} leads or reviews for ${teams} and is not deleted. Give that role to another agent first.`,
+      deleteAction: (count) =>
+        count === 1 ? "Delete agent" : `Delete ${count} agents`,
+      deletedMany: (count) => `${count} agents deleted`,
+      inUseItems: (items) => `it has open work: ${items}`,
+      inUseTeams: (teams) => `it leads or reviews for ${teams}`,
+      importedMany: (count) => `${count} agents imported`,
+    },
   },
 
   // Breadcrumb
@@ -2040,7 +2366,7 @@ export const enUS: Translations = {
       partial: (filesWritten) =>
         `Run check: the run stopped early after changing ${filesWritten} ${filesWritten === 1 ? "file" : "files"}. The work is partial; send a message to continue.`,
       untested: (filesWritten) =>
-        `Run check: ${filesWritten} ${filesWritten === 1 ? "file" : "files"} changed and parse, but no test ran after the last change.`,
+        `Run check: ${filesWritten} ${filesWritten === 1 ? "file" : "files"} changed, and no test ran after the last change.`,
     },
     sandboxBusy:
       "Sandboxes are temporarily unavailable. Please try again shortly.",
@@ -2068,6 +2394,8 @@ export const enUS: Translations = {
 
   // Chats
   chats: {
+    pageDescription:
+      "Find an earlier conversation, or restore one that you archived.",
     runStatus: {
       scheduled: "Scheduled",
       queued: "Queued",
@@ -2359,6 +2687,9 @@ export const enUS: Translations = {
     proposeWorkPending: "Propose work",
     proposeWork: "Proposed work",
     proposeWorkFailed: "Could not propose the work",
+    tellWorkPending: "Hand your words to the team",
+    tellWork: "Handed your words to the team",
+    tellWorkFailed: "Could not hand on your words",
     checkWork: "Check the progress of the work",
     stopScheduledTask:
       "Paused this scheduled task (takes effect when this run ends)",
@@ -3327,6 +3658,34 @@ export const enUS: Translations = {
     },
   },
   improve: {
+    emptyDescription:
+      "Pick a conversation and a request that matters. The conversation stays as it is until you accept a result.",
+    groups: { waiting: "Waiting for you", active: "Running", done: "Finished" },
+    search: "Search requests",
+    noMatches: "No request matches.",
+    from: (title) => `From “${title}”`,
+    sourceDeleted: "Conversation deleted",
+    tokensUsed: (tokens) => `${tokens} tokens`,
+    elapsed: (duration) => `running for ${duration}`,
+    compare: "Compare and pick",
+    menu: (title) => `Actions for ${title}`,
+    remove: {
+      action: "Delete",
+      title: (name, count) =>
+        count === 1 ? `Delete “${name}”?` : `Delete ${count} finished entries?`,
+      body: "Its results, file copies and runs are lost, and so are the earlier versions of files that an accepted result replaced. The conversation, the accepted files and the lesson stay. This cannot be undone.",
+      confirm: (count) => (count === 1 ? "Delete" : `Delete ${count} entries`),
+      removing: (done, total) => `Deleting ${done}/${total}…`,
+      removed: (count) =>
+        `${count} ${count === 1 ? "entry" : "entries"} deleted.`,
+      failed: "Not deleted:",
+      clearDone: "Delete finished",
+    },
+    lessons: {
+      title: (count) => `What was learned (${count})`,
+      hint: "Later improvements in the same project read these lessons when they write instructions. Ordinary chats do not get them.",
+      from: "From the request",
+    },
     name: "Improve requests",
     action: "Improve this request",
     actionHint:
@@ -3341,8 +3700,6 @@ export const enUS: Translations = {
     notFound: "This entry does not exist or belongs to another user.",
     newRequest: "Improve a request",
     emptyTitle: "No requests improved yet",
-    emptyDescription:
-      "Pick a conversation and a request that matters. The conversation stays as it is until you accept a result.",
     listLabel: "Improved requests",
     started: (time) => `Started ${time}`,
     statuses: {
@@ -3352,7 +3709,8 @@ export const enUS: Translations = {
       queued: "Waiting to start",
       running: "Working",
       no_result: "No result",
-      budget_exhausted: "Out of time",
+      selection_failed: "Needs your choice",
+      budget_exhausted: "Limit reached",
       base_failed: "First run failed",
       interrupted: "Interrupted",
       cancelled: "Stopped",
@@ -3360,19 +3718,35 @@ export const enUS: Translations = {
     },
     start: {
       description:
-        "The agent runs the request on copies of the conversation's files, improves its own instructions from what those runs showed, and runs it again. You get the last result to review.",
-      unchanged:
-        "The conversation does not change until you have seen the result and accepted it.",
-      filesOnly:
-        "The runs see the conversation's files and the request below, but not the earlier messages. Write the request so that it stands on its own.",
-      takesLong:
-        "It takes much longer than one chat reply. You can leave the page while it works.",
-      chat: "Conversation",
-      chatPlaceholder: "Choose a conversation",
-      chatHint:
-        "Your most recent conversations. To use an older one, open it and start from its message box.",
+        "The agent runs the request several times on copies of the files and gives you the results to pick from. The conversation stays as it is until you accept one. You can leave the page while it works.",
+      taskHint:
+        "Give every detail: the runs see the conversation's files but not its earlier messages.",
+      chatSearch: "Search conversations",
+      chatNoMatch: "No conversation matches.",
+      chatOtherAgent: "Uses its own agent, which does not work here yet",
+      chatChange: "Change",
       noChats:
         "You have no saved conversation yet. Start a chat first, then come back.",
+      level: "Level",
+      levels: {
+        quick: {
+          name: "Economical",
+          hint: (runs) =>
+            `${runs} runs, about 5 times the cost of one chat reply`,
+        },
+        thorough: {
+          name: "Thorough",
+          hint: (runs) => `${runs} runs, one more round of fixes, costs more`,
+        },
+      },
+      customLevel: "Your own choice from the advanced settings is in use.",
+      advanced: "Advanced settings",
+      busyOwn:
+        "Another request of yours is running. The server works on one at a time.",
+      busyOther:
+        "The server is working on another user's request, one at a time. You can start when that is done.",
+      openRunning: "Open the running one",
+      chat: "Conversation",
       chatsFailed: "Could not load your conversations.",
       task: "Request",
       taskPlaceholder: "Say what you want, with every detail that matters",
@@ -3380,13 +3754,34 @@ export const enUS: Translations = {
       sizeOption: (k, runs) => `${k} (${runs} runs)`,
       sizeHint: "A larger size tries more improvements and costs more.",
       mode: "How to improve",
-      modes: { parallel: "Side by side", sequential: "One after another" },
+      modes: {
+        parallel: "Side by side",
+        sequential: "One after another",
+        focused: "Settle the differences",
+      },
       modeHints: {
         parallel:
           "Several independent improvements are tried, and the best result is picked.",
         sequential:
           "Each round improves the instructions of the round before it.",
+        focused:
+          "Fewer sessions: the plain runs are compared with each other, and each round settles what they disagree on.",
       },
+      profile: "Method",
+      profiles: { reference: "As published", optimized: "Compare everything" },
+      profileHints: {
+        reference:
+          "The published method: only the results of the combined improvements can be offered.",
+        optimized:
+          "Every whole result takes part in the choice, those of the agent as it is too.",
+      },
+      files: "Files the result must hold",
+      filesHint:
+        "Optional, separated by commas. Without them the server reads them from the request.",
+      tokenCap: "Token limit",
+      tokenCapHint:
+        "Optional, for the whole work. At the limit it stops and keeps what is finished.",
+      tokenCapNone: "No limit",
       editorModel: "Model that improves the instructions",
       editorModelDefault: "Default",
       editorModelHint:
@@ -3442,13 +3837,17 @@ export const enUS: Translations = {
       declinedBody: "Nothing was added to it. You can still read the results.",
     },
     failures: {
+      selection_failed: {
+        title: "No result was picked",
+        body: "The session that compares the results gave no usable answer. Nothing is offered in its place. Compare the whole results below and pick one yourself.",
+      },
       no_result: {
-        title: "The improved runs left no result",
-        body: "They ended without an answer or a changed file, so there is nothing to offer.",
+        title: "The improved runs left no whole result",
+        body: "They left nothing, or the server found the result unfinished or broken, so nothing is offered. You can still look at what they left.",
       },
       budget_exhausted: {
-        title: "The time limit was reached",
-        body: "The work stopped before an improved result was ready. The administrator sets this limit.",
+        title: "A limit was reached",
+        body: "The work reached its limit on time, tokens or model calls before an improved result was ready.",
       },
       base_failed: {
         title: "The first run did not work",
@@ -3472,21 +3871,33 @@ export const enUS: Translations = {
       "A run of the agent as it is did finish, and you can still use its result below.",
     serverMessage: "Message from the server",
     results: {
+      fullRequest: "Full request",
+      why: "Why this result is offered",
+      letter: (letter, run) => `${letter}: ${run}`,
+      compareWith: "Compare with",
+      pickFirst: "Result",
+      view: "View",
+      preview: "Preview",
+      changes: "Changes",
+      missingFile: "This result does not have or change this file.",
+      deletedFile: "This result deletes this file.",
+      accept: "Use the offered result",
+      acceptPlain: "Use the one without improvements",
+      acceptRun: (run) => `Use “${run}”`,
+      acceptHint:
+        "The request, the answer and the changed files go into the conversation. You can accept one result.",
+      sourceDeleted:
+        "The conversation was deleted, so it cannot take a result any more. You can still view and download the files.",
       title: "Results",
       offered: "Offered result",
-      offeredHint: "From the agent with improved instructions.",
       offeredUnchangedHint:
         "No improvement was kept, so this run used the agent's usual instructions.",
       plain: "Without improvements",
-      plainHint: "From the agent as it is, to compare.",
-      other: "Another run",
-      pickOther: "Look at another run",
-      pickOtherPlaceholder: "Choose a run",
-      accept: "Use this result in the conversation",
-      acceptOther: "Use this one instead",
+      acceptAnyway: "Use it although it is not whole",
+      acceptAnywayTitle: "Use a result that is not whole?",
+      acceptAnywayBody:
+        "The server found it unfinished or broken. Its files go into the conversation as they are. Look at the points on the card first.",
       accepting: "Adding…",
-      acceptHint:
-        "This adds the request and the answer to the conversation and puts the changed files there. You can accept one result.",
       acceptedToast: "The result is in the conversation.",
       acceptFailed: "Could not use this result.",
       decline: "Keep the conversation as it is",
@@ -3502,7 +3913,31 @@ export const enUS: Translations = {
       advice:
         "Start again from the current files, or take what you need from the result below by hand.",
     },
+    cost: {
+      title: "What it has cost",
+      summary: (total, toResult) =>
+        `${total} tokens in all, ${toResult} of them until the result was ready.`,
+      role: "Role",
+      runs: "Runs",
+      calls: "Model calls",
+      roles: {
+        executor: "Doing the request",
+        inv: "Better way of working",
+        dom: "Subject knowledge",
+        compose: "Combining",
+        select: "Picking the result",
+        reflect: "Noting the lesson",
+      },
+      incomplete:
+        "Some calls reported no usage, so the real numbers are higher.",
+      failedCalls: (count) =>
+        `${count} model ${count === 1 ? "call" : "calls"} failed.`,
+      fallback: (label) => `Not what was asked for in ${label}:`,
+    },
     run: {
+      file: "File",
+      fileCount: (count) => `${count} ${count === 1 ? "file" : "files"}`,
+      checks: "Checks by the server",
       names: {
         plain: (index, k) =>
           k > 1 ? `Agent as it is, run ${index}` : "Agent as it is",
@@ -3517,17 +3952,31 @@ export const enUS: Translations = {
         final: (index, k) =>
           k > 1 ? `Combined improvements ${index}` : "Combined improvements",
       },
+      products: {
+        valid: "Whole",
+        partial: "Unfinished",
+        invalid: "Has errors",
+        none: "Nothing left",
+      },
+      verified: "Whole, checks passed",
+      problems: {
+        run_ended: "The run did not end normally.",
+        stopped_early: "The run stopped at a limit.",
+        missing_file: "A required file is missing:",
+        unchanged_file: "A required file was not changed:",
+        no_file: "The request asks for a file and there is none.",
+        no_answer: "There is no answer.",
+        empty_file: "A file is empty:",
+        broken_file: "A file cannot be read as what it is:",
+        checks_failed: "The server's checks found errors.",
+      },
       answer: "Answer",
       noAnswer: "This run ended without an answer in the chat.",
       noResult: "This run left no result.",
-      files: (count) => `Changed files (${count})`,
-      noFiles: "No files changed.",
       fileStatuses: { added: "Added", changed: "Changed", deleted: "Deleted" },
       openFile: (path) => `Open ${path}`,
       noDiff: "No comparison: the file is not text or is very large.",
       diffCut: "The comparison ends here. Open the file to see all of it.",
-      checks: "Checks by the server",
-      noChecks: "The server had nothing to check in this run.",
       checkedFiles: (written, checked, failing) =>
         `Files written: ${written}. Syntax checked: ${checked}. With errors: ${failing}.`,
       tests: (passed, failed) =>
@@ -3565,15 +4014,22 @@ export const enUS: Translations = {
       lastStep: "Last step",
       selection: "Choice of the result",
       selectionMethods: {
-        trivial: "There was only one candidate.",
+        trivial: "It is the only candidate, so it is offered by rule.",
+        only_valid: "It is the only whole result.",
+        identical: "All whole results are the same.",
+        verified_base:
+          "The server's checks passed on a run of the agent as it is, so nothing was changed.",
+        failed: "The comparison gave no usable answer.",
         selector:
           "A session compared the candidates without knowing their origin.",
         fallback:
           "The comparison gave no usable answer, so the first candidate was taken.",
-        none: "No candidate left a result.",
+        none: "No candidate left a whole result.",
       },
+      notCompared: "It was not compared with other results.",
+      profile: "Method",
       pool: "Candidates",
-      dropped: "Left out, no result",
+      dropped: "Left out, no whole result",
       stages: "Editing sessions",
       keptBase: "No change",
       fellBack: "Proposal rejected, earlier instructions kept",
@@ -3631,16 +4087,19 @@ export const enUS: Translations = {
       acceptance: "Waiting for you to accept",
       user: "Waiting for you",
       subtask: "A subtask waits for you",
+      items: "Waiting for other work",
     },
     phases: {
       queued: "Queued",
       starting: "Starting",
       working: "Working",
       reviewing: "Reviewing",
+      checking: "Running the tests",
       planning: "Planning",
       replanning: "Planning again",
     },
     phaseSubtasks: (keys) => `Working on ${keys}`,
+    phaseTidy: (keys) => `Final repair round: ${keys}`,
     verdicts: {
       success: "passed",
       partial: "partly passed",
@@ -3668,7 +4127,30 @@ export const enUS: Translations = {
     agentsWorking: (count) =>
       count === 1 ? "1 agent working" : `${count} agents working`,
     showCancelled: "Show cancelled",
-    hideCancelled: "Hide cancelled",
+    search: "Search work",
+    searchPlaceholder: "Name, key or agent",
+    display: "Display",
+    noMatchesTitle: "No item matches",
+    noMatchesDescription:
+      "Try other words or another filter. Cancelled items show only when you turn them on under Display.",
+    clearFilters: "Clear search and filter",
+    columnMenu: (column) => `Actions for ${column}`,
+    deleteColumn: (count) =>
+      count === 1 ? "Delete the item here" : `Delete all ${count} items here`,
+    select: {
+      start: "Select",
+      stop: "Stop selecting",
+      label: "Selected items",
+      hint: "Click the items you want",
+      pick: (key, title) => `Select ${key}: ${title}`,
+      count: (count) => `${count} selected`,
+      all: (count) => `Select all ${count}`,
+      cancel: (count) =>
+        count === 1 ? "Cancel item" : `Cancel ${count} items`,
+      cancelled: (count) =>
+        count === 1 ? "Item cancelled" : `${count} items cancelled`,
+      cancelFailed: "Some items could not be cancelled",
+    },
     showSubtasks: "Show subtasks",
     newItem: "New item",
     emptyColumn: "Nothing here",
@@ -3690,6 +4172,11 @@ export const enUS: Translations = {
         `${count} ${count === 1 ? "subtask" : "subtasks"}`,
       subtasksOf: (key, count) =>
         `${count} ${count === 1 ? "subtask" : "subtasks"} of ${key}`,
+      doneSubtasks: (count) => `${count} done`,
+      doneSubtasksOf: (key, count) =>
+        `${count} finished ${count === 1 ? "subtask" : "subtasks"} of ${key}`,
+      menu: (key) => `Actions for ${key}`,
+      openAction: "Open",
       tokens: (count) => `${count} tokens`,
       unknownModel: "Unknown model",
       unassigned: "Unassigned",
@@ -3758,6 +4245,11 @@ export const enUS: Translations = {
     },
     actions: {
       approve: "Approve and run",
+      runNow: "Run now",
+      runNowHint: (keys) =>
+        `Runs with the files in the chat as they are, without the result of ${keys}`,
+      waitFor: (key) => `Wait for ${key}, then run`,
+      waits: "It waits and then starts by itself",
       approving: "Starting…",
       approved: "Approved. The agents start now.",
       approveAndTake: "Approve, accept when it passes",
@@ -3787,7 +4279,7 @@ export const enUS: Translations = {
       redoStarted: "Sent. The agents go on with your notes.",
       redoFailed: "Could not run the item again",
       fixPicked: (count) =>
-        count === 1 ? "Fix the picked point" : `Fix the ${count} picked points`,
+        count === 1 ? "Fix 1 point now" : `Fix ${count} points now`,
       addNote: "Add a note for the agents",
       notesTooLong:
         "This is too long to send at once. Pick fewer points or write less.",
@@ -3805,12 +4297,14 @@ export const enUS: Translations = {
         broken: "Fails in use",
         contract: "Does not fit another part",
         elsewhere: "Needs a change in another part",
+        later: "Rare fault",
         note: "Small point",
       },
       youWrote: (words) => `You wrote: “${words}”`,
       proof: "Proof",
       file: "File",
       fix: "Fix",
+      details: "Details",
     },
     stops: {
       who: {
@@ -3849,6 +4343,8 @@ export const enUS: Translations = {
           ? `The lead needs your answer before it changes the plan (stopped at ${key}):`
           : "The lead needs your answer before it changes the plan:",
       planRejected: "The lead planned twice, and neither plan was usable.",
+      baseGone: (keys) =>
+        `The result of ${keys} does not come: it was dropped, deleted or closed by hand. Start this on the files in the chat as they are, or drop it.`,
       subtasks: (keys, count) =>
         `${keys} ${count === 1 ? "needs" : "need"} you. Each subtask says why.`,
       interrupted:
@@ -3869,14 +4365,25 @@ export const enUS: Translations = {
       finished: "finished",
       failed: "did not finish",
       approved: (agent) => `approved by ${agent}`,
+      approvedLater: (agent, rare) =>
+        rare === 1
+          ? `approved by ${agent}, 1 rare fault left for the final round`
+          : `approved by ${agent}, ${rare} rare faults left for the final round`,
+      approvedLeft: (agent, rare) =>
+        rare === 1
+          ? `approved by ${agent}, 1 rare fault left`
+          : `approved by ${agent}, ${rare} rare faults left`,
       changes: (agent) => `${agent} asked for changes`,
       noDecision: (agent) => `${agent} gave no decision`,
       redo: "redone as you asked",
       conflict: "redone because another subtask changed the same files",
       plan: "went on with the changed plan",
+      tidy: "final repair round",
       restarted: "started again",
       working: "in progress",
       reviewing: "being reviewed",
+      returned: "sent back because the run found errors",
+      checking: "the result is being run",
       show: (count, key) =>
         count === 1
           ? `Show the attempt of ${key}`
@@ -3900,10 +4407,15 @@ export const enUS: Translations = {
         count === 1 ? "1 file changed" : `${count} files changed`,
       noFiles: "No files changed.",
       deleted: "(deleted)",
-      objection: "The reviewer still asks for changes",
+      objection: "Still to be changed",
+      rare: (count) => `Rare faults left (${count})`,
+      rareHint:
+        "They show only when things happen to meet, such as two windows saving at once. Pick those you want fixed, or accept the result as it is.",
       points: (count) => `Points that do not block (${count})`,
-      pointsHint: "Pick what you want fixed before you accept.",
-      notRun: "This result was only read. Nobody has run the tests.",
+      pointsHint:
+        "Pick points to have them fixed now, or accept the result and fix them later.",
+      notRun:
+        "No agent has run tests on this result as it is now. It was only read.",
       report: "The agents' report",
       moreFiles: (count) =>
         count === 1 ? "Show 1 more file" : `Show ${count} more files`,
@@ -3917,15 +4429,151 @@ export const enUS: Translations = {
       aside:
         "You had changed these files, so the item's version was saved separately:",
     },
+    follow: {
+      left: "Still open",
+      open: (count) => `Not fixed (${count})`,
+      before: (count) => `Broken before this work (${count})`,
+      rare: (count) => `Rare faults (${count})`,
+      small: (count) => `Small points (${count})`,
+      pickHint: "Pick what a new item should fix.",
+      openErrors: (count) =>
+        count === 1 ? "1 error not fixed" : `${count} errors not fixed`,
+      given: (key, status) => `Given to ${key} · ${status}`,
+      followers: "Follow-up work",
+      of: (key) => `Follows ${key}`,
+      ofLabel: "Follows",
+      start: "Open a follow-up",
+      startPicked: (count) =>
+        count === 1
+          ? "Open a follow-up for 1 point"
+          : `Open a follow-up for ${count} points`,
+      acceptLater: "Accept, fix later",
+      acceptLaterHint:
+        "Accepts the result, then opens a new item for the picked points.",
+      dialogTitle: (key) => `Follow-up to ${key}`,
+      fromChat:
+        "The agent works on a copy of the chat's files as they are now. They go back there when you accept the result.",
+      fromSession: (key) => `The agent starts from the files of ${key}.`,
+      titleFor: (count, key) => `Fix ${count} open points of ${key}`,
+      beforeProblem: (problem) => `Broken before: ${problem}`,
+      others: (keys) =>
+        `Also at work on this chat's files: ${keys}. If the agent needs those changes, accept them before you start this item.`,
+      replaced:
+        "Some of the earlier choices are gone, so defaults stand in. Check the agent, the reviewer and the model.",
+      aside: (folder) =>
+        `You kept your own version of some files. The agents' version is in ${folder}`,
+      keep: "Leave in To do",
+      keeping: "Saving…",
+      kept: (key) => `${key} is in To do`,
+    },
+    checks: {
+      title: "Checked by running it",
+      tests: "Tests",
+      pages: "Pages",
+      testsPassed: (count) => (count > 0 ? `${count} passed` : "passed"),
+      testsFailed: (failed, passed) =>
+        failed > 0 ? `${failed} failed, ${passed} passed` : "failed",
+      oldFailures: (count, names) =>
+        `Failed before this work too (${count}): ${names}`,
+      removed: (count, names) => `Tests that are gone (${count}): ${names}`,
+      skipped: (count, names) =>
+        `Tests that are skipped now (${count}): ${names}`,
+      failedTests: (count, names) => `Failing tests (${count}): ${names}`,
+      unstable: (count, names) =>
+        `Failed once and passed once (${count}): ${names}`,
+      missing: (_, names) =>
+        `Some tests could not run, because these modules are missing: ${names}`,
+      offline: (count, names) =>
+        `Need the internet or another service, so not judged (${count}): ${names}`,
+      unclear: (count, names) =>
+        `Fail now, but it is unknown whether they did before (${count}): ${names}`,
+      pagesPassed: (count) =>
+        count === 0
+          ? "no errors"
+          : count === 1
+            ? "1 page, no errors"
+            : `${count} pages, no errors`,
+      pagesFailed: "errors when opened",
+      pagesUnsure: "The test environment may be the reason for these:",
+      pagesOld: "Broken before this work too:",
+      notRun: {
+        no_project: () =>
+          "The result was not run, because this item belongs to no project.",
+        off: () =>
+          "The result was not run, because its project has this switched off.",
+        no_tests: () => "No tests ran: the project has none.",
+        unavailable: () =>
+          "The result was not run, because the environment did not respond.",
+        timeout: () => "The tests took too long and were stopped.",
+        too_big: () =>
+          "The result was not run, because the project is too big.",
+        missing_library: (name) =>
+          name
+            ? `The tests could not run: the environment lacks the library ${name}.`
+            : "The tests could not run: the environment lacks a library.",
+        outside: () =>
+          "The tests were not judged: they need the internet or another service, which the test environment does not have.",
+        before: () =>
+          "Some tests fail, but the state before this work could not be run, so it is unknown whether that is new.",
+      },
+      pagesNotRun: {
+        no_entry: () =>
+          "not opened, because it is unclear how the program starts",
+        off: () => "not opened, because this is switched off",
+        unavailable: () =>
+          "not opened, because the environment did not respond",
+        timeout: () => "not opened in time",
+        too_big: () => "not opened, because the project is too large",
+        outside: () =>
+          "not judged, because they need the internet or another service, which the test environment does not have",
+        no_tables: () =>
+          "not judged, because the program starts with an empty database and its tables are made by a separate step",
+        before: () =>
+          "errors when opened, but the state before this work could not be run, so it is unknown whether they are new",
+        no_start: (error) =>
+          error
+            ? `not opened, because the program does not start in the test environment: ${error}`
+            : "not opened, because the program does not start in the test environment",
+        missing_library: (name) =>
+          name
+            ? `not opened, because the environment lacks the library ${name}`
+            : "not opened, because the environment lacks a library",
+        other: () => "not opened",
+      },
+      projectOn: (project) => `${project} runs its results.`,
+      projectOff: (project) =>
+        `${project} does not run its results yet. Switch it on in the project's settings.`,
+      noEnvironment:
+        "This server offers no environment to run results in. Ask the person who runs it.",
+      pickProject: "Pick a project",
+      pickProjectHint: "The result is run with the settings of this project.",
+      noProjects: "You have no project yet.",
+      projectFailed: "Couldn't change the project",
+      openSettings: "Open project settings",
+      run: "Run now",
+      running: "Running… this can take two minutes",
+      runFailed: "Couldn't run the result",
+      outcomes: {
+        returned: "Sent back to the agent",
+        passed: "Passed",
+        failed: "Errors found",
+        not_run: "Not run",
+      },
+      byOwner: "you asked for it",
+    },
     proposal: {
       label: (key, title) => `Work ${key}: ${title}`,
       approvalNote: "Nothing runs until you approve.",
       acceptanceOn:
         "You accept the result before it counts as done, unless you choose to accept it when it passes.",
+      startsAfter: (keys) =>
+        `Starts by itself once the result of ${keys} is accepted.`,
+      approvedThenWaits: (keys) =>
+        `Once you approve it, it waits for ${keys} to be accepted and then starts by itself.`,
       acceptanceOff:
         "It counts as done as soon as the agents finish, and the files go into the chat by themselves.",
-      readyInChat:
-        "The result is ready. Accepting it copies the changed files into the chat it came from.",
+      copiesToChat:
+        "Accepting it copies the changed files into the chat it came from.",
       ready: "The result is ready.",
       doHereMessage: (title) =>
         `This needs no task. Do it yourself in this chat: ${title}`,
@@ -3939,6 +4587,15 @@ export const enUS: Translations = {
       editDescription: "Nothing runs until you approve the proposal.",
       goal: "Goal",
       reviewerHint: "Checks the result of every subtask.",
+      youAdded: "You added",
+      takenIn: "Taken into the plan",
+      waitsForStep: "Comes in after the step that runs now",
+      teamPlans: (lead, members, reviewer) =>
+        `After you approve, ${lead} divides the work among: ${members}.${reviewer ? ` ${reviewer} checks every subtask.` : ""}`,
+      teamHint: "The team's lead divides the work after you approve.",
+      teamReplacesParts:
+        "The team's lead divides the work anew after you approve. The subtasks of this proposal are removed.",
+      assigneePerPart: "Each subtask has its own agent",
       part: (key) => `Subtask ${key}`,
       remove: (key) => `Remove ${key}`,
       removed: (key) => `${key} will be removed.`,
@@ -3988,12 +4645,21 @@ export const enUS: Translations = {
       usageRow: (model, tokens, runs) =>
         `${model}: ${tokens} tokens, ${runs === 1 ? "1 run" : `${runs} runs`}`,
       delete: "Delete",
-      deleting: "Deleting…",
-      deleteTitle: (key) => `Delete ${key}?`,
+      deleting: (done, total) =>
+        total > 1 ? `Deleting ${done}/${total}…` : "Deleting…",
+      deleteTitle: (keys, count) =>
+        count === 1 ? `Delete ${keys}?` : `Delete ${count} items?`,
+      deleteAction: (count) =>
+        count === 1 ? "Delete" : `Delete ${count} items`,
       deleteBody:
-        "The item, its subtasks and all their agent sessions with their files are deleted. This cannot be undone. The chat the item came from stays.",
-      deleted: "Item deleted",
-      deleteFailed: "Could not delete the item",
+        "Subtasks, agent sessions and the files in those sessions are deleted too. This cannot be undone. The chats the work came from stay.",
+      deleteRunning: (keys) =>
+        `Still running, so not deleted: ${keys}. Stop it first.`,
+      deleteWaiting: (keys) =>
+        `Waiting for a result from here, so it will stop and ask you: ${keys}.`,
+      deleted: (count) =>
+        count === 1 ? "Item deleted" : `${count} items deleted`,
+      deleteFailed: "Could not delete:",
       stopBeforeDelete: "Stop the item before deleting it.",
     },
     history: {
@@ -4031,17 +4697,32 @@ export const enUS: Translations = {
       replaced: "Replaced by a new plan",
       merged: (key) => `Merged ${key}`,
       mergeConflict: "Two subtasks changed the same file",
+      tidy: (keys) =>
+        keys
+          ? `Final repair round for the rare faults in ${keys}`
+          : "Final repair round for the rare faults",
       combinedReview: "Review of the combined result",
+      checks: "Result run by the server",
       after: (keys) => `after ${keys}`,
       stopped: "Stopped",
       interrupted: "Interrupted by a restart",
       proposed: "Proposed by an agent",
+      startedByItself: "Started by itself",
+      waits: (keys) => `Waits for ${keys}`,
       userApproved: "You approved it",
-      ready: "Result ready",
+      ready: "Result handed in",
       accepted: "You accepted the result",
       acceptedByItself: "Result handed over without acceptance",
       declined: "You dropped it",
       feedback: "You sent notes",
+      added: "You added something",
+      addedByLead: "The lead passed on what you added",
+      planTookNotes: "The lead took your words into the plan",
+      follows: (key) => `Goes on from ${key}`,
+      followed: (key, count) =>
+        count === 0
+          ? `You opened ${key} to go on from here`
+          : `You gave ${count === 1 ? "1 point" : `${count} points`} to ${key}`,
       delivered: (count) =>
         count === 1
           ? "1 file copied into the chat"
@@ -4062,34 +4743,14 @@ export const enUS: Translations = {
       notes: "Notes",
     },
     roster: {
-      description:
-        "Your custom agents, what they work on now and how much they have run.",
-      search: "Search agents",
       sortLabel: "Sort agents",
       sortLastActivity: "Last activity",
       sortRuns: "Runs",
-      tableLabel: "Agents",
-      columns: {
-        agent: "Agent",
-        state: "State",
-        model: "Model",
-        teams: "Teams",
-        current: "Current work",
-        runs: "Runs",
-        failed: "Failed",
-        lastActivity: "Last activity",
-        tokens: "Tokens",
-      },
       working: "Working",
       idle: "Idle",
       never: "Never",
       defaultModel: "Default",
       none: "—",
-      emptyTitle: "No custom agents yet",
-      emptyDescription:
-        "Create a custom agent to give it work items and add it to teams.",
-      createAgent: "Create an agent",
-      noMatches: "No agent matches the search.",
       openAgent: (name) => `Chat with ${name}`,
       teamRole: (team, role) => `${team} · ${role}`,
     },
@@ -4146,12 +4807,16 @@ export const enUS: Translations = {
       },
       waitingForInput: "Waiting for your answer",
       approval: "Waiting for your approval",
-      needs: {
-        approval: "Approve or change the proposal",
-        acceptance: "Accept the result",
-        user: "Answer or fix to go on",
-        subtask: "A subtask needs an answer or a fix",
+      groups: {
+        answer: "Needs your answer",
+        result: "Results to accept",
+        proposal: "Proposals to approve",
       },
+      next: "Next item",
+      hide: "Hide from inbox",
+      hidden: "Hidden until this chat asks something new",
+      undo: "Undo",
+      hideFailed: "Could not change the inbox",
       open: {
         approval: "Review proposal",
         acceptance: "Review result",

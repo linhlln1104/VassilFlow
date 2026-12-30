@@ -1,5 +1,5 @@
-import { AgentGallery } from "@/components/workspace/agents/agent-gallery";
+import { AgentManager } from "@/components/workspace/agents/agent-manager";
 
 export default function AgentsPage() {
-  return <AgentGallery />;
+  return <AgentManager />;
 }
