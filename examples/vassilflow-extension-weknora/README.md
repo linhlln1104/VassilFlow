@@ -1,7 +1,7 @@
 # WeKnora read-only knowledge provider
 
 An independently installable extension for the phase 3 read-only delivery of
-[#6269](https://github.com/linhlln1104/VassilFlow/issues/6269). It uses the existing
+#6269. It uses the existing
 VassilFlow scope selector, generic `knowledge_search`, shared citation validation,
 source budgets, delegation and history rendering. No extra frontend is needed.
 

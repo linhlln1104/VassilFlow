@@ -1,6 +1,6 @@
-"""Tests for DeerMem.search (the ABC search implementation).
+"""Tests for VassilMem.search (the ABC search implementation).
 
-DeerMem.search is a case-insensitive substring search over stored facts
+VassilMem.search is a case-insensitive substring search over stored facts
 (stand-in for the planned semantic retrieval). The optional ``category`` kwarg
 filters BEFORE the ``top_k`` slice (it is on the ABC signature; the
 ``memory_search`` tool forwards it). These tests cover the backend's own search.
@@ -8,7 +8,7 @@ filters BEFORE the ``top_k`` slice (it is on the ABC signature; the
 
 from types import SimpleNamespace
 
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
 
 
 def _make_fact(content: str, category: str = "context", confidence: float = 0.7) -> dict:
@@ -22,15 +22,15 @@ def _make_fact(content: str, category: str = "context", confidence: float = 0.7)
     }
 
 
-def _deer_mem_with_facts(facts: list[dict]) -> DeerMem:
-    """Build a DeerMem whose updater returns the given facts (no disk I/O)."""
-    mgr = DeerMem(backend_config=None)
+def _vassil_mem_with_facts(facts: list[dict]) -> VassilMem:
+    """Build a VassilMem whose updater returns the given facts (no disk I/O)."""
+    mgr = VassilMem(backend_config=None)
     mgr._updater = SimpleNamespace(get_memory_data=lambda agent_name=None, *, user_id=None: {"facts": facts})
     return mgr
 
 
-class TestDeerMemSearch:
-    """Tests for DeerMem.search."""
+class TestVassilMemSearch:
+    """Tests for VassilMem.search."""
 
     def test_basic_substring_match(self):
         """Should find facts containing the query string (case-insensitive)."""
@@ -39,7 +39,7 @@ class TestDeerMemSearch:
             _make_fact("User works with TypeScript", "context", 0.7),
             _make_fact("User lives in Beijing", "personal", 0.8),
         ]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         results = mgr.search("python")
         assert len(results) == 1
@@ -47,7 +47,7 @@ class TestDeerMemSearch:
 
     def test_case_insensitive(self):
         """Should match regardless of case."""
-        mgr = _deer_mem_with_facts([_make_fact("User prefers Python", "preference", 0.9)])
+        mgr = _vassil_mem_with_facts([_make_fact("User prefers Python", "preference", 0.9)])
 
         assert len(mgr.search("PYTHON")) == 1
         assert len(mgr.search("python")) == 1
@@ -55,14 +55,14 @@ class TestDeerMemSearch:
 
     def test_empty_query_returns_empty(self):
         """Should return empty list for empty query, not error."""
-        mgr = _deer_mem_with_facts([_make_fact("Some fact")])
+        mgr = _vassil_mem_with_facts([_make_fact("Some fact")])
 
         assert mgr.search("") == []
         assert mgr.search("   ") == []
 
     def test_no_match_returns_empty(self):
         """Should return empty list when nothing matches."""
-        mgr = _deer_mem_with_facts([_make_fact("User prefers Python")])
+        mgr = _vassil_mem_with_facts([_make_fact("User prefers Python")])
 
         assert mgr.search("Rust") == []
 
@@ -73,7 +73,7 @@ class TestDeerMemSearch:
             _make_fact("Fact B", confidence=0.9),
             _make_fact("Fact C", confidence=0.6),
         ]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         results = mgr.search("Fact")
         assert len(results) == 3
@@ -84,7 +84,7 @@ class TestDeerMemSearch:
     def test_respects_top_k(self):
         """Should return at most ``top_k`` results."""
         facts = [_make_fact(f"Fact {i}", confidence=0.5) for i in range(20)]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         results = mgr.search("Fact", top_k=5)
         assert len(results) == 5
@@ -107,7 +107,7 @@ class TestDeerMemSearch:
             null_fact,
             _make_fact("Fact low", confidence=0.2),
         ]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         # Must not raise TypeError during the confidence sort.
         results = mgr.search("Fact")
@@ -120,14 +120,14 @@ class TestDeerMemSearch:
 
     def test_non_positive_top_k_returns_empty(self):
         """Should return empty for top_k <= 0 (no negative-slice expansion)."""
-        mgr = _deer_mem_with_facts([_make_fact(f"Fact {i}", confidence=0.5) for i in range(3)])
+        mgr = _vassil_mem_with_facts([_make_fact(f"Fact {i}", confidence=0.5) for i in range(3)])
 
         assert mgr.search("Fact", top_k=0) == []
         assert mgr.search("Fact", top_k=-1) == []
 
     def test_no_facts_returns_empty(self):
         """Should return empty list when memory has no facts."""
-        mgr = _deer_mem_with_facts([])
+        mgr = _vassil_mem_with_facts([])
 
         assert mgr.search("anything") == []
 
@@ -138,7 +138,7 @@ class TestDeerMemSearch:
             {"id": "f2", "content": 42, "category": "context", "confidence": 0.5},
             {"id": "f3", "content": None, "category": "context", "confidence": 0.5},
         ]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         results = mgr.search("uv")
         assert len(results) == 1
@@ -153,7 +153,7 @@ class TestDeerMemSearch:
             _make_fact("uv python", "context", 0.9),
             _make_fact("uv rust", "context", 0.85),
         ]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         # top_k=1 without category -> the single highest-confidence fact (context, 0.95)
         assert mgr.search("uv", top_k=1)[0]["category"] == "context"
@@ -171,6 +171,6 @@ class TestDeerMemSearch:
             _make_fact("uv a", "preference", 0.9),
             _make_fact("uv b", "context", 0.5),
         ]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         assert len(mgr.search("uv", category=None)) == 2

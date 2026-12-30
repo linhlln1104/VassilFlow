@@ -373,18 +373,18 @@ Pull requests whose changelog entries concern dual-mode checkpoint storage. Engl
 
 | PR | Changelog section | Change |
 | --- | --- | --- |
-| [#4516](https://github.com/linhlln1104/VassilFlow/pull/4516) | `### ⚠ Breaking changes` | The config key moved from `database.checkpoint_delta_snapshot_frequency` to `database.checkpoint_delta.snapshot_frequency`, and the default changed from `1000` to `10`. The legacy top-level value is still honored with a deprecation warning and an explicit nested key wins. Threads now snapshot 100x more often in delta mode; set `…snapshot_frequency: 1000` explicitly to keep the previous cadence. |
-| [#4292](https://github.com/linhlln1104/VassilFlow/pull/4292) | `### Added` | Dual-mode checkpoint storage with LangGraph `DeltaChannel` cuts thread storage from O(N²) to near-linear for long research and coding runs. |
-| [#4638](https://github.com/linhlln1104/VassilFlow/pull/4638) | `### Added` | Delta-mode checkpoint history cache (memory/redis) with O(1) incremental composition, configured via `database.checkpoint_cache`. |
-| [#4437](https://github.com/linhlln1104/VassilFlow/pull/4437), [#4460](https://github.com/linhlln1104/VassilFlow/pull/4460), [#4468](https://github.com/linhlln1104/VassilFlow/pull/4468) | `### Fixed` | Serialize checkpoint writes with active runs, linearize delta-mode checkpoint resume, and accept the SDK's default `stream_resumable=false` to avoid resume races. |
-| [#4383](https://github.com/linhlln1104/VassilFlow/pull/4383) | `### Fixed` | **checkpoint:** unwrap `Overwrite` first writes into empty channels. |
-| [#5255](https://github.com/linhlln1104/VassilFlow/pull/5255) | `### Fixed` | Checkpoint-retention contract suite: per-step growth baselines for both full and delta schemas, deleting a branch ancestor fails loudly with `CheckpointLineageError`, and pending writes are treated as retained state. |
-| [#4140](https://github.com/linhlln1104/VassilFlow/pull/4140) | `### Security` | **storage:** stop persisting base64 image data in checkpoint state. Adjacent rather than mode-specific. |
-| [#5734](https://github.com/linhlln1104/VassilFlow/pull/5734) | `### Internal` | Raise `langgraph-checkpoint` to `>=4.2.0,<5.0` and `langgraph-checkpoint-postgres` to `>=3.1.2,<3.2`, and drop the `InMemorySaver` delta-history patch: upstream 4.2.0 fixes the dropped first write after full→delta (`langgraph#8526`) and postgres locates plain-value seeds (`#8535`). The migration contract test remains the gate. |
-| [#4395](https://github.com/linhlln1104/VassilFlow/pull/4395) | `### Internal` | **bench:** add an isolated checkpoint channel-mode benchmark comparing `full` and `delta` across latency, storage, and replay metrics. |
-| [#5051](https://github.com/linhlln1104/VassilFlow/pull/5051) | `### Internal` | **bench:** measure Postgres checkpoint, blob, and write storage growth in the checkpoint benchmark alongside memory and SQLite. |
-| [#2582](https://github.com/linhlln1104/VassilFlow/pull/2582) | `## [2.0.0]` → `### Fixed` → `#### Runtime, gateway & persistence` | Rollback restore checkpoint now supersedes newer checkpoints. |
-| [#3559](https://github.com/linhlln1104/VassilFlow/pull/3559) | `## [2.0.0]` → `### Fixed` | **subagent:** isolate subagents from the parent run's checkpointer. |
+| #4516 | `### ⚠ Breaking changes` | The config key moved from `database.checkpoint_delta_snapshot_frequency` to `database.checkpoint_delta.snapshot_frequency`, and the default changed from `1000` to `10`. The legacy top-level value is still honored with a deprecation warning and an explicit nested key wins. Threads now snapshot 100x more often in delta mode; set `…snapshot_frequency: 1000` explicitly to keep the previous cadence. |
+| #4292 | `### Added` | Dual-mode checkpoint storage with LangGraph `DeltaChannel` cuts thread storage from O(N²) to near-linear for long research and coding runs. |
+| #4638 | `### Added` | Delta-mode checkpoint history cache (memory/redis) with O(1) incremental composition, configured via `database.checkpoint_cache`. |
+| #4437, #4460, #4468 | `### Fixed` | Serialize checkpoint writes with active runs, linearize delta-mode checkpoint resume, and accept the SDK's default `stream_resumable=false` to avoid resume races. |
+| #4383 | `### Fixed` | **checkpoint:** unwrap `Overwrite` first writes into empty channels. |
+| #5255 | `### Fixed` | Checkpoint-retention contract suite: per-step growth baselines for both full and delta schemas, deleting a branch ancestor fails loudly with `CheckpointLineageError`, and pending writes are treated as retained state. |
+| #4140 | `### Security` | **storage:** stop persisting base64 image data in checkpoint state. Adjacent rather than mode-specific. |
+| #5734 | `### Internal` | Raise `langgraph-checkpoint` to `>=4.2.0,<5.0` and `langgraph-checkpoint-postgres` to `>=3.1.2,<3.2`, and drop the `InMemorySaver` delta-history patch: upstream 4.2.0 fixes the dropped first write after full→delta (`langgraph#8526`) and postgres locates plain-value seeds (`#8535`). The migration contract test remains the gate. |
+| #4395 | `### Internal` | **bench:** add an isolated checkpoint channel-mode benchmark comparing `full` and `delta` across latency, storage, and replay metrics. |
+| #5051 | `### Internal` | **bench:** measure Postgres checkpoint, blob, and write storage growth in the checkpoint benchmark alongside memory and SQLite. |
+| #2582 | `## [2.0.0]` → `### Fixed` → `#### Runtime, gateway & persistence` | Rollback restore checkpoint now supersedes newer checkpoints. |
+| #3559 | `## [2.0.0]` → `### Fixed` | **subagent:** isolate subagents from the parent run's checkpointer. |
 
 No entry in this list records a change to the mode default, which has been `full` throughout.
 

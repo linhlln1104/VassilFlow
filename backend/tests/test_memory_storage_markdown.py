@@ -13,11 +13,11 @@ from pathlib import Path
 import pytest
 
 from vassilflow.agents.memory import MemoryCorruptionError
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core import storage as storage_module
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import fact_file_path
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import (
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import storage as storage_module
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import fact_file_path
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import (
     FileMemoryStorage,
     MemoryFactRevisionConflict,
     MemoryManifestRevisionConflict,
@@ -29,7 +29,7 @@ from vassilflow.agents.memory.backends.deermem.deermem.core.storage import (
 
 @pytest.fixture
 def storage(tmp_path: Path) -> FileMemoryStorage:
-    return FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)))
+    return FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)))
 
 
 def _memory_with_fact(content: str = "Project uses Python 3.12") -> dict:
@@ -224,9 +224,9 @@ def test_unlocked_read_still_rejects_dangling_fact_symlink(storage: FileMemorySt
         storage.load("agent-a", user_id="alice")
 
 
-def test_deermem_read_survives_fact_deleted_by_another_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    writer = DeerMem(backend_config={"storage_path": str(tmp_path)})
-    reader = DeerMem(backend_config={"storage_path": str(tmp_path)})
+def test_vassilmem_read_survives_fact_deleted_by_another_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    writer = VassilMem(backend_config={"storage_path": str(tmp_path)})
+    reader = VassilMem(backend_config={"storage_path": str(tmp_path)})
     writer.create_fact("kept fact", user_id="alice")
     _, deleted_id = writer.create_fact("deleted fact", user_id="alice")
     parse_fact_markdown = storage_module._parse_fact_markdown
@@ -249,7 +249,7 @@ def test_deermem_read_survives_fact_deleted_by_another_worker(tmp_path: Path, mo
 
 
 def test_shared_json_signature_invalidates_cache_after_other_storage_writes(tmp_path: Path) -> None:
-    config = DeerMemConfig(storage_path=str(tmp_path))
+    config = VassilMemConfig(storage_path=str(tmp_path))
     first = FileMemoryStorage(config)
     second = FileMemoryStorage(config)
     assert first.save(_memory_with_fact(), "agent-a", user_id="alice")
@@ -271,7 +271,7 @@ def test_shared_json_signature_invalidates_cache_after_other_storage_writes(tmp_
 def test_revision_invalidates_cache_when_file_metadata_signature_collides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A coarse filesystem may report the same mtime/size for two writes."""
     monkeypatch.setattr(storage_module, "_file_signature", lambda path: (1, 1))
-    config = DeerMemConfig(storage_path=str(tmp_path))
+    config = VassilMemConfig(storage_path=str(tmp_path))
     first = FileMemoryStorage(config)
     second = FileMemoryStorage(config)
     assert first.save(_memory_with_fact(), "agent-a", user_id="alice")
@@ -354,7 +354,7 @@ def test_storage_delegates_index_lifecycle_and_search_to_retrieval(tmp_path: Pat
             return [{"id": "fact-result", "score": 0.9, "query": query}]
 
     retrieval = FakeRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     assert scoped.save(_memory_with_fact(), "agent-a", user_id="alice")
     assert retrieval.upserts[0][1] == {"userId": "alice", "agentName": "agent-a"}
     assert scoped.search_facts("python", scopes=[{"userId": "alice", "agentName": "agent-a"}])[0]["score"] == 0.9
@@ -492,7 +492,7 @@ def test_search_facts_declares_and_uses_substring_fallback(storage: FileMemorySt
 
 
 def test_strict_scope_and_custom_manifest_filename(tmp_path: Path) -> None:
-    strict = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path), strict_user_scope=True, manifest_filename="index.json"))
+    strict = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path), strict_user_scope=True, manifest_filename="index.json"))
     with pytest.raises(ValueError, match="user_id"):
         strict.load()
 
@@ -531,7 +531,7 @@ def test_explicit_migration_notifies_retrieval_adapter(tmp_path: Path) -> None:
             return []
 
     retrieval = RecordingRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     path = scoped._get_memory_file_path(user_id="alice")
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(_memory_with_fact("legacy indexed fact")), encoding="utf-8")
@@ -574,7 +574,7 @@ def test_lazy_agent_migration_notifies_retrieval_adapter(tmp_path: Path) -> None
             return []
 
     retrieval = RecordingRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     memory_path = scoped._get_memory_file_path("agent-a", user_id="alice")
     legacy_path = memory_path.parent / "agents" / "agent-a" / "memory.json"
     legacy_path.parent.mkdir(parents=True)
@@ -621,7 +621,7 @@ def test_clear_all_legacy_migration_leaves_retrieval_fact_removed(tmp_path: Path
             return []
 
     retrieval = RecordingRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     memory_path = scoped._get_memory_file_path("agent-a", user_id="alice")
     legacy_path = memory_path.parent / "agents" / "agent-a" / "memory.json"
     legacy_path.parent.mkdir(parents=True)
@@ -724,7 +724,7 @@ def test_legacy_agent_migration_rejects_same_id_content_conflict(storage: FileMe
 
 
 def test_concurrent_legacy_agent_migration_is_idempotent(tmp_path: Path) -> None:
-    config = DeerMemConfig(storage_path=str(tmp_path))
+    config = VassilMemConfig(storage_path=str(tmp_path))
     first = FileMemoryStorage(config)
     second = FileMemoryStorage(config)
     memory_path = first._get_memory_file_path("agent-a", user_id="alice")
@@ -746,7 +746,7 @@ def test_default_manager_read_auto_migrates_global_legacy_facts(storage: FileMem
     legacy["user"]["workContext"] = {"summary": "keep global profile", "updatedAt": "2026-01-01T00:00:00Z"}
     path.write_text(json.dumps(legacy), encoding="utf-8")
 
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     loaded = manager.get_memory(user_id="alice")
     loaded_again = manager.reload_memory(user_id="alice")
 
@@ -760,7 +760,7 @@ def test_default_manager_read_auto_migrates_global_legacy_facts(storage: FileMem
 
 @pytest.mark.parametrize("custom_first", [True, False])
 def test_default_bucket_is_isolated_from_custom_lead_agent(tmp_path: Path, custom_first: bool) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     custom_dir = tmp_path / "users" / "alice" / "agents" / "lead-agent"
     custom_dir.mkdir(parents=True)
     (custom_dir / "config.yaml").write_text("name: lead-agent\n", encoding="utf-8")
@@ -778,8 +778,8 @@ def test_default_bucket_is_isolated_from_custom_lead_agent(tmp_path: Path, custo
     assert list((tmp_path / "users" / "alice" / "agents" / "lead-agent" / "facts").glob("**/*.md"))
 
 
-def test_deermem_canonicalizes_agent_names_to_lowercase(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+def test_vassilmem_canonicalizes_agent_names_to_lowercase(tmp_path: Path) -> None:
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
 
     manager.create_fact("case-insensitive fact", agent_name="Lead-Agent", user_id="alice")
 
@@ -791,7 +791,7 @@ def test_deermem_canonicalizes_agent_names_to_lowercase(tmp_path: Path) -> None:
 
 
 def test_old_implicit_lead_agent_bucket_moves_to_reserved_default(tmp_path: Path) -> None:
-    config = DeerMemConfig(storage_path=str(tmp_path))
+    config = VassilMemConfig(storage_path=str(tmp_path))
     old_storage = FileMemoryStorage(config)
     old_storage.upsert_fact(
         _memory_with_fact("fact written by the previous PR version")["facts"][0],
@@ -800,7 +800,7 @@ def test_old_implicit_lead_agent_bucket_moves_to_reserved_default(tmp_path: Path
         expected_manifest_revision=0,
     )
 
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     loaded = manager.get_memory(user_id="alice")
 
     assert [fact["content"] for fact in loaded["facts"]] == ["fact written by the previous PR version"]
@@ -813,7 +813,7 @@ def test_old_implicit_bucket_with_unknown_files_is_preserved(tmp_path: Path) -> 
     legacy_dir.mkdir(parents=True)
     unknown = legacy_dir / "SOUL.md"
     unknown.write_text("possibly a partially created custom agent", encoding="utf-8")
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
 
     with pytest.raises(MemoryCorruptionError, match="unexpected entries"):
         manager.get_memory(user_id="alice")
@@ -822,7 +822,7 @@ def test_old_implicit_bucket_with_unknown_files_is_preserved(tmp_path: Path) -> 
 
 
 def test_create_returns_fresh_full_view_after_disjoint_rebase(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     competing_storage = FileMemoryStorage(manager._config)
     real_apply_changes = manager._storage.apply_changes
     injected = False
@@ -852,7 +852,7 @@ def test_create_returns_fresh_full_view_after_disjoint_rebase(tmp_path: Path, mo
 
 
 def test_scoped_clear_recomputes_after_competing_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     manager.create_fact("existing fact", agent_name="agent-a", user_id="alice")
     competing_storage = FileMemoryStorage(manager._config)
     real_apply_changes = manager._storage.apply_changes
@@ -882,7 +882,7 @@ def test_scoped_clear_recomputes_after_competing_create(tmp_path: Path, monkeypa
 
 
 def test_max_facts_is_recomputed_after_competing_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "max_facts": 10})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "max_facts": 10})
     initial = create_empty_memory()
     initial["facts"] = []
     for index in range(9):
@@ -998,7 +998,7 @@ def test_single_fact_change_writes_and_notifies_only_that_fact(tmp_path: Path, m
             return []
 
     retrieval = RecordingRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     memory = create_empty_memory()
     first = _memory_with_fact("first")["facts"][0]
     second = copy.deepcopy(first)
@@ -1053,7 +1053,7 @@ def test_incremental_change_does_not_scan_all_fact_files(storage: FileMemoryStor
 
 
 def test_fresh_storage_incremental_result_does_not_hide_untouched_sibling(tmp_path: Path) -> None:
-    config = DeerMemConfig(storage_path=str(tmp_path))
+    config = VassilMemConfig(storage_path=str(tmp_path))
     writer = FileMemoryStorage(config)
     memory = create_empty_memory()
     first = _memory_with_fact("first")["facts"][0]
@@ -1125,7 +1125,7 @@ def test_rebuild_index_continues_after_adapter_exception(tmp_path: Path) -> None
         def search(self, query, *, scopes, top_k, mode, filters):
             return []
 
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=FlakyRetrieval())
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=FlakyRetrieval())
     memory = create_empty_memory()
     good = _memory_with_fact("good")["facts"][0]
     bad = copy.deepcopy(good)
@@ -1153,7 +1153,7 @@ def test_full_rebuild_index_accepts_original_email_user_scope(tmp_path: Path) ->
             return []
 
     retrieval = RecordingRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     scoped.upsert_fact(
         _memory_with_fact("email user fact")["facts"][0],
         user_id="test@example.com",
@@ -1191,7 +1191,7 @@ def test_full_rebuild_index_reads_only_the_memory_buckets(tmp_path: Path) -> Non
             return []
 
     retrieval = RecordingRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     scoped.upsert_fact({"id": "fact_user", "content": "user fact", "category": "context", "confidence": 0.9}, user_id="alice", agent_name="agent-a")
     scoped.upsert_fact({"id": "fact_legacy", "content": "legacy fact", "category": "context", "confidence": 0.9}, user_id=None, agent_name="agent-a")
     user_fact = next(tmp_path.glob("users/alice/agents/agent-a/facts/*/fact_user.md"))
@@ -1232,7 +1232,7 @@ def test_full_rebuild_index_skips_fact_deleted_after_directory_listing(tmp_path:
             return []
 
     retrieval = RecordingRetrieval()
-    scoped = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    scoped = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
     for fact_id in ("fact_keep", "fact_drop"):
         scoped.upsert_fact({"id": fact_id, "content": fact_id, "category": "context", "confidence": 0.9}, user_id="alice", agent_name="agent-a")
     retrieval.fact_ids.clear()
@@ -1323,7 +1323,7 @@ def test_migrate_keeps_legacy_file_when_summary_conflicts(storage: FileMemorySto
 
 
 def test_two_storage_instances_cannot_create_the_same_fact_id(tmp_path: Path) -> None:
-    config = DeerMemConfig(storage_path=str(tmp_path))
+    config = VassilMemConfig(storage_path=str(tmp_path))
     first_storage = FileMemoryStorage(config)
     second_storage = FileMemoryStorage(config)
     new_fact = _memory_with_fact("first writer")["facts"][0]

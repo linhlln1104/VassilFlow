@@ -348,7 +348,7 @@ def test_read_failure_capability_fails_closed_when_policy_cannot_be_resolved(
 def test_from_config_consumes_host_hooks_it_needs():
     """A backend's from_config consumes the host_hooks it needs; the minimal
     backend consumes none (ignores callbacks / host_llm_factory / etc.). A real
-    backend (DeerMem) consumes the ones it uses -- see test_deermem_self_contained."""
+    backend (VassilMem) consumes the ones it uses -- see test_vassilmem_self_contained."""
     manager = _MinimalBackend.from_config(
         {"some_key": "v"},
         mode="middleware",

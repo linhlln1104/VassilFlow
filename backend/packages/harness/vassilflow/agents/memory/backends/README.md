@@ -2,7 +2,7 @@
 
 Each subfolder under `agents/memory/backends/` is a pluggable memory backend. Swap the active one by changing one line in `config.yaml` - no vassilflow core changes required.
 
-- `deermem/` - the default backend (vassilflow's own: structured facts + JSON storage).
+- `vassilmem/` - the default backend (vassilflow's own: structured facts + JSON storage).
 - `noop/` - an empty backend and the **template** to copy when adding a new one.
 - `openviking/` - optional remote backend using the official
   `langchain-openviking` package (`memory.mode: middleware` only; supports
@@ -44,7 +44,7 @@ Edit `config.yaml` (repo root) only:
 
 ```yaml
 memory:
-  manager_class: <name>        # deermem / noop / <yourname>
+  manager_class: <name>        # vassilmem / noop / <yourname>
   backend_config: { ... }      # that backend's private config
 ```
 
@@ -64,12 +64,12 @@ A new backend implements `from_config` + `add` + `get_context` and overrides onl
 
 ### 2. Return shape (critical, easy to get wrong)
 
-`get_memory` / `export_memory` / `clear_memory` / `import_memory` return a dict that the gateway casts to the **DeerMem shape** (`MemoryResponse`: `version` / `lastUpdated` / `user` / `history` / `facts[]`). Your backend must return a dict this shape accepts, or:
+`get_memory` / `export_memory` / `clear_memory` / `import_memory` return a dict that the gateway casts to the **VassilMem shape** (`MemoryResponse`: `version` / `lastUpdated` / `user` / `history` / `facts[]`). Your backend must return a dict this shape accepts, or:
 
 - the data is silently dropped (pydantic ignores unknown fields);
 - the frontend gets empty defaults and `lastUpdated=""` crashes the date formatter.
 
-A non-DeerMem backend maps its native records (e.g. `{"results": [...]}`) into this shape via a small adapter helper.
+A non-VassilMem backend maps its native records (e.g. `{"results": [...]}`) into this shape via a small adapter helper.
 
 ### 3. Tier-3 hooks (contracted, no `hasattr` probing)
 
@@ -101,7 +101,7 @@ The factory (`manager.py::get_memory_manager`) resolves the backend class, injec
 - `should_keep_hidden_message` / `trace_context_manager` / `host_llm_factory` - other host hooks; consume in `from_config` if relevant.
 - Plus whatever the user puts under `config.yaml::memory.backend_config` (your backend's own knobs).
 
-Each backend's `from_config` consumes the hooks it needs (DeerMem does; noop ignores them).
+Each backend's `from_config` consumes the hooks it needs (VassilMem does; noop ignores them).
 
 ## Do Not Modify
 
@@ -115,21 +115,21 @@ These are backend-agnostic. Don't touch them when swapping backends (unless you'
 | `packages/harness/vassilflow/agents/lead_agent/prompt.py` | `_get_memory_context` -> `manager.get_context` |
 | `app/gateway/routers/memory.py` | HTTP endpoints -> `manager.*` (direct call + try/except `NotImplementedError`) |
 | `packages/harness/vassilflow/config/memory_config.py` | shared 4 fields (`enabled` / `injection_enabled` / `manager_class` / `backend_config`) |
-| `frontend/src/components/workspace/settings/memory-settings-page.tsx` | frontend memory page (assumes DeerMem shape) |
+| `frontend/src/components/workspace/settings/memory-settings-page.tsx` | frontend memory page (assumes VassilMem shape) |
 
 > [!NOTE]
-> The gateway and frontend are currently hard-coded to the DeerMem shape - that's why backends must return DeerMem-shape data (contract #2). Making them fully backend-agnostic is a larger refactor.
+> The gateway and frontend are currently hard-coded to the VassilMem shape - that's why backends must return VassilMem-shape data (contract #2). Making them fully backend-agnostic is a larger refactor.
 
 ## Common Pitfalls
 
 Lessons from integrating external backends:
 
 1. **External deps must be declared in `pyproject.toml`.** A bare `uv pip install` is purged on the next `uv sync` / `langgraph dev`. Declare the dep (and `[tool.uv.sources]` for vendored source).
-2. **Return the DeerMem shape.** Otherwise the frontend crashes with `Invalid time value` and your data is silently dropped. Build a small adapter helper to map your native records into it.
+2. **Return the VassilMem shape.** Otherwise the frontend crashes with `Invalid time value` and your data is silently dropped. Build a small adapter helper to map your native records into it.
 3. **Fact CRUD returns 501 if not implemented.** The frontend's delete-fact button reports `Operation 'delete fact' not supported`. Implement `delete_fact` (and friends) to fix it.
 4. **Don't import `runtime_home`.** Read `storage_path` from `backend_config`. (The `noop` template shows the correct pattern; importing vassilflow path helpers breaks portability - contract #4.)
 5. **Restart vassilflow after changes.** The manager is a process-level singleton; a running process does not hot-reload config or backend code.
-6. **Cap `get_context` length yourself.** The host applies no token budget; the backend must truncate (DeerMem has `max_injection_tokens`; noop does not).
+6. **Cap `get_context` length yourself.** The host applies no token budget; the backend must truncate (VassilMem has `max_injection_tokens`; noop does not).
 
 ## Honcho Backend
 

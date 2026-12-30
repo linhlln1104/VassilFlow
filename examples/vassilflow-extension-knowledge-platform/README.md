@@ -1,6 +1,6 @@
 # Optional knowledge platform extension
 
-Stage 3 of [#6269's five-stage follow-up](https://github.com/linhlln1104/VassilFlow/issues/6269#issuecomment-6281785410): platform connection policies, hierarchical logical spaces, members and explicit resource sharing. It composes the management contracts delivered by #7293 and installs no page, model tool, parser, index or Trace service. The existing retrieval and management extensions continue to work independently.
+Stage 3 of #6269's five-stage follow-up: platform connection policies, hierarchical logical spaces, members and explicit resource sharing. It composes the management contracts delivered by #7293 and installs no page, model tool, parser, index or Trace service. The existing retrieval and management extensions continue to work independently.
 
 ## Install and configure
 

@@ -1,4 +1,4 @@
-"""Regression coverage for DeerMem's #4279 RetrievalPort integration."""
+"""Regression coverage for VassilMem's #4279 RetrievalPort integration."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.retrieval import (
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.retrieval import (
     _INDEX_SCHEMA_COLUMNS,
     FTS5Retrieval,
     FTS5RetrievalAdapter,
@@ -19,7 +19,7 @@ from vassilflow.agents.memory.backends.deermem.deermem.core.retrieval import (
     _jieba_available,
     create_fts5_retrieval,
 )
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
 
 
 def _fact(fact_id: str, content: str, *, category: str = "context") -> dict:
@@ -66,7 +66,7 @@ def test_chinese_fact_is_recallable_without_memory_zh_extra(tmp_path: Path, monk
     zero hits for every sub-phrase. ``_jieba_available`` is read at call time,
     so forcing it here runs this branch even where jieba is installed.
     """
-    monkeypatch.setattr("vassilflow.agents.memory.backends.deermem.deermem.core.retrieval._jieba_available", False)
+    monkeypatch.setattr("vassilflow.agents.memory.backends.vassilmem.vassilmem.core.retrieval._jieba_available", False)
     adapter = FTS5RetrievalAdapter(tmp_path / "facts.sqlite3")
     scope = {"userId": "alice", "agentName": "agent-a"}
     try:
@@ -139,14 +139,14 @@ def test_failed_index_replacement_preserves_existing_fact(tmp_path: Path, failur
 
 
 def test_warm_retrieval_rebuilds_the_complete_index(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     _, fact_id = manager.create_fact("warm retrieval fact", user_id="alice")
     assert manager.warm_retrieval()
     assert any(fact["id"] == fact_id for fact in manager.search("warm", user_id="alice"))
 
 
 def test_warm_retrieval_accepts_partial_fact_failures(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     manager._storage.rebuild_index = lambda scopes=None: {"supported": True, "indexed": 2, "failed": 1}  # type: ignore[method-assign]
 
     assert manager.warm_retrieval()
@@ -154,7 +154,7 @@ def test_warm_retrieval_accepts_partial_fact_failures(tmp_path: Path) -> None:
 
 
 def test_warm_retrieval_retries_after_fatal_rebuild_failure(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     manager._storage.rebuild_index = lambda scopes=None: {"supported": True, "indexed": 0, "failed": 1, "fatal": True}  # type: ignore[method-assign]
 
     assert not manager.warm_retrieval()
@@ -162,7 +162,7 @@ def test_warm_retrieval_retries_after_fatal_rebuild_failure(tmp_path: Path) -> N
 
 
 def test_lazy_warm_rebuilds_each_requested_scope(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     calls: list[list[dict[str, str | None]]] = []
     manager._storage.rebuild_index = lambda scopes=None: calls.append(scopes or []) or {"supported": True, "failed": 0}  # type: ignore[method-assign]
     scopes = [{"userId": "alice", "agentName": "a"}, {"userId": "bob", "agentName": "b"}]
@@ -171,7 +171,7 @@ def test_lazy_warm_rebuilds_each_requested_scope(tmp_path: Path) -> None:
 
 
 def test_lazy_warm_does_not_retry_partial_fact_failures(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     rebuild = MagicMock(return_value={"supported": True, "indexed": 2, "failed": 1})
     manager._storage.rebuild_index = rebuild  # type: ignore[method-assign]
     scopes = [{"userId": "alice", "agentName": "a"}]
@@ -182,8 +182,8 @@ def test_lazy_warm_does_not_retry_partial_fact_failures(tmp_path: Path) -> None:
     rebuild.assert_called_once_with(scopes)
 
 
-def test_deermem_close_releases_retrieval_connection(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+def test_vassilmem_close_releases_retrieval_connection(tmp_path: Path) -> None:
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     close_storage = MagicMock()
     manager._storage.close = close_storage  # type: ignore[attr-defined]
 
@@ -194,7 +194,7 @@ def test_deermem_close_releases_retrieval_connection(tmp_path: Path) -> None:
 
 def test_file_storage_close_releases_retrieval_connection(tmp_path: Path) -> None:
     retrieval = MagicMock()
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=retrieval)
 
     storage.close()
 
@@ -207,7 +207,7 @@ def test_factory_recreates_corrupt_persistent_index(tmp_path: Path) -> None:
     db_path = index_dir / "memory-fts5.sqlite3"
     db_path.write_bytes(b"not a sqlite database")
 
-    adapter = create_fts5_retrieval(DeerMemConfig(storage_path=str(tmp_path)))
+    adapter = create_fts5_retrieval(VassilMemConfig(storage_path=str(tmp_path)))
 
     assert adapter is not None
     try:
@@ -261,7 +261,7 @@ def test_adapter_persists_across_restart_and_supports_category_filter(tmp_path: 
 
 def test_file_storage_incremental_notifications_update_and_remove_index(tmp_path: Path) -> None:
     adapter = FTS5RetrievalAdapter(tmp_path / "facts.sqlite3")
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
     scope = {"userId": "alice", "agentName": "agent-a"}
     try:
         storage.upsert_fact(_fact("one", "initial searchable value"), user_id="alice", agent_name="agent-a", expected_manifest_revision=0)
@@ -288,7 +288,7 @@ def test_file_storage_incremental_notifications_update_and_remove_index(tmp_path
 
 def test_full_rebuild_removes_stale_rows_after_markdown_delete(tmp_path: Path) -> None:
     adapter = FTS5RetrievalAdapter(tmp_path / "facts.sqlite3")
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
     scope = {"userId": "alice", "agentName": "agent-a"}
     try:
         storage.upsert_fact(_fact("one", "stale markdown value"), user_id="alice", agent_name="agent-a", expected_manifest_revision=0)
@@ -305,7 +305,7 @@ def test_full_rebuild_removes_stale_rows_after_markdown_delete(tmp_path: Path) -
 
 def test_reload_rebuilds_index_after_out_of_band_markdown_edit(tmp_path: Path) -> None:
     adapter = FTS5RetrievalAdapter(tmp_path / "facts.sqlite3")
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
     scope = {"userId": "alice", "agentName": "agent-a"}
     try:
         storage.upsert_fact(_fact("one", "original markdown value"), user_id="alice", agent_name="agent-a", expected_manifest_revision=0)
@@ -323,7 +323,7 @@ def test_reload_rebuilds_index_after_out_of_band_markdown_edit(tmp_path: Path) -
 
 def test_failed_notification_marks_scope_dirty_and_rebuilds_on_search(tmp_path: Path) -> None:
     adapter = FTS5RetrievalAdapter(tmp_path / "facts.sqlite3")
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)), retrieval=adapter)
     original_upsert = adapter.upsert
     failed_once = True
 
@@ -359,14 +359,14 @@ def test_concurrent_upserts_are_searchable(tmp_path: Path) -> None:
         adapter.close()
 
 
-def test_deermem_create_and_restart_use_retrieval_adapter(tmp_path: Path) -> None:
+def test_vassilmem_create_and_restart_use_retrieval_adapter(tmp_path: Path) -> None:
     config = {"storage_path": str(tmp_path), "token_counting": "char"}
-    manager = DeerMem(backend_config=config)
+    manager = VassilMem(backend_config=config)
     _, fact_id = manager.create_fact("BM25 retrieval survives restart", category="knowledge", user_id="alice")
     assert fact_id is not None
     assert any(fact["id"] == fact_id for fact in manager.search("retrieval BM25", user_id="alice"))
 
-    restarted = DeerMem(backend_config=config)
+    restarted = VassilMem(backend_config=config)
     assert any(fact["id"] == fact_id for fact in restarted.search("restart retrieval", user_id="alice"))
 
 
@@ -389,7 +389,7 @@ def test_indexed_zero_confidence_keeps_its_retrieval_weight(tmp_path: Path) -> N
 
 
 def test_substring_fallback_keeps_zero_confidence_weight(tmp_path: Path) -> None:
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)))
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)))
     scope = {"userId": "alice", "agentName": "agent-a"}
     try:
         storage.upsert_fact({**_fact("zero", "substring confidence probe"), "confidence": 0.0}, user_id="alice", agent_name="agent-a")
@@ -409,7 +409,7 @@ def test_substring_fallback_searches_every_fact_of_a_large_scope(tmp_path: Path)
     list_facts' default page instead of the complete scope, so facts past
     the page silently vanished from search results.
     """
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path), max_facts=200))
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path), max_facts=200))
     scope = {"userId": "alice", "agentName": "agent-a"}
     try:
         facts = [_fact(f"fact-{index:03d}", f"zeta common memory number {index:03d}") for index in range(1, 151)]
@@ -555,8 +555,8 @@ def test_engine_composite_score_ties_keep_bm25_and_insertion_order() -> None:
         engine.close()
 
 
-def test_deermem_default_tool_limit_keeps_best_composite_fact(tmp_path: Path) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+def test_vassilmem_default_tool_limit_keeps_best_composite_fact(tmp_path: Path) -> None:
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     try:
         for index in range(90):
             manager.create_fact(f"Python Python tool{index:02d} reminder", confidence=0.7, user_id="alice")
@@ -730,7 +730,7 @@ def test_schema_drift_still_raises_after_the_tokenized_retry(tmp_path: Path) -> 
 
 def test_fts5_search_falls_back_to_substring_when_the_index_raises(tmp_path: Path) -> None:
     """An index error must degrade to canonical Markdown facts, not to ``[]``."""
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     try:
         _, fact_id = manager.create_fact("recoverable substring memory", user_id="alice")
         manager._storage.search_facts = MagicMock(side_effect=sqlite3.OperationalError("database is locked"))  # type: ignore[method-assign]

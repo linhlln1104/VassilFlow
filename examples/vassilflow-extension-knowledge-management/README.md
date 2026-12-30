@@ -1,6 +1,6 @@
 # Optional knowledge management extension
 
-This package implements the first management slice of [#6269's second stage](https://github.com/linhlln1104/VassilFlow/issues/6269#issuecomment-6336870813): document ingestion and provider-owned processing. It installs no frontend, model tools, database, parser, embedding model or index. Existing retrieval works without this package.
+This package implements the first management slice of #6269's second stage: document ingestion and provider-owned processing. It installs no frontend, model tools, database, parser, embedding model or index. Existing retrieval works without this package.
 
 The supplied adapter targets **WeKnora v0.8.3**, commit `3e22822c1d2397be730c458c7539d0eb8c113a24`. API mappings were checked against its handlers and `superbuzzy/vassilflow`'s `community/weknora/documents.py`. This is a new independent extension using the current host contracts, not a merge of that branch.
 

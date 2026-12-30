@@ -54,6 +54,7 @@ CUSTOM_AGENT_FRAMEWORK_TOOLS = frozenset(
         "stop_scheduled_task",
         "task",
         "task_note",
+        "tell_work",
         "tool_search",
         "update_agent",
         "view_image",

@@ -19,6 +19,7 @@ Read the guide for an area before you change it.
 | Lead agent, prompt, thread state, middleware chain | [agents](packages/harness/vassilflow/agents/AGENTS.md), [middlewares](packages/harness/vassilflow/agents/middlewares/AGENTS.md) |
 | Memory, subagents, skills, tools | [memory](packages/harness/vassilflow/agents/memory/AGENTS.md), [subagents](packages/harness/vassilflow/subagents/AGENTS.md), [skills](packages/harness/vassilflow/skills/AGENTS.md), [tools](packages/harness/vassilflow/tools/AGENTS.md) |
 | Sandbox, uploads, MCP, models, extensions | [sandbox](packages/harness/vassilflow/sandbox/AGENTS.md), [uploads](packages/harness/vassilflow/uploads/AGENTS.md), [mcp](packages/harness/vassilflow/mcp/AGENTS.md), [models](packages/harness/vassilflow/models/AGENTS.md), [extensions](packages/harness/vassilflow/extensions/AGENTS.md) |
+| Trial runs (`project_preview.py`, `project_browser.py`) | [project preview](docs/project-preview.md) |
 | Trace ID, embedded client, other root modules | [harness package](packages/harness/vassilflow/AGENTS.md) |
 | Existing search, fetch and sandbox providers | [community](packages/harness/vassilflow/community/AGENTS.md), then the provider's own guide |
 | Gateway, routers, IM channels | [gateway](app/gateway/AGENTS.md), [routers](app/gateway/routers/AGENTS.md), [channels](app/channels/AGENTS.md) |

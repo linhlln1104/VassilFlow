@@ -3410,21 +3410,21 @@ class TestMemoryManagement:
         config.enabled = True
         config.mode = "middleware"
         config.injection_enabled = True
-        config.manager_class = "deermem"
+        config.manager_class = "vassilmem"
         config.backend_config = {}
 
         with patch("vassilflow.config.memory_config.get_memory_config", return_value=config):
             result = client.get_memory_config()
 
         assert result["enabled"] is True
-        assert result["manager_class"] == "deermem"
+        assert result["manager_class"] == "vassilmem"
 
     def test_get_memory_status(self, client):
         config = MagicMock()
         config.enabled = True
         config.mode = "middleware"
         config.injection_enabled = True
-        config.manager_class = "deermem"
+        config.manager_class = "vassilmem"
         config.backend_config = {}
 
         data = {"version": "1.0", "facts": []}
@@ -3558,10 +3558,10 @@ class TestNamedAgentMemoryScopeEndToEnd:
     """Write through a named client, read back through the agent's own path."""
 
     def test_fact_written_by_named_client_is_in_the_agents_bucket(self, mock_app_config, tmp_path):
-        from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
+        from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
         from vassilflow.runtime.user_context import reset_current_user, set_current_user
 
-        manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+        manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
         token = set_current_user(SimpleNamespace(id="alice"))
         try:
             with patch("vassilflow.client.get_app_config", return_value=mock_app_config):
@@ -4666,7 +4666,7 @@ class TestScenarioMemoryWorkflow:
         config.enabled = True
         config.mode = "middleware"
         config.injection_enabled = True
-        config.manager_class = "deermem"
+        config.manager_class = "vassilmem"
         config.backend_config = {}
 
         mock_mgr = MagicMock()
@@ -5042,7 +5042,7 @@ class TestGatewayConformance:
         mem_cfg.enabled = True
         mem_cfg.mode = "middleware"
         mem_cfg.injection_enabled = True
-        mem_cfg.manager_class = "deermem"
+        mem_cfg.manager_class = "vassilmem"
         mem_cfg.backend_config = {}
 
         with patch("vassilflow.config.memory_config.get_memory_config", return_value=mem_cfg):
@@ -5050,14 +5050,14 @@ class TestGatewayConformance:
 
         parsed = MemoryConfigResponse(**result)
         assert parsed.enabled is True
-        assert parsed.manager_class == "deermem"
+        assert parsed.manager_class == "vassilmem"
 
     def test_get_memory_status(self, client):
         mem_cfg = MagicMock()
         mem_cfg.enabled = True
         mem_cfg.mode = "middleware"
         mem_cfg.injection_enabled = True
-        mem_cfg.manager_class = "deermem"
+        mem_cfg.manager_class = "vassilmem"
         mem_cfg.backend_config = {}
 
         memory_data = {
@@ -5086,7 +5086,7 @@ class TestGatewayConformance:
 
         parsed = MemoryStatusResponse(**result)
         assert parsed.config.enabled is True
-        assert parsed.config.manager_class == "deermem"
+        assert parsed.config.manager_class == "vassilmem"
         assert parsed.data.version == "1.0"
 
 

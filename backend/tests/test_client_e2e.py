@@ -71,7 +71,7 @@ def _make_e2e_config() -> AppConfig:
     - ``E2E_MODEL_NAME``  (default: ``volcengine-ark``)
     - ``E2E_MODEL_USE``   (default: ``langchain_openai:ChatOpenAI``)
     - ``E2E_MODEL_ID``    (default: ``ep-20251211175242-llcmh``)
-    - ``E2E_BASE_URL``    (default: ``https://ark-cn-beijing.bytedance.net/api/v3``)
+    - ``E2E_BASE_URL``    (default: ``https://ark.cn-beijing.volces.com/api/v3``)
     - ``E2E_API_KEY``     (required for LLM tests; ``OPENAI_API_KEY`` is used
       instead only when ``E2E_BASE_URL`` is set)
     - ``VASSILFLOW_RUN_LIVE_TESTS=1`` (required for LLM tests)
@@ -89,7 +89,7 @@ def _make_e2e_config() -> AppConfig:
                     "display_name": "E2E Test Model",
                     "use": os.getenv("E2E_MODEL_USE", "langchain_openai:ChatOpenAI"),
                     "model": os.getenv("E2E_MODEL_ID", "ep-20251211175242-llcmh"),
-                    "base_url": os.getenv("E2E_BASE_URL", "https://ark-cn-beijing.bytedance.net/api/v3"),
+                    "base_url": os.getenv("E2E_BASE_URL", "https://ark.cn-beijing.volces.com/api/v3"),
                     "api_key": _e2e_api_key(),
                     "max_tokens": 512,
                     "temperature": 0.7,

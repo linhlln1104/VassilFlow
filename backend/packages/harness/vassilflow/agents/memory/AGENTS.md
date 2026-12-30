@@ -2,7 +2,7 @@
 
 Memory capture, storage, retrieval, prompt injection and the model-driven memory
 tools. `manager.py` defines the backend-neutral `MemoryManager` contract.
-`backends/deermem/` is the default local backend. `backends/mem0/`,
+`backends/vassilmem/` is the default local backend. `backends/mem0/`,
 `backends/openviking/` and `backends/honcho/` are optional remote adapters.
 Configuration fields are defined in the config models; they are not repeated here.
 
@@ -10,7 +10,7 @@ Configuration fields are defined in the config models; they are not repeated her
 
 ```bash
 cd backend
-python -m pytest tests -q -k "memory or deermem or mem0 or honcho or openviking"
+python -m pytest tests -q -k "memory or vassilmem or mem0 or honcho or openviking"
 make test-blocking-io
 ```
 
@@ -48,12 +48,12 @@ client or the real storage, because the payload shape is the contract.
   counters from lexical or model hints. Search raises access heat only for the
   facts it returns.
 - **One eviction path.** Automatic, manual, tool and import writes all use
-  `deermem/core/eviction.py`.
+  `vassilmem/core/eviction.py`.
 - **Emergency snapshots and normal updates stay separate.** Normal updates for one
   conversation coalesce. Snapshots taken before compaction do not, because
   successive compactions remove different messages.
 
-## DeerMem storage
+## VassilMem storage
 
 - **Facts are one Markdown file each.** `memory.json` holds shared summaries and
   revision data only. It never holds facts or a fact index.

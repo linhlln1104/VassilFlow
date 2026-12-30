@@ -1,4 +1,4 @@
-"""Tests for message-processing signal detection and DeerMem preparation.
+"""Tests for message-processing signal detection and VassilMem preparation.
 
 Pins that ``detect_signals`` recognizes all six signal classes (correction,
 reinforcement, preference, identity, goal, decision), and ``_prepare_update``
@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.core.message_processing import (
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.message_processing import (
     detect_signals,
     extract_message_text,
     load_patterns,
@@ -67,14 +67,14 @@ def test_detect_signals_multiple_classes_in_one_turn() -> None:
 # ── _prepare_update: seam-stable 3-tuple projection ────────────────────────
 
 
-def _make_deermem(tmp_path, **overrides) -> DeerMem:
+def _make_vassilmem(tmp_path, **overrides) -> VassilMem:
     cfg = {"storage_path": str(tmp_path)}
     cfg.update(overrides)
-    return DeerMem(backend_config=cfg)
+    return VassilMem(backend_config=cfg)
 
 
 def test_prepare_update_keeps_short_turns(tmp_path) -> None:
-    m = _make_deermem(tmp_path)
+    m = _make_vassilmem(tmp_path)
     messages = [_human("好的"), _ai("嗯")]
     prepared = m._prepare_update(messages)
     assert prepared is not None and prepared[0] == messages
@@ -91,7 +91,7 @@ def test_custom_patterns_dir_still_loads_signal_patterns(tmp_path) -> None:
 
 
 def test_prepare_update_returns_correction_signal(tmp_path) -> None:
-    m = _make_deermem(tmp_path)
+    m = _make_vassilmem(tmp_path)
     r = m._prepare_update([_human("That's wrong, use uv"), _ai("ok")])
     assert r is not None and len(r) == 2
     _filtered, signals = r
@@ -99,7 +99,7 @@ def test_prepare_update_returns_correction_signal(tmp_path) -> None:
 
 
 def test_prepare_update_returns_reinforcement_signal(tmp_path) -> None:
-    m = _make_deermem(tmp_path)
+    m = _make_vassilmem(tmp_path)
     r = m._prepare_update([_human("perfect, exactly right"), _ai("ok")])
     assert r is not None and len(r) == 2
     _filtered, signals = r
@@ -109,7 +109,7 @@ def test_prepare_update_returns_reinforcement_signal(tmp_path) -> None:
 def test_prepare_update_returns_new_signals_after_swap(tmp_path) -> None:
     # After the signals-seam swap, the full signal set flows through (not just
     # correction/reinforcement): a preference turn surfaces "preference".
-    m = _make_deermem(tmp_path)
+    m = _make_vassilmem(tmp_path)
     r = m._prepare_update([_human("I prefer uv over pip"), _ai("ok")])
     assert r is not None and len(r) == 2
     _filtered, signals = r

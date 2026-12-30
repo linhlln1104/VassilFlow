@@ -803,7 +803,7 @@ class DynamicContextMiddleware(AgentMiddleware):
         if locale is None:
             return request
         message = HumanMessage(
-            content=f"<response_language_preference>\nPreferred language: {UI_LANGUAGES[locale]} ({locale})\n</response_language_preference>",
+            content=f"<response_language_preference>\nInterface language: {UI_LANGUAGES[locale]} ({locale}). Use it only when the user's own messages show no language.\n</response_language_preference>",
             additional_kwargs={"hide_from_ui": True, **provenance_kwargs(ContentKind.MIDDLEWARE_INJECTION, "dynamic_context_language")},
         )
         return request.override(messages=insert_after_leading_system_messages(list(request.messages), [message]))

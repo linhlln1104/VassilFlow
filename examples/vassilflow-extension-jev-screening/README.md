@@ -1,6 +1,6 @@
 # Advisory screening of fetched content — extension example
 
-An opt-in packaged extension for [RFC #5737](https://github.com/linhlln1104/VassilFlow/issues/5737).
+An opt-in packaged extension for RFC #5737.
 It contributes one `AgentMiddleware` through the extension API, placed at
 `TOOL_VISIBLE` for lead agents and subagents. The middleware screens a bounded
 excerpt of `web_fetch`, `web_search`, `image_search`, `web_capture` and MCP tool

@@ -217,7 +217,7 @@ sandbox:
   idle_timeout: 600
 ```
 
-Serverless cloud sandboxes on [BytePlus veFaaS](https://www.byteplus.com/en/product/vefaas?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow) with optional speculative prewarm, pause/resume, snapshots, image precaching, and TOS mounts. See the [Sandbox guide](/docs/harness/sandbox) for all options.
+Serverless cloud sandboxes on [BytePlus veFaaS](https://www.byteplus.com/en/product/vefaas) with optional speculative prewarm, pause/resume, snapshots, image precaching, and TOS mounts. See the [Sandbox guide](/docs/harness/sandbox) for all options.
 
   </Tabs.Tab>
   <Tabs.Tab>
@@ -319,9 +319,9 @@ For Docker or scripted starts, set `UV_EXTRAS=postgres` before installing or bui
 memory:
   enabled: true
   injection_enabled: true
-  manager_class: deermem          # backend selector: deermem | noop | openviking | dotted path
+  manager_class: vassilmem          # backend selector: vassilmem | noop | openviking | dotted path
   mode: middleware                 # middleware (default) | tool (experimental)
-  backend_config:                  # DeerMem-private knobs (the backend self-interprets these)
+  backend_config:                  # VassilMem-private knobs (the backend self-interprets these)
     storage_path: ""               # empty = vassilflow base_dir (per-user memory under it)
     debounce_seconds: 30
     max_facts: 100
@@ -335,7 +335,7 @@ memory:
 
 The optional `openviking` backend connects to an independent OpenViking server
 through `langchain-openviking` in `mode: middleware` instead of using the
-DeerMem fields shown above. It supports single-user deployments
+VassilMem fields shown above. It supports single-user deployments
 (`owner_user_id` + `api_key_env`) as well as fail-closed multi-user and
 multi-tenant isolation using per-user OpenViking USER API keys via
 `user_credentials` or `credential_provider` (with optional `tenant_id` and

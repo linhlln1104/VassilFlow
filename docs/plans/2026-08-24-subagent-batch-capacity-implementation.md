@@ -247,11 +247,11 @@ Operators should raise capacity gradually, observe provider throttling and resou
 
 ## Related work
 
-- [#4993](https://github.com/linhlln1104/VassilFlow/issues/4993) — bulk subagent capacity request addressed by this implementation.
-- [#3099](https://github.com/linhlln1104/VassilFlow/issues/3099) and [PR #3415](https://github.com/linhlln1104/VassilFlow/pull/3415) — model-visible and executor concurrency inconsistency.
-- [#2670](https://github.com/linhlln1104/VassilFlow/issues/2670), [#1319](https://github.com/linhlln1104/VassilFlow/issues/1319), and [#1339](https://github.com/linhlln1104/VassilFlow/issues/1339) — concurrency, queueing, and subagent execution pressure.
-- [#3857](https://github.com/linhlln1104/VassilFlow/issues/3857), [#4290](https://github.com/linhlln1104/VassilFlow/issues/4290), and [#4560](https://github.com/linhlln1104/VassilFlow/issues/4560) — runaway protection, token/cost bounds, and long-running execution safety.
-- [#3948](https://github.com/linhlln1104/VassilFlow/issues/3948) and [#1223](https://github.com/linhlln1104/VassilFlow/issues/1223) — persistent background work and recoverable task state.
+- #4993 — bulk subagent capacity request addressed by this implementation.
+- #3099 and PR #3415 — model-visible and executor concurrency inconsistency.
+- #2670, #1319, and #1339 — concurrency, queueing, and subagent execution pressure.
+- #3857, #4290, and #4560 — runaway protection, token/cost bounds, and long-running execution safety.
+- #3948 and #1223 — persistent background work and recoverable task state.
 
 ## Validation contract
 

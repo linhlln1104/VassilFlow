@@ -1,24 +1,24 @@
-"""Tests for per-user memory storage isolation (DI: FileMemoryStorage(DeerMemConfig))."""
+"""Tests for per-user memory storage isolation (DI: FileMemoryStorage(VassilMemConfig))."""
 
 from pathlib import Path
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import fact_file_path
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage, create_empty_memory
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import fact_file_path
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage, create_empty_memory
 
 
 @pytest.fixture
 def base_dir(tmp_path: Path, monkeypatch) -> Path:
-    """DeerMem data root = tmp_path (via $DEERMEM_DATA_DIR)."""
-    monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+    """VassilMem data root = tmp_path (via $VASSILMEM_DATA_DIR)."""
+    monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
     return tmp_path
 
 
 @pytest.fixture
 def storage() -> FileMemoryStorage:
-    return FileMemoryStorage(DeerMemConfig())
+    return FileMemoryStorage(VassilMemConfig())
 
 
 class TestUserIsolatedStorage:
@@ -38,12 +38,12 @@ class TestUserIsolatedStorage:
         assert loaded_b["user"]["workContext"]["summary"] == "User B context"
 
     def test_user_memory_file_location(self, base_dir: Path):
-        s = FileMemoryStorage(DeerMemConfig())
+        s = FileMemoryStorage(VassilMemConfig())
         s.save(create_empty_memory(), user_id="alice")
         assert (base_dir / "users" / "alice" / "memory.json").exists()
 
     def test_cache_isolated_per_user(self, base_dir: Path):
-        s = FileMemoryStorage(DeerMemConfig())
+        s = FileMemoryStorage(VassilMemConfig())
         memory_a = create_empty_memory()
         memory_a["user"]["workContext"]["summary"] = "A"
         s.save(memory_a, user_id="alice")
@@ -56,13 +56,13 @@ class TestUserIsolatedStorage:
         assert loaded_a["user"]["workContext"]["summary"] == "A"
 
     def test_no_user_id_uses_legacy_path(self, base_dir: Path):
-        s = FileMemoryStorage(DeerMemConfig())
+        s = FileMemoryStorage(VassilMemConfig())
         s.save(create_empty_memory(), user_id=None)
         assert (base_dir / "memory.json").exists()
 
     def test_user_and_legacy_do_not_interfere(self, base_dir: Path):
         """user_id=None (legacy) and user_id='alice' must use different files and caches."""
-        s = FileMemoryStorage(DeerMemConfig())
+        s = FileMemoryStorage(VassilMemConfig())
 
         legacy_mem = create_empty_memory()
         legacy_mem["user"]["workContext"]["summary"] = "legacy"
@@ -77,7 +77,7 @@ class TestUserIsolatedStorage:
 
     def test_user_agent_memory_file_location(self, base_dir: Path):
         """One user JSON stores summaries; agent facts live below the agent directory."""
-        s = FileMemoryStorage(DeerMemConfig())
+        s = FileMemoryStorage(VassilMemConfig())
         memory = create_empty_memory()
         memory["facts"] = [{"id": "fact_agent", "content": "agent scoped"}]
         s.save(memory, "test-agent", user_id="alice")
@@ -88,13 +88,13 @@ class TestUserIsolatedStorage:
 
     def test_cache_key_is_user_agent_tuple(self, base_dir: Path):
         """Cache keys must be (user_id, agent_name) tuples."""
-        s = FileMemoryStorage(DeerMemConfig())
+        s = FileMemoryStorage(VassilMemConfig())
         s.save(create_empty_memory(), user_id="alice")
         assert ("alice", None) in s._memory_cache
 
     def test_reload_with_user_id(self, base_dir: Path):
         """reload() with user_id should force re-read from the user-scoped file."""
-        s = FileMemoryStorage(DeerMemConfig())
+        s = FileMemoryStorage(VassilMemConfig())
         memory = create_empty_memory()
         memory["user"]["workContext"]["summary"] = "initial"
         s.save(memory, user_id="alice")

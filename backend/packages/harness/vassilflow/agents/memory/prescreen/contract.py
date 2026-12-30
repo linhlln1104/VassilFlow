@@ -7,7 +7,7 @@ no verdict at all means "extract as usual" (design L2). It gates no execution an
 no write, and it never replaces the post-extraction confidence / scope /
 durability / authority gates (L6).
 
-Host contract, consumed by the DeerMem updater through the memory-layer judge:
+Host contract, consumed by the VassilMem updater through the memory-layer judge:
 
 * :class:`MemoryPrescreenRequest` — what the host knows about the batch;
 * :class:`MemoryPrescreenDecision` — the verdict, or ``None`` for "no opinion";

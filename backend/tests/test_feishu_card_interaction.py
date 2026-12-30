@@ -147,13 +147,13 @@ class TestPendingCardRegistry:
 
     def test_register_then_consume_returns_entry_once(self):
         registry = PendingCardRegistry()
-        registry.register(**self._entry(topic_id="topic-1", connection_id="conn-1", owner_user_id="deer-user-1"))
+        registry.register(**self._entry(topic_id="topic-1", connection_id="conn-1", owner_user_id="vassil-user-1"))
         entry, reason = registry.consume_if_originator("callback-1", "ou_originator", option_id="option-1", option_value="Alpha")
         assert reason is None and entry is not None
         assert entry["originator_open_id"] == "ou_originator"
         assert entry["topic_id"] == "topic-1"
         assert entry["connection_id"] == "conn-1"
-        assert entry["owner_user_id"] == "deer-user-1"
+        assert entry["owner_user_id"] == "vassil-user-1"
         entry2, _ = registry.consume_if_originator("callback-1", "ou_originator", option_id="option-1", option_value="Alpha")
         assert entry2 is None  # one-time
 
@@ -528,7 +528,7 @@ class TestResolveCardClick:
             "card_message_id": "om_card_1",
             "topic_id": "om_topic_1",
             "connection_id": "conn-1",
-            "owner_user_id": "deer-user-1",
+            "owner_user_id": "vassil-user-1",
         }
         await channel._resolve_card_click(entry, option_id="option-1", option_value="Alpha", operator_open_id="ou_originator")
 
@@ -546,7 +546,7 @@ class TestResolveCardClick:
         assert inbound.thread_ts == "om_card_1"
         assert inbound.topic_id == "om_topic_1"
         assert inbound.connection_id == "conn-1"
-        assert inbound.owner_user_id == "deer-user-1"
+        assert inbound.owner_user_id == "vassil-user-1"
         response = inbound.metadata[HUMAN_INPUT_RESPONSE_METADATA_KEY]
         assert response["kind"] == "human_input_response"
         assert response["response_kind"] == "option"
@@ -596,7 +596,7 @@ class TestCardClickEndToEndRouting:
             await init_engine("sqlite", url=f"sqlite+aiosqlite:///{tmp_path / 'channel-connections.db'}", sqlite_dir=str(tmp_path))
             repo = ChannelConnectionRepository(get_session_factory(), cipher=ChannelCredentialCipher.from_key("test-channel-key"))
             conn = await repo.upsert_connection(
-                owner_user_id="deer-user-1",
+                owner_user_id="vassil-user-1",
                 provider="feishu",
                 external_account_id="ou_originator",
                 workspace_id="chat-1",
@@ -605,7 +605,7 @@ class TestCardClickEndToEndRouting:
             # the card's topic maps to the clarified thread.
             await repo.set_thread_id(
                 connection_id=conn["id"],
-                owner_user_id="deer-user-1",
+                owner_user_id="vassil-user-1",
                 provider="feishu",
                 external_conversation_id="chat-1",
                 thread_id="thread-existing",
@@ -639,7 +639,7 @@ class TestCardClickEndToEndRouting:
                 channel_name="feishu",
                 chat_id="chat-1",
                 user_id="ou_originator",
-                owner_user_id="deer-user-1",
+                owner_user_id="vassil-user-1",
                 connection_id=conn["id"],
                 text="Alpha",
                 thread_ts="om_card_1",
@@ -688,14 +688,14 @@ class TestCardClickEndToEndRouting:
             await init_engine("sqlite", url=f"sqlite+aiosqlite:///{tmp_path / 'cc.db'}", sqlite_dir=str(tmp_path))
             repo = ChannelConnectionRepository(get_session_factory(), cipher=ChannelCredentialCipher.from_key("test-channel-key"))
             conn = await repo.upsert_connection(
-                owner_user_id="deer-user-1",
+                owner_user_id="vassil-user-1",
                 provider="feishu",
                 external_account_id="ou_originator",
                 workspace_id="chat-1",
             )
             await repo.set_thread_id(
                 connection_id=conn["id"],
-                owner_user_id="deer-user-1",
+                owner_user_id="vassil-user-1",
                 provider="feishu",
                 external_conversation_id="chat-1",
                 thread_id="thread-existing",
@@ -745,7 +745,7 @@ class TestCardClickEndToEndRouting:
                 "card_message_id": "om_card_1",
                 "topic_id": "om_topic_1",
                 "connection_id": conn["id"],
-                "owner_user_id": "deer-user-1",
+                "owner_user_id": "vassil-user-1",
             }
             await channel._resolve_card_click(entry, option_id="option-1", option_value="Alpha", operator_open_id="ou_originator")
             assert len(produced) == 1

@@ -1,12 +1,12 @@
 """Tests for the optional relevance-aware retrieval strategy (issue #4495).
 
-The strategy is opt-in via DeerMem-private config
+The strategy is opt-in via VassilMem-private config
 (``retrieval_relevance_enabled``) and must never change the default
 confidence-based behavior. Coverage:
 
 - deterministic lexical relevance + confidence scoring;
 - greedy MMR diversity selection;
-- ``DeerMem.search`` relevance mode (including related facts without a
+- ``VassilMem.search`` relevance mode (including related facts without a
   literal substring match);
 - prompt-injection fact ordering under a query;
 - the DynamicContextMiddleware -> ``_get_memory_context`` query wiring.
@@ -18,9 +18,9 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import HumanMessage
 
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.relevance import (
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.relevance import (
     build_idf,
     diversify,
     lexical_relevance,
@@ -41,9 +41,9 @@ def _make_fact(content: str, category: str = "context", confidence: float = 0.7)
     }
 
 
-def _deer_mem_with_facts(facts: list[dict], backend_config: dict | None = None) -> DeerMem:
-    """Build a DeerMem whose updater returns the given facts (no disk I/O)."""
-    mgr = DeerMem(backend_config=backend_config)
+def _vassil_mem_with_facts(facts: list[dict], backend_config: dict | None = None) -> VassilMem:
+    """Build a VassilMem whose updater returns the given facts (no disk I/O)."""
+    mgr = VassilMem(backend_config=backend_config)
     mgr._updater = SimpleNamespace(get_memory_data=lambda agent_name=None, *, user_id=None: {"facts": facts})
     return mgr
 
@@ -60,7 +60,7 @@ class TestLexicalRelevance:
         assert rank_facts([missing, low], "python")[0] is low
 
     def test_optional_segmenter_receives_bounded_input(self, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem.deermem.core import relevance
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import relevance
 
         seen = []
 
@@ -76,7 +76,7 @@ class TestLexicalRelevance:
     @staticmethod
     def _punctuation_emitting_segmenter(monkeypatch):
         """Stub jieba the way it really segments: punctuation is its own token."""
-        from vassilflow.agents.memory.backends.deermem.deermem.core import relevance
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import relevance
 
         def cut(text):
             yield from re.findall(r"\w+|[^\w\s]|\s", text)
@@ -99,7 +99,7 @@ class TestLexicalRelevance:
         assert lexical_relevance(query, "term75 is the read replica") > 0.0
 
     def test_mixed_cjk_without_jieba(self, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem.deermem.core import relevance
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import relevance
 
         monkeypatch.setattr(relevance, "_jieba_available", False)
         assert {"python", "我喜", "喜欢", "编程"} <= set(tokenize("我喜欢Python编程"))
@@ -113,14 +113,14 @@ class TestLexicalRelevance:
         assert rank_facts([invalid, low], "python")[0] is low
 
     def test_bounded_tokens(self, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem.deermem.core import relevance
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import relevance
 
         monkeypatch.setattr(relevance, "_jieba_available", False)
         assert len(tokenize("word " * 10000)) <= 128
         assert len(tokenize("数据库迁移" * 10000)) <= 128
 
     def test_query_tokenized_once_per_ranking(self, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem.deermem.core import relevance
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import relevance
 
         original = relevance.tokenize
         queries = []
@@ -216,7 +216,7 @@ class TestDiversify:
             assert diversify(scored, similarity_weight=0.5, limit=limit) == expected[:limit]
 
     def test_limit_preserves_full_prefix(self):
-        from vassilflow.agents.memory.backends.deermem.deermem.core.relevance import order_facts_for_query
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.relevance import order_facts_for_query
 
         facts = [_make_fact(text) for text in ["database migrations", "database migration", "python testing", "Italian cooking"]]
         full = order_facts_for_query(facts, "database", diversity_weight=0.5)
@@ -224,7 +224,7 @@ class TestDiversify:
         assert order_facts_for_query(facts, "database", diversity_weight=0.5, limit=0) == []
 
     def test_tokenization_is_linear(self, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem.deermem.core import relevance
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import relevance
 
         calls = []
         original = relevance.tokenize
@@ -270,13 +270,13 @@ class TestDiversify:
 
 class TestRelevanceConfig:
     def test_defaults_keep_legacy_behavior(self):
-        config = DeerMemConfig()
+        config = VassilMemConfig()
         assert config.retrieval_relevance_enabled is False
         assert config.retrieval_relevance_weight == 0.5
         assert config.retrieval_diversity_weight == 0.0
 
     def test_backend_config_accepts_new_knobs(self):
-        config = DeerMemConfig.from_backend_config(
+        config = VassilMemConfig.from_backend_config(
             {
                 "retrieval_relevance_enabled": True,
                 "retrieval_relevance_weight": 0.8,
@@ -289,36 +289,36 @@ class TestRelevanceConfig:
 
 
 # ---------------------------------------------------------------------------
-# DeerMem.search with relevance mode
+# VassilMem.search with relevance mode
 # ---------------------------------------------------------------------------
 
 
 class TestRelevanceSearch:
     def test_search_passes_top_k_to_mmr(self, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem import deer_mem
+        from vassilflow.agents.memory.backends.vassilmem import vassil_mem
 
         facts = [_make_fact(f"database fact {i}") for i in range(30)]
-        original = deer_mem.order_facts_for_query
+        original = vassil_mem.order_facts_for_query
         limits = []
 
         def ranked(*args, **kwargs):
             limits.append(kwargs.get("limit"))
             return original(*args, **kwargs)
 
-        monkeypatch.setattr(deer_mem, "order_facts_for_query", ranked)
-        mgr = _deer_mem_with_facts(facts, {"retrieval_relevance_enabled": True, "retrieval_diversity_weight": 0.5, "retrieval_adapter": ""})
+        monkeypatch.setattr(vassil_mem, "order_facts_for_query", ranked)
+        mgr = _vassil_mem_with_facts(facts, {"retrieval_relevance_enabled": True, "retrieval_diversity_weight": 0.5, "retrieval_adapter": ""})
         assert len(mgr.search("database", top_k=3)) == 3
         assert limits == [3]
 
     @pytest.mark.parametrize("enabled", [False, True])
     @pytest.mark.parametrize("counting", ["char", "tiktoken"])
     def test_warms_segmenter_only_when_enabled(self, monkeypatch, enabled, counting):
-        from vassilflow.agents.memory.backends.deermem import deer_mem
+        from vassilflow.agents.memory.backends.vassilmem import vassil_mem
 
         calls = []
-        monkeypatch.setattr(deer_mem, "warm_tokenizer", lambda: calls.append("jieba"))
-        monkeypatch.setattr(deer_mem, "warm_tiktoken_cache", lambda: calls.append("tiktoken") or True)
-        mgr = _deer_mem_with_facts([], {"retrieval_relevance_enabled": enabled, "token_counting": counting, "retrieval_adapter": ""})
+        monkeypatch.setattr(vassil_mem, "warm_tokenizer", lambda: calls.append("jieba"))
+        monkeypatch.setattr(vassil_mem, "warm_tiktoken_cache", lambda: calls.append("tiktoken") or True)
+        mgr = _vassil_mem_with_facts([], {"retrieval_relevance_enabled": enabled, "token_counting": counting, "retrieval_adapter": ""})
         assert mgr.warm() is True
         assert calls == (["jieba"] if enabled else []) + (["tiktoken"] if counting == "tiktoken" else [])
 
@@ -327,7 +327,7 @@ class TestRelevanceSearch:
             _make_fact("Database migrations are handled with alembic", "project", 0.4),
             _make_fact("User prefers concise answers", "preference", 0.9),
         ]
-        mgr = _deer_mem_with_facts(
+        mgr = _vassil_mem_with_facts(
             facts,
             backend_config={
                 "retrieval_relevance_enabled": True,
@@ -345,7 +345,7 @@ class TestRelevanceSearch:
             _make_fact("User prefers concise answers", "preference", 0.9),
             _make_fact("Migrations are managed with alembic", "project", 0.4),
         ]
-        mgr = _deer_mem_with_facts(
+        mgr = _vassil_mem_with_facts(
             facts,
             backend_config={
                 "retrieval_relevance_enabled": True,
@@ -359,7 +359,7 @@ class TestRelevanceSearch:
 
     def test_respects_category_filter_and_top_k(self):
         facts = [_make_fact(f"Database fact {index}", "project", 0.5) for index in range(6)] + [_make_fact("Unrelated preference", "preference", 0.9)]
-        mgr = _deer_mem_with_facts(
+        mgr = _vassil_mem_with_facts(
             facts,
             backend_config={"retrieval_relevance_enabled": True, "retrieval_adapter": ""},
         )
@@ -374,7 +374,7 @@ class TestRelevanceSearch:
             _make_fact("Use ruff for linting", confidence=0.8),
             _make_fact("CI lints on every pull request", confidence=0.7),
         ]
-        mgr = _deer_mem_with_facts(
+        mgr = _vassil_mem_with_facts(
             facts,
             backend_config={
                 "retrieval_relevance_enabled": True,
@@ -394,14 +394,14 @@ class TestRelevanceSearch:
             _make_fact("Fact A", confidence=0.3),
             _make_fact("Fact B", confidence=0.9),
         ]
-        mgr = _deer_mem_with_facts(facts)  # default config
+        mgr = _vassil_mem_with_facts(facts)  # default config
 
         results = mgr.search("Fact", top_k=5)
         assert [fact["confidence"] for fact in results] == [0.9, 0.3]
 
     def test_legacy_empty_result_without_substring_match_when_disabled(self):
         facts = [_make_fact("The project uses PostgreSQL for persistence")]
-        mgr = _deer_mem_with_facts(facts)
+        mgr = _vassil_mem_with_facts(facts)
 
         assert mgr.search("database migration", top_k=5) == []
 
@@ -413,7 +413,7 @@ class TestRelevanceSearch:
 
 class TestInjectionRelevance:
     def test_diversification_stops_at_budget_and_preserves_guaranteed_pool(self, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem.deermem.core import prompt
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import prompt
 
         original = prompt.iter_diversify
         picked = []
@@ -448,7 +448,7 @@ class TestInjectionRelevance:
         return args
 
     def test_relevance_reranks_facts_under_token_budget(self):
-        from vassilflow.agents.memory.backends.deermem.deermem.core.prompt import (
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.prompt import (
             format_memory_for_injection,
         )
 
@@ -474,7 +474,7 @@ class TestInjectionRelevance:
         assert "alembic" not in legacy
 
     def test_query_none_preserves_legacy_order(self):
-        from vassilflow.agents.memory.backends.deermem.deermem.core.prompt import (
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.prompt import (
             format_memory_for_injection,
         )
 
@@ -496,7 +496,7 @@ class TestGetContextQuery:
             _make_fact("User prefers concise answers", "preference", 0.95),
             _make_fact("Migrations are managed with alembic", "project", 0.4),
         ]
-        mgr = _deer_mem_with_facts(
+        mgr = _vassil_mem_with_facts(
             facts,
             backend_config={"retrieval_relevance_enabled": True, "retrieval_relevance_weight": 0.7},
         )
@@ -509,11 +509,11 @@ class TestGetContextQuery:
             _make_fact("User prefers concise answers", "preference", 0.95),
             _make_fact("Migrations are managed with alembic", "project", 0.4),
         ]
-        enabled = _deer_mem_with_facts(
+        enabled = _vassil_mem_with_facts(
             facts,
             backend_config={"retrieval_relevance_enabled": True},
         )
-        disabled = _deer_mem_with_facts(facts)
+        disabled = _vassil_mem_with_facts(facts)
 
         assert enabled.get_context("user-1", agent_name="assistant") == disabled.get_context("user-1", agent_name="assistant")
 

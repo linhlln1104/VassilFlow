@@ -1,4 +1,4 @@
-"""Deterministic unit tests for DeerMem Personal Assistant Category Protection in Eviction.
+"""Deterministic unit tests for VassilMem Personal Assistant Category Protection in Eviction.
 
 Addresses Totoro's technical reviews:
 1. Diagnosis 1 (Root cause isolation):
@@ -20,15 +20,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.eviction import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.eviction import (
     EVICTION_POLICY_CONFIDENCE,
     EVICTION_POLICY_HYBRID_V1,
     select_facts_for_capacity,
 )
-from vassilflow.agents.memory.backends.deermem.deermem.core.prompt import format_memory_for_injection
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.prompt import format_memory_for_injection
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
 
 NOW = datetime(2026, 10, 15, tzinfo=UTC)
 
@@ -125,7 +125,7 @@ def test_bidirectional_lifecycle_explicit_removal_is_permanent(tmp_path: Path) -
 
     it is deleted cleanly from storage and CANNOT be resurrected by category reservation.
     """
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
         max_facts=10,
@@ -192,7 +192,7 @@ def test_bidirectional_lifecycle_contradiction_replacement_supersedes_old(tmp_pa
 
     the old fact is discarded and the new fact inherits protection, preventing the old from shadowing the new.
     """
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
         max_facts=10,
@@ -287,9 +287,9 @@ def test_bidirectional_lifecycle_contradiction_replacement_supersedes_old(tmp_pa
 # ==============================================================================
 
 
-def test_deermem_config_defaults_maintain_strict_backward_compatibility(tmp_path: Path) -> None:
+def test_vassilmem_config_defaults_maintain_strict_backward_compatibility(tmp_path: Path) -> None:
     """Verifies that default config values preserve exact historical behavior."""
-    default_config = DeerMemConfig()
+    default_config = VassilMemConfig()
     assert default_config.eviction_reserved_categories == ["correction"]
     assert default_config.eviction_decay_exempt_categories == []
 
@@ -308,7 +308,7 @@ def test_deermem_config_defaults_maintain_strict_backward_compatibility(tmp_path
 
 def test_decay_exemption_defends_against_malformed_facts_without_timestamps() -> None:
     """Verifies that decay_exempt does not grant non-zero freshness to malformed facts lacking valid timestamps."""
-    from vassilflow.agents.memory.backends.deermem.deermem.core.eviction import _confirmation_freshness
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.eviction import _confirmation_freshness
 
     # Fact with neither createdAt nor lastConfirmedAt
     corrupted_fact = {"id": "bad_fact", "category": "preference", "confidence": 0.8}

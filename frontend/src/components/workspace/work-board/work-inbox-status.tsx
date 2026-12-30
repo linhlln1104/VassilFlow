@@ -33,7 +33,7 @@ export function WorkInboxProvider({ children }: { children: ReactNode }) {
     !!user &&
     hasPermission(user, PERMISSIONS.RUNS_READ) &&
     !isStaticWebsiteOnly();
-  const { data } = useWorkInbox({ enabled, poll: true });
+  const { data } = useWorkInbox({ enabled });
   const status = useMemo(
     () =>
       enabled && data

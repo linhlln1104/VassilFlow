@@ -1,5 +1,5 @@
 """Message filtering for the mem0 write path -- self-contained mirror of
-DeerMem's ``filter_messages_for_memory`` rules (the portability rule forbids
+VassilMem's ``filter_messages_for_memory`` rules (the portability rule forbids
 importing across backend folders, so the logic is duplicated, not shared).
 
 Keeps: visible user inputs, well-formed human clarification answers, and final
@@ -63,7 +63,7 @@ def _non_empty_str(value: object) -> str | None:
 
 def _is_human_clarification_response(additional_kwargs: Any) -> bool:
     """Structural check for a user-authored clarification answer carried in a
-    hidden message (mirrors DeerMem's host-agnostic fallback)."""
+    hidden message (mirrors VassilMem's host-agnostic fallback)."""
     if not isinstance(additional_kwargs, Mapping):
         return False
     raw = additional_kwargs.get("human_input_response")

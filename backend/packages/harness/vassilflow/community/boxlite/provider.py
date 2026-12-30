@@ -2,7 +2,7 @@
 
 Integrates `BoxLite <https://github.com/boxlite-ai/boxlite>`_ — a daemonless,
 OCI-native micro-VM runtime — as a VassilFlow sandbox backend. See
-https://github.com/linhlln1104/VassilFlow/issues/3936.
+issue #3936.
 
 Config is read off :class:`SandboxConfig` (``extra="allow"``), so BoxLite keys
 may appear under ``sandbox:`` in ``config.yaml`` even though they are not declared

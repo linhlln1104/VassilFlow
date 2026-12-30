@@ -180,6 +180,13 @@ def test_detect_from_config_browser_via_browser_navigate_tool(tmp_path):
     assert detect.detect_from_config(cfg) == ["browser"]
 
 
+@pytest.mark.parametrize(("value", "extras"), [("chrome", ["browser"]), ("null", []), ("", [])])
+def test_detect_from_config_browser_via_project_page_checks(tmp_path, value, extras):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(f"project_checks:\n  environments: []\n  browser: {value}\n", encoding="utf-8")
+    assert detect.detect_from_config(cfg) == extras
+
+
 def test_detect_from_config_browser_via_indentless_tools_list(tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text(

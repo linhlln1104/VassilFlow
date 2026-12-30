@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import fact_file_path
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import fact_file_path
 
 
 def _legacy_memory(content: str) -> dict:

@@ -126,7 +126,7 @@ A related caution: retention that drops intermediate checkpoints must not drop t
 
 ### The old answer reappears after regenerate
 
-**Symptom**: regenerating in a branched thread leaves the replaced assistant message beside the new one after a reload, and branch history can break when seeded rows share one run id ([#4458](https://github.com/linhlln1104/VassilFlow/issues/4458)).
+**Symptom**: regenerating in a branched thread leaves the replaced assistant message beside the new one after a reload, and branch history can break when seeded rows share one run id (#4458).
 
 **Cause**: delta cannot fork correctly — the fork itself is accepted, the read is what breaks. Resuming from an older checkpoint forks the lineage, and the delta history walk collects **every** `pending_writes` entry on each on-path ancestor — but a shared parent also carries the writes of the sibling that was abandoned, so those writes are replayed into the fork and the run starts from a message list that still contains the answer it was supposed to replace. Reproduced on Postgres, SQLite, and the in-memory saver; full mode is unaffected because its checkpoints carry complete channel values.
 

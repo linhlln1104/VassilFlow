@@ -13,7 +13,7 @@ Backend-agnostic: every tool goes through the ``MemoryManager`` ABC
 ``create_fact``/``update_fact``/``delete_fact`` are tier-3 hooks with a default
 ``raise NotImplementedError`` (unsupported -> the tool catches it and returns a
 JSON ``error`` instead of crashing). So tool mode works for any backend that
-overrides those ops (DeerMem does; noop inherits the raises -> errors).
+overrides those ops (VassilMem does; noop inherits the raises -> errors).
 """
 
 import json
@@ -163,7 +163,7 @@ def memory_add_tool(
         existing_facts = manager.get_memory(agent_name=agent_name, user_id=user_id).get("facts", [])
         # Fast-path duplicate rejection to spare a write attempt in the common
         # case. The authoritative check lives in the backend's create critical
-        # section (DeerMem re-checks against a fresh snapshot on every
+        # section (VassilMem re-checks against a fresh snapshot on every
         # revision-conflict retry in create_memory_fact), so concurrent tool
         # calls for the same user cannot both store the same content.
         if any(_memory_content_key(str(fact.get("content", ""))) == content_key for fact in existing_facts):

@@ -11,11 +11,11 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_from_dict, messages_to_dict
 from langchain_openai.chat_models.base import _convert_dict_to_message
 
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.core.message_processing import filter_messages_for_memory as filter_deermem
 from vassilflow.agents.memory.backends.mem0.client import Mem0Client
 from vassilflow.agents.memory.backends.mem0.mem0_manager import Mem0Manager
 from vassilflow.agents.memory.backends.mem0.message_filtering import filter_messages_for_memory as filter_mem0
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.message_processing import filter_messages_for_memory as filter_vassilmem
 
 _ATTEMPT_TEXT = "I will save the nightly production deployment preference."
 _USER_TEXT = "Inspect the deployment settings before changing anything."
@@ -40,7 +40,7 @@ def _assistant_attempt(kind: str) -> AIMessage:
     return messages_from_dict(messages_to_dict([message]))[0]
 
 
-@pytest.mark.parametrize("filter_messages", [filter_deermem, filter_mem0], ids=["deermem", "mem0"])
+@pytest.mark.parametrize("filter_messages", [filter_vassilmem, filter_mem0], ids=["vassilmem", "mem0"])
 @pytest.mark.parametrize("kind", ["parsed", "invalid", "provider-invalid", "raw", "legacy"])
 def test_filter_excludes_all_tool_call_views_without_mutating_history(filter_messages, kind: str) -> None:
     attempt = _assistant_attempt(kind)
@@ -54,14 +54,14 @@ def test_filter_excludes_all_tool_call_views_without_mutating_history(filter_mes
     assert messages_to_dict(messages) == original
 
 
-@pytest.mark.parametrize("filter_messages", [filter_deermem, filter_mem0], ids=["deermem", "mem0"])
+@pytest.mark.parametrize("filter_messages", [filter_vassilmem, filter_mem0], ids=["vassilmem", "mem0"])
 @pytest.mark.parametrize("kwargs", [{}, {"tool_calls": []}, {"function_call": None}, {"tool_calls": [], "function_call": {}}])
 def test_empty_call_views_keep_final_response(filter_messages, kwargs: dict) -> None:
     final = AIMessage(content=[{"type": "text", "text": _FINAL_TEXT}], additional_kwargs=kwargs)
     assert filter_messages([final]) == [final]
 
 
-@pytest.mark.parametrize("filter_messages", [filter_deermem, filter_mem0], ids=["deermem", "mem0"])
+@pytest.mark.parametrize("filter_messages", [filter_vassilmem, filter_mem0], ids=["vassilmem", "mem0"])
 def test_invalid_attempt_does_not_consume_upload_ack_filter(filter_messages) -> None:
     upload = HumanMessage(content="<current_uploads>\nsettings.yaml\n</current_uploads>")
     attempt = _assistant_attempt("provider-invalid")
@@ -73,8 +73,8 @@ def test_invalid_attempt_does_not_consume_upload_ack_filter(filter_messages) -> 
 
 @pytest.mark.parametrize("method", ["add", "add_nowait"])
 @pytest.mark.parametrize("include_final", [False, True])
-def test_deermem_queue_contains_only_user_and_final_response(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, include_final: bool) -> None:
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+def test_vassilmem_queue_contains_only_user_and_final_response(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, include_final: bool) -> None:
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     # Keep the real queue deterministic; do not launch background extraction.
     monkeypatch.setattr(manager._queue, "_schedule_timer", lambda *args, **kwargs: None)
     messages = [HumanMessage(content=_USER_TEXT), _assistant_attempt("provider-invalid")]

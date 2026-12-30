@@ -1144,7 +1144,7 @@ def _format_documents(documents: list[Any], *, max_chars: int) -> str:
         category = str(metadata.get("openviking_category") or "memory")
         # Escape before assembling the line: this text renders into element-text
         # position of the lead-agent <memory> block, so a value like "</memory>"
-        # must not pass through raw (DeerMem escapes the same block; see #4097).
+        # must not pass through raw (VassilMem escapes the same block; see #4097).
         # Truncation below may split an escaped entity but can no longer emit a
         # bare "<". Dedup keys off the unescaped content, which is unaffected.
         content = html.escape(content, quote=False)

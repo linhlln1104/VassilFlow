@@ -28,7 +28,9 @@ export const ConversationContent = ({
   ...props
 }: ConversationContentProps) => (
   <StickToBottom.Content
-    className={cn("flex flex-col gap-8 p-4", className)}
+    // Hidden labels are absolutely placed. Without a positioned box here they
+    // hang on the outer frame, which focus then scrolls away for good.
+    className={cn("relative flex flex-col gap-8 p-4", className)}
     {...props}
   />
 );

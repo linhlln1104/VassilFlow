@@ -1,6 +1,6 @@
 """Proactively migrate legacy global JSON facts into Markdown fact files.
 
-Normal DeerMem reads already perform this migration lazily. This CLI lets an
+Normal VassilMem reads already perform this migration lazily. This CLI lets an
 operator preview or complete the same idempotent migration before serving
 traffic, which is useful for multi-user upgrade audits.
 
@@ -18,21 +18,21 @@ import json
 from pathlib import Path
 from typing import Any
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import DEFAULT_AGENT_BUCKET, memory_file_path
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import DOCUMENT_VERSION, FileMemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import DEFAULT_AGENT_BUCKET, memory_file_path
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import DOCUMENT_VERSION, FileMemoryStorage
 from vassilflow.config.runtime_paths import runtime_home
 
 
 def discover_user_ids(storage_path: Path) -> list[str]:
-    """Return directory-safe user IDs found below one DeerMem storage root."""
+    """Return directory-safe user IDs found below one VassilMem storage root."""
     users_root = storage_path / "users"
     if not users_root.is_dir():
         return []
     return sorted(entry.name for entry in users_root.iterdir() if entry.is_dir())
 
 
-def _inspect_legacy_global_json(config: DeerMemConfig, user_id: str) -> tuple[Path, bool]:
+def _inspect_legacy_global_json(config: VassilMemConfig, user_id: str) -> tuple[Path, bool]:
     path = memory_file_path(config, user_id=user_id)
     if not path.exists():
         return path, False
@@ -46,7 +46,7 @@ def _inspect_legacy_global_json(config: DeerMemConfig, user_id: str) -> tuple[Pa
 
 
 def migrate_users(
-    config: DeerMemConfig,
+    config: VassilMemConfig,
     user_ids: list[str],
     *,
     dry_run: bool = False,
@@ -95,7 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--storage-path",
         type=Path,
         default=None,
-        help="DeerMem root directory; defaults to VassilFlow's runtime home.",
+        help="VassilMem root directory; defaults to VassilFlow's runtime home.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Report pending migrations without changing files.")
     return parser
@@ -104,7 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     storage_path = (args.storage_path or runtime_home()).resolve()
-    config = DeerMemConfig(storage_path=str(storage_path))
+    config = VassilMemConfig(storage_path=str(storage_path))
     user_ids = discover_user_ids(storage_path) if args.all_users else list(dict.fromkeys(args.user_ids or []))
 
     print(f"Storage root: {storage_path}")

@@ -1187,7 +1187,7 @@ def test_prepare_edit_regenerate_payload_preserves_retry_context_for_unchanged_t
 def test_unchanged_multimodal_edit_keeps_worker_spans_in_replayed_text(explicit):
     from app.gateway.routers import thread_runs
 
-    draft = "🦌 Compare @Build with @Build"
+    draft = "🦊 Compare @Build with @Build"
     original_text = f"  {draft}\n"
     image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}}
     content = [image, {"type": "text", "text": original_text}]
@@ -1219,7 +1219,7 @@ def _worker_mention_source():
     return HumanMessage(
         content="middleware wrapper",
         additional_kwargs={
-            ORIGINAL_USER_CONTENT_KEY: "🦌 Compare @Build with @Build",
+            ORIGINAL_USER_CONTENT_KEY: "🦊 Compare @Build with @Build",
             "worker_references": [
                 {"task_id": "task-1", "title": "Build", "mention_spans": [{"start": 11, "end": 17}]},
                 {"task_id": "task-2", "title": "Build", "mention_spans": [{"start": 23, "end": 29}]},
@@ -1243,10 +1243,10 @@ def _edit_worker_message(human, replacement_text: str, *, worker_references=None
 
 @pytest.mark.parametrize(
     ("source", "replacement", "start"),
-    [("Ask @Build to add tests", "Please ask @Build to add unit tests", 11), ("🦌 Ask @Build to add tests", "🦌 Please ask @Build to add unit tests", 14)],
+    [("Ask @Build to add tests", "Please ask @Build to add unit tests", 11), ("🦊 Ask @Build to add tests", "🦊 Please ask @Build to add unit tests", 14)],
 )
 def test_edit_prepare_rescans_unique_worker_after_a_rewrite(source, replacement, start):
-    original_start = 7 if source.startswith("🦌") else 4
+    original_start = 7 if source.startswith("🦊") else 4
     human = HumanMessage(
         content=source,
         additional_kwargs={"worker_references": [{"task_id": "task-1", "title": "Build", "mention_spans": [{"start": original_start, "end": original_start + 6}]}]},
@@ -1275,7 +1275,7 @@ async def test_edit_prepare_does_not_transfer_a_deleted_worker_to_plain_text():
         removed = await client.post(url, json={**body, "worker_references": []})
         assert removed.status_code == 200, removed.text
         assert "worker_references" not in removed.json()["input"]["messages"][0]["additional_kwargs"]
-        for text, start in [("🦌 Quote @Build, then ask @Build", 26), ("Quote @Build, then ask @Build today", 23), ("Cite @Build, then ask @Build today", 22), ("Ask @Build", 4)]:
+        for text, start in [("🦊 Quote @Build, then ask @Build", 26), ("Quote @Build, then ask @Build today", 23), ("Cite @Build, then ask @Build today", 22), ("Ask @Build", 4)]:
             response = await client.post(url, json={**body, "replacement_text": text})
             assert response.status_code == 200, response.text
             assert response.json()["input"]["messages"][0]["additional_kwargs"]["worker_references"] == [{**ref, "mention_spans": [{"start": start, "end": start + 6}]}]
@@ -1293,7 +1293,7 @@ def test_edit_prepare_rejects_a_plain_label_in_place_of_one_of_two_selected_work
     human = _worker_mention_source()
     human.additional_kwargs[ORIGINAL_USER_CONTENT_KEY] += ", then quote @Build"
     with pytest.raises(HTTPException) as error:
-        _edit_worker_message(human, "🦌 Compare @Build, then quote @Build")
+        _edit_worker_message(human, "🦊 Compare @Build, then quote @Build")
     assert error.value.status_code == 409
 
 
@@ -1315,7 +1315,7 @@ def test_edit_prepare_matches_the_longer_title_and_preserves_detached_worker():
     ]
 
 
-@pytest.mark.parametrize("text", ["Only summarize @Build", "🦌 Compare with @Build", "🦌 Compare @Build", "Only summarize @Build."])
+@pytest.mark.parametrize("text", ["Only summarize @Build", "🦊 Compare with @Build", "🦊 Compare @Build", "Only summarize @Build."])
 def test_edit_prepare_refuses_indistinguishable_same_title_edits(text):
     human = _worker_mention_source()
     if text.endswith("."):
@@ -1406,7 +1406,7 @@ def test_edit_prepare_validates_explicit_spans_and_deduplicates_task_ids():
     body = EditRegeneratePrepareRequest.model_validate(
         {
             "human_message_id": "human",
-            "replacement_text": "  🦌 @Build ",
+            "replacement_text": "  🦊 @Build ",
             "worker_references": [
                 {
                     "task_id": "task-2",

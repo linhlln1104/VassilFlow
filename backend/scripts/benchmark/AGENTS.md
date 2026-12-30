@@ -28,7 +28,7 @@ the tests.
   error.
 - **The memory comparison reports original-thread and fresh-thread results
   separately.**
-- **The DeerMem eviction benchmark compares the `confidence` policy with
+- **The VassilMem eviction benchmark compares the `confidence` policy with
   `hybrid-v1` only.** Do not add another strategy to it.
 - **The concurrency benchmark uses separate OS processes** and a disposable
   schema outside `public` in a throwaway PostgreSQL database. It fails on a

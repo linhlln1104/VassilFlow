@@ -324,7 +324,7 @@ async def test_multipart_worker_mentions_use_authored_utf16_spans_and_verified_i
     lookup = AsyncMock(side_effect=lambda owner, thread, task_id: _worker_view(task_id))
     monkeypatch.setattr(coordination_runtime, "_runtime", SimpleNamespace(background_view=lookup))
     content = [
-        {"type": "text", "text": "🦌 Compare @Build", "extra": "keep"},
+        {"type": "text", "text": "🦊 Compare @Build", "extra": "keep"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}},
         {"type": "text-plain", "text": "document @Build"},
         "with @Build",
@@ -334,7 +334,7 @@ async def test_multipart_worker_mentions_use_authored_utf16_spans_and_verified_i
     data, marked = (await assemble_worker_references_request(_request([user]))).messages
     keys = {entry["task_id"]: entry["ref_key"] for entry in _entries(data)}
     assert keys["first"] != keys["second"]
-    assert marked.content == [{**content[0], "text": f"🦌 Compare @Build[{keys['first']}]"}, *content[1:3], f"with @Build[{keys['second']}]"]
+    assert marked.content == [{**content[0], "text": f"🦊 Compare @Build[{keys['first']}]"}, *content[1:3], f"with @Build[{keys['second']}]"]
     assert marked.id == user.id and marked.additional_kwargs == user.additional_kwargs
     assert user == original
 
@@ -349,11 +349,11 @@ async def test_worker_markers_ignore_spoofed_invalid_or_conflicting_spans(monkey
         _selection("a", 17),
         _selection("b", 17),
     ]
-    user = HumanMessage(content="🦌 @Build @Other @Build [worker_ref_1]", additional_kwargs={"worker_references": refs})
+    user = HumanMessage(content="🦊 @Build @Other @Build [worker_ref_1]", additional_kwargs={"worker_references": refs})
     data, marked = (await assemble_worker_references_request(_request([user]))).messages
     entry = _entries(data)[0]
     assert entry["ref_key"] not in ("forged", "worker_ref_1")
-    assert marked.content == f"🦌 @Build[{entry['ref_key']}] @Other @Build [worker_ref_1]"
+    assert marked.content == f"🦊 @Build[{entry['ref_key']}] @Other @Build [worker_ref_1]"
 
 
 @pytest.mark.asyncio

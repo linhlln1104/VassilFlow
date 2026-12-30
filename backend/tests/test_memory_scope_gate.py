@@ -2,9 +2,9 @@ import copy
 import logging
 from unittest.mock import MagicMock
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import MemoryStorage
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater, _extract_text, _normalize_memory_update_data
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import MemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater, _extract_text, _normalize_memory_update_data
 from vassilflow.agents.memory.manager import _host_default_extraction_callback
 
 
@@ -46,7 +46,7 @@ class _Storage(MemoryStorage):
 
 
 def _updater(**config_overrides: object) -> MemoryUpdater:
-    config = DeerMemConfig()
+    config = VassilMemConfig()
     for key, value in config_overrides.items():
         setattr(config, key, value)
     return MemoryUpdater(config, _Storage(), llm=None)

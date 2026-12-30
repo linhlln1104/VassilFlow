@@ -15,9 +15,9 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage, MemoryStorage
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater, _message_identity
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage, MemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater, _message_identity
 
 
 class _FakeLLM:
@@ -64,10 +64,10 @@ class _FakeStorage(MemoryStorage):
         return True
 
 
-def _config(**overrides: Any) -> DeerMemConfig:
+def _config(**overrides: Any) -> VassilMemConfig:
     base: dict[str, Any] = {}
     base.update(overrides)
-    return DeerMemConfig(**base)
+    return VassilMemConfig(**base)
 
 
 def _msgs(*texts: str) -> list[Any]:

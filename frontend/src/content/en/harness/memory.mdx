@@ -34,7 +34,7 @@ Memory has two operation modes:
 1. **Injection in both modes**: at the start of each conversation, the agent's current memory is injected into the system prompt at a controlled token budget (`max_injection_tokens`).
 2. **Middleware mode (default)**: `MemoryMiddleware` runs after each Lead Agent turn. It filters the conversation, queues a background update, and extracts new facts automatically. Updates are debounced by `debounce_seconds` to batch rapid changes.
 3. **Tool mode (experimental)**: VassilFlow registers `memory_search`, `memory_get`, `memory_add`, `memory_update`, and `memory_delete` as agent tools and skips `MemoryMiddleware`. The model decides when to search, read, or write memory, so effectiveness depends on model tool-use behavior. These explicit CRUD tools are not the passive staleness-review path; operators who enable tool mode are opting into model-directed updates/deletes instead of the middleware staleness guardrails.
-4. **Per-agent facts**: the default DeerMem backend stores each custom agent's learned facts in its own facts directory. Agents share one memory manifest within the same user.
+4. **Per-agent facts**: the default VassilMem backend stores each custom agent's learned facts in its own facts directory. Agents share one memory manifest within the same user.
 
 In tool mode, the five `memory_*` tool names are reserved. If an MCP server or custom tool already uses `memory_search`, `memory_get`, `memory_add`, `memory_update`, or `memory_delete`, the existing tool keeps that name and the colliding memory tool is skipped with a warning.
 
@@ -69,7 +69,7 @@ Select a backend via `memory.manager_class` in `config.yaml`; backend-private se
 memory:
   enabled: true
   mode: middleware          # middleware (default) | tool (model calls memory_* tools directly)
-  manager_class: deermem    # backend selector: deermem | mem0 | honcho | openviking | noop
+  manager_class: vassilmem    # backend selector: vassilmem | mem0 | honcho | openviking | noop
   backend_config: {}        # this backend's own knobs, interpreted by the backend
 ```
 
@@ -77,7 +77,7 @@ Built-in backends compared:
 
 | `manager_class` | Type | Positioning |
 | --- | --- | --- |
-| `deermem` | Local (default) | The bundled full memory implementation: Markdown fact storage, summaries, full-text retrieval, and fact lifecycle management |
+| `vassilmem` | Local (default) | The bundled full memory implementation: Markdown fact storage, summaries, full-text retrieval, and fact lifecycle management |
 | `openviking` | Remote | Connects to an independent OpenViking memory server, recalling through the official `langchain-openviking` adapter |
 | `mem0` / `honcho` | Remote | Adapters for the Mem0 / Honcho memory products |
 | `noop` | Local | Empty implementation: memory call sites stay, nothing happens |
@@ -87,11 +87,11 @@ Two things to know:
 - **Tool mode requires search support.** `mode: tool` needs the `memory_search` tool, so the backend must implement `search()`; a backend without it fails at startup rather than silently returning empty results at runtime.
 - **Custom backends are drop-in.** Create a package under `vassilflow/agents/memory/backends/<name>/` exposing `MANAGER_CLASS = <your MemoryManager subclass>`, set `manager_class: <name>`, done. Dotted import paths (`pkg.mod:Cls`) also work.
 
-### How deermem is integrated
+### How vassilmem is integrated
 
-deermem is the default backend and implements the full contract:
+vassilmem is the default backend and implements the full contract:
 
-- The factory `get_memory_manager()` reads `manager_class: deermem` and passes `backend_config` plus a set of **host hooks** (Langfuse tracing callbacks, the default extraction LLM, hidden-message filtering, extraction metrics) to `DeerMem.from_config()`, which assembles the instance.
+- The factory `get_memory_manager()` reads `manager_class: vassilmem` and passes `backend_config` plus a set of **host hooks** (Langfuse tracing callbacks, the default extraction LLM, hidden-message filtering, extraction metrics) to `VassilMem.from_config()`, which assembles the instance.
 - Storage is bucketed per `(user, agent)`: `memory.json` holds only shared summaries and revision metadata, every fact is its own Markdown file (with YAML front matter), and a SQLite FTS5 full-text index backs `memory_search`.
 - Writes are queued by `MemoryMiddleware` calling `add()` after each turn (debounced and batched); summarization triggers an `add_nowait()` emergency flush to extract memories from messages about to be compacted. Each pending emergency snapshot is retained separately, even when another compaction happens before extraction finishes. A warning identifies the conversation, user, and agent at 32 pending emergency snapshots and each doubling. Emergency snapshots still bypass the queue capacity limit; these warnings make extraction backlog visible without dropping compacted messages.
 - On top of that sit fact-governance capabilities, all set under `memory.backend_config`: staleness review (`staleness_review_enabled`, on by default), plus opt-in write-side near-duplicate merging (`fact_dedup_enabled`), consolidation (`consolidation_enabled`), a capacity eviction policy (`fact_eviction_policy: hybrid-v1`; the default is `confidence`), and relevance-aware retrieval (`retrieval_relevance_enabled`).
@@ -193,14 +193,14 @@ Only `from_config` + `add` + `get_context` are mandatory. Everything else is opt
 | Capability you want | Method to override | Notes |
 | --- | --- | --- |
 | Tool mode (`memory_search` etc.) | `search()` with `supports_search = True`, plus `get_memory()` and the fact CRUD methods below | Flag/implementation consistency is enforced at instantiation. Tool mode does not install `MemoryMiddleware`, so the per-turn `add()` writes stop unless you set `requires_passive_writes_in_tool_mode = True` (the `add_nowait()` flush before summarization still runs, and by default it calls `add()`); `memory_add` reads `get_memory()` before calling `create_fact()` |
-| Inspect / clear / import memory | `get_memory()` / `clear_memory()` / `import_memory()` | Unimplemented ops raise "not supported". Return the DeerMem document shape, which the Gateway casts to `MemoryResponse` (`version`, `lastUpdated`, `user`, `history`, and `facts` whose entries carry `id` and `content`) |
+| Inspect / clear / import memory | `get_memory()` / `clear_memory()` / `import_memory()` | Unimplemented ops raise "not supported". Return the VassilMem document shape, which the Gateway casts to `MemoryResponse` (`version`, `lastUpdated`, `user`, `history`, and `facts` whose entries carry `id` and `content`) |
 | Fact-level CRUD | `create_fact()` / `update_fact()` / `delete_fact()` | Backs `memory_add` / `memory_update` / `memory_delete` in tool mode. `create_fact` returns `(memory_data, fact_id)`; raise `KeyError` for an unknown fact id (HTTP 404) |
 | Buffered writes | `add_nowait()` / `shutdown_flush()` / `cancel_by_agent()` | The defaults only call `add()`, report the flush as done, and cancel nothing; override them if your `add()` buffers |
 | Startup warm-up (indexing, encoders, …) | `warm()`, returning `True` / `False` / `None` | `None` means nothing to warm; the log says "skipped" honestly |
 | Releasing connections and other resources | `close()` | Called on graceful shutdown |
 | Cache reload | `reload_memory()` | For caching backends after out-of-band edits |
 
-`backend/packages/harness/vassilflow/agents/memory/backends/README.md` explains the DeerMem return shape and common pitfalls, and `backends/noop/` is a working template to copy.
+`backend/packages/harness/vassilflow/agents/memory/backends/README.md` explains the VassilMem return shape and common pitfalls, and `backends/noop/` is a working template to copy.
 
 ### Step 3: Declare failure and conflict semantics
 
@@ -232,7 +232,7 @@ Consuming none of them is perfectly legal (the `noop` backend uses none).
 
 ### Testing conventions
 
-Backend-specific tests follow the naming convention `backend/tests/test_<backend>_memory_backend.py`; the existing deermem / mem0 / honcho / openviking tests are good templates.
+Backend-specific tests follow the naming convention `backend/tests/test_<backend>_memory_backend.py`; the existing vassilmem / mem0 / honcho / openviking tests are good templates.
 
 ## Configuration
 
@@ -241,18 +241,18 @@ memory:
   enabled: true
   injection_enabled: true
 
-  # Backend selector: deermem (default) | noop | openviking | a dotted path to a custom
+  # Backend selector: vassilmem (default) | noop | openviking | a dotted path to a custom
   # MemoryManager subclass. Swap backend = drop a backends/<name>/ folder and
   # set this (see backend/.../agents/memory/backends/).
-  manager_class: deermem
+  manager_class: vassilmem
 
   # Operation mode:
   #   middleware - default; passive background extraction after each turn
   #   tool - experimental; model calls memory_* tools directly
   mode: middleware
 
-  # DeerMem-private knobs. These live under backend_config (NOT at the top
-  # level) because they are DeerMem-specific -- a different backend
+  # VassilMem-private knobs. These live under backend_config (NOT at the top
+  # level) because they are VassilMem-specific -- a different backend
   # self-interprets its own backend_config. Unknown keys are ignored.
   backend_config:
     # Data root. Empty = vassilflow base_dir; per-user memory at
@@ -292,7 +292,7 @@ OpenViking server and recall its memory through the official
 `langchain-openviking` adapter. It supports `memory.mode: middleware` in both
 single-user mode (`owner_user_id` + `api_key_env`) and fail-closed multi-user
 / multi-tenant isolation (`user_credentials` or `credential_provider` with
-optional `tenant_id` and `client_pool`); DeerMem remains the default.
+optional `tenant_id` and `client_pool`); VassilMem remains the default.
 
 Single-user configuration:
 
@@ -355,7 +355,7 @@ VassilFlow scopes memory files per user and facts per agent:
 - **Per-user memory**: `{base_dir}/users/{user_id}/memory.json` holds that user's cross-task summary. `agent_name` does not select a different memory file.
 - **Per-agent facts**: `{base_dir}/users/{user_id}/agents/{agent_name}/facts/` sits next to the same user's memory file, keeping one agent's learned facts separate from another's. The `{agent_name}` segment is lowercased, and names are restricted to `A-Z`, `a-z`, `0-9` and `-`.
 
-A caller without a `user_id` falls back to the unscoped legacy root `{base_dir}/memory.json` — see the `Legacy: no user_id` branch in `deermem/core/paths.py`.
+A caller without a `user_id` falls back to the unscoped legacy root `{base_dir}/memory.json` — see the `Legacy: no user_id` branch in `vassilmem/core/paths.py`.
 
 The `MemoryMiddleware` selects which agent's facts directory to read from the active `agent_name` in the request configuration.
 
@@ -369,13 +369,13 @@ By default, memory files are stored under the backend base directory:
 - Per-user memory: `backend/.vassilflow/users/{user_id}/memory.json`
 - Per-agent facts: `backend/.vassilflow/users/{user_id}/agents/{agent_name}/facts/`
 
-You can change that root with `memory.backend_config.storage_path`, and the value must be a **directory**: an absolute path is used as the root, a relative path resolves against the state directory, and an empty value keeps the default. A file-style value (the pre-abstraction `storage_path: memory.json`) is dropped with a warning by `vassilflow/config/memory_config.py`, and a value pointing at an existing file makes `DeerMemConfig` raise at construction.
+You can change that root with `memory.backend_config.storage_path`, and the value must be a **directory**: an absolute path is used as the root, a relative path resolves against the state directory, and an empty value keeps the default. A file-style value (the pre-abstraction `storage_path: memory.json`) is dropped with a warning by `vassilflow/config/memory_config.py`, and a value pointing at an existing file makes `VassilMemConfig` raise at construction.
 
 ## Custom storage backend
 
-> This section is about **replacing DeerMem's internal storage layer** (lighter-weight — only changes *where* data lives). To hook up a fully independent memory system, see [Implementing your own memory backend](#implementing-your-own-memory-backend) above.
+> This section is about **replacing VassilMem's internal storage layer** (lighter-weight — only changes *where* data lives). To hook up a fully independent memory system, see [Implementing your own memory backend](#implementing-your-own-memory-backend) above.
 
-The `storage_class` field allows you to replace the default file-based storage with a custom implementation. Any class that extends `MemoryStorage` (`vassilflow.agents.memory.backends.deermem.deermem.core.storage`) and implements `load()`, `reload()`, and `save()` methods can be used:
+The `storage_class` field allows you to replace the default file-based storage with a custom implementation. Any class that extends `MemoryStorage` (`vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage`) and implements `load()`, `reload()`, and `save()` methods can be used:
 
 ```yaml
 memory:
@@ -391,7 +391,7 @@ If the configured class cannot be imported, is not a `MemoryStorage` subclass, o
 ValueError: backend_config.storage_class='mypackage.storage.NotThere' failed to load: No module named 'mypackage'. Refusing to silently fall back because memory is persistent state.
 ```
 
-surfaced as a pydantic `ValidationError` from `DeerMem`'s constructor, because storage is wired in `model_post_init()`.
+surfaced as a pydantic `ValidationError` from `VassilMem`'s constructor, because storage is wired in `model_post_init()`.
 
 ## Disabling memory
 

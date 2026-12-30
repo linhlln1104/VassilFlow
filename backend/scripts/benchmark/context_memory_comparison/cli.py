@@ -10,7 +10,7 @@ from .runner import run_offline
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compare DeerMem and project context through an offline Gateway.")
+    parser = argparse.ArgumentParser(description="Compare VassilMem and project context through an offline Gateway.")
     parser.add_argument("command", choices=["run-offline"])
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)

@@ -62,7 +62,7 @@ for (const agentName of [undefined, "researcher"]) {
     );
     await page.goto(pathname);
     const composer = page.getByRole("textbox", {
-      name: "How can I assist you today?",
+      name: "Describe what you need…",
     });
     await expect(composer).toBeEditable();
     const first = page.waitForResponse(

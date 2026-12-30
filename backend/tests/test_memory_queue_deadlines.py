@@ -4,15 +4,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.queue import MemoryUpdateQueue
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.queue import MemoryUpdateQueue
 
-MODULE = "vassilflow.agents.memory.backends.deermem.deermem.core.queue"
+MODULE = "vassilflow.agents.memory.backends.vassilmem.vassilmem.core.queue"
 
 
 def test_other_users_cannot_postpone_or_accelerate_a_conversation() -> None:
     updater = MagicMock(update_memory=MagicMock(return_value=True))
-    queue = MemoryUpdateQueue(DeerMemConfig(debounce_seconds=30), updater)
+    queue = MemoryUpdateQueue(VassilMemConfig(debounce_seconds=30), updater)
     with patch(MODULE + ".time.monotonic") as clock, patch(MODULE + ".threading.Timer") as timer:
         clock.return_value = 100
         queue.add("shared", ["quiet"], user_id="a")
@@ -32,7 +32,7 @@ def test_other_users_cannot_postpone_or_accelerate_a_conversation() -> None:
 
 def test_continuous_same_key_refreshes_reach_max_wait() -> None:
     updater = MagicMock(update_memory=MagicMock(return_value=True))
-    queue = MemoryUpdateQueue(DeerMemConfig(debounce_seconds=30, max_wait_seconds=60), updater)
+    queue = MemoryUpdateQueue(VassilMemConfig(debounce_seconds=30, max_wait_seconds=60), updater)
     with patch(MODULE + ".time.monotonic") as clock, patch(MODULE + ".threading.Timer"):
         clock.return_value = 100
         queue.add("t", ["first"], user_id="a")
@@ -51,7 +51,7 @@ def test_continuous_same_key_refreshes_reach_max_wait() -> None:
 @pytest.mark.parametrize("method", ["flush", "flush_sync", "flush_nowait"])
 def test_explicit_flush_drains_unripe_items(method: str) -> None:
     updater = MagicMock(update_memory=MagicMock(return_value=True))
-    queue = MemoryUpdateQueue(DeerMemConfig(), updater)
+    queue = MemoryUpdateQueue(VassilMemConfig(), updater)
     with patch(MODULE + ".threading.Timer"), patch(MODULE + ".time.sleep"):
         queue.add("t", ["not due"])
         if method == "flush_sync":
@@ -67,7 +67,7 @@ def test_explicit_flush_drains_unripe_items(method: str) -> None:
 
 def test_early_wakeup_rearms_with_minimum_delay() -> None:
     updater = MagicMock()
-    queue = MemoryUpdateQueue(DeerMemConfig(debounce_seconds=30), updater)
+    queue = MemoryUpdateQueue(VassilMemConfig(debounce_seconds=30), updater)
     with patch(MODULE + ".time.monotonic") as clock, patch(MODULE + ".threading.Timer") as timer:
         clock.return_value = 100
         queue.add("t", [])
@@ -85,7 +85,7 @@ def test_early_wakeup_rearms_with_minimum_delay() -> None:
 
 def test_arrival_during_extraction_keeps_its_deadline() -> None:
     updater = MagicMock()
-    queue = MemoryUpdateQueue(DeerMemConfig(debounce_seconds=30), updater)
+    queue = MemoryUpdateQueue(VassilMemConfig(debounce_seconds=30), updater)
     with patch(MODULE + ".time.monotonic") as clock, patch(MODULE + ".threading.Timer") as timer:
         clock.return_value = 100
         queue.add("first", [])
@@ -105,7 +105,7 @@ def test_arrival_during_extraction_keeps_its_deadline() -> None:
 
 def test_emergency_is_immediate_and_cannot_be_delayed_by_normal_add() -> None:
     updater = MagicMock(update_memory=MagicMock(return_value=True))
-    queue = MemoryUpdateQueue(DeerMemConfig(), updater)
+    queue = MemoryUpdateQueue(VassilMemConfig(), updater)
     with patch(MODULE + ".time.monotonic", return_value=100), patch(MODULE + ".threading.Timer"):
         queue.add_nowait("t", ["before compaction"])
         queue.add("t", ["normal"])
@@ -118,7 +118,7 @@ def test_emergency_is_immediate_and_cannot_be_delayed_by_normal_add() -> None:
 @pytest.mark.parametrize("method", ["flush", "flush_nowait"])
 def test_flush_during_extraction_preserves_forced_drain_on_refresh(method: str) -> None:
     updater = MagicMock()
-    queue = MemoryUpdateQueue(DeerMemConfig(), updater)
+    queue = MemoryUpdateQueue(VassilMemConfig(), updater)
     with patch(MODULE + ".time.monotonic", return_value=100), patch(MODULE + ".threading.Timer") as timer:
         queue.add_nowait("first", [])
 
@@ -143,7 +143,7 @@ def test_flush_during_extraction_preserves_forced_drain_on_refresh(method: str) 
 
 
 def test_processed_key_starts_a_new_max_wait_window() -> None:
-    queue = MemoryUpdateQueue(DeerMemConfig(debounce_seconds=30, max_wait_seconds=60), MagicMock())
+    queue = MemoryUpdateQueue(VassilMemConfig(debounce_seconds=30, max_wait_seconds=60), MagicMock())
     with patch(MODULE + ".time.monotonic") as clock, patch(MODULE + ".threading.Timer"):
         clock.return_value = 100
         queue.add("t", [])
@@ -158,11 +158,11 @@ def test_processed_key_starts_a_new_max_wait_window() -> None:
 @pytest.mark.parametrize("value", [0, -1])
 def test_max_wait_must_be_positive(value: int) -> None:
     with pytest.raises(ValueError, match="max_wait_seconds"):
-        DeerMemConfig(max_wait_seconds=value)
+        VassilMemConfig(max_wait_seconds=value)
 
 
 def test_max_wait_can_cap_a_longer_debounce_period() -> None:
-    queue = MemoryUpdateQueue(DeerMemConfig(debounce_seconds=30, max_wait_seconds=10), MagicMock())
+    queue = MemoryUpdateQueue(VassilMemConfig(debounce_seconds=30, max_wait_seconds=10), MagicMock())
     with patch(MODULE + ".time.monotonic", return_value=100), patch(MODULE + ".threading.Timer"):
         queue.add("t", [])
         assert queue._items[0].due_at == 110

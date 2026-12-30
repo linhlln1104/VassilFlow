@@ -174,7 +174,7 @@ run's `SELECT ... FOR SHARE` lock, and an async `RunRepository.delete()` worker.
 The opt-in regression passed six times (five repetitions plus the related suite);
 deletion waited for the share lock, then removed both the run and its completed
 snapshot. The related mutation/evidence/host suite passed 209 tests. See the
-[recorded validation](https://github.com/linhlln1104/VassilFlow/pull/5645#issuecomment-5791306188)
+recorded validation
 for the command, environment and cleanup.
 
 This verifies the source-fence/deletion interleaving, not a multi-process
@@ -212,9 +212,9 @@ resolve readiness barriers. Do not downgrade while a `PREPARED` or
 only under an explicit operator recovery procedure.
 
 This host slice follows up the
-[Skill Self-Evolution RFC](https://github.com/linhlln1104/VassilFlow/issues/1865)
+Skill Self-Evolution RFC
 and the bilingual
-[Plugin Host APIs RFC](https://github.com/linhlln1104/VassilFlow/issues/5539).
+Plugin Host APIs RFC.
 Neither RFC implies that this PR ships a learning plugin.
 
 Journal writes with unknown outcomes (including lost acknowledgements or cancelled

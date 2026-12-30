@@ -7,15 +7,11 @@ points to the module-level guides that own the depth:
 - Backend depth → [`backend/AGENTS.md`](../backend/AGENTS.md) and [`backend/docs/ARCHITECTURE.md`](../backend/docs/ARCHITECTURE.md)
 - Frontend depth → [`frontend/AGENTS.md`](../frontend/AGENTS.md)
 
-VassilFlow 2.0 is a ground-up rewrite of the original Deep Research framework (see
-[`README.md`](../README.md)); it shares no code with v1.
-
 ---
 
 ## 1. What VassilFlow Is
 
-VassilFlow (**D**eep **E**xploration and **E**fficient **R**esearch **Flow**) is an
-open-source **super-agent harness** built on LangGraph. A single "lead agent" orchestrates
+VassilFlow is an open-source **super-agent harness** built on LangGraph. A single "lead agent" orchestrates
 **sub-agents**, **persistent memory**, **sandboxed code execution**, and **extensible
 skills/tools** — all isolated per conversation thread. The frontend is a Next.js chat UI;
 external IM platforms (Feishu, Slack, Telegram, Discord, DingTalk) bridge into the *same*

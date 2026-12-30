@@ -41,7 +41,7 @@ usable after the source link is revoked.
 
 The copied messages are context for the model, not something the visitor said,
 so memory extraction skips them, also when compaction removes them. New turns in
-the copy are remembered as in any other conversation. With the default DeerMem
+the copy are remembered as in any other conversation. With the default VassilMem
 backend, extraction is also told that the conversation continues someone else's,
 so details an assistant reply repeats from the copy, such as the sharer's name or
 preferences, are not recorded as the visitor's. Other memory backends receive the

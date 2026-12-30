@@ -74,7 +74,7 @@ revision when publishing delivery and terminal evidence, including in strict mod
 Unconfirmed publication is logged separately from the committed takeover; it does
 not undo the recovered Run or queue a new publication attempt.
 
-Operators can extend lead-agent, subagent, and DeerMem extraction prompts with
+Operators can extend lead-agent, subagent, and VassilMem extraction prompts with
 literal prepend/append configuration without editing source templates. See
 [prompt overlays](../../backend/docs/CONFIGURATION.md#prompt-overlays).
 

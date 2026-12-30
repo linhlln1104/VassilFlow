@@ -1,6 +1,6 @@
 """Memory capture pre-screening: a pluggable, off-by-default cost gate.
 
-The hook lives in the host (this package + the DeerMem updater that calls it),
+The hook lives in the host (this package + the VassilMem updater that calls it),
 not in an extension: the extension API's only memory touchpoint is a read-only
 post-hoc observer and its contributions are fail-open, which is the wrong shape
 for a switch that can affect writes (design §2.6).

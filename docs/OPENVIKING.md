@@ -24,7 +24,7 @@ two complementary directions depending on which system is the host orchestrator:
 ## OpenViking as VassilFlow's Memory Backend
 
 VassilFlow can use a remote OpenViking server as an optional long-term memory
-backend. DeerMem remains the default. The OpenViking backend uses the maintained
+backend. VassilMem remains the default. The OpenViking backend uses the maintained
 [`langchain-openviking`](https://pypi.org/project/langchain-openviking/)
 package instead of implementing OpenViking's HTTP protocol inside VassilFlow.
 
@@ -44,7 +44,7 @@ both single-user and multi-user / multi-tenant deployments:
   manages isolated per-scope SDK clients and drains/closes them cleanly on
   eviction, key rotation, revocation, and shutdown.
 
-This backend supports `memory.mode: middleware`. It does not implement DeerMem
+This backend supports `memory.mode: middleware`. It does not implement VassilMem
 fact CRUD, import/export, or the Settings memory-document view. OpenViking MCP
 tools are a separate integration surface and are not enabled by this backend.
 
@@ -527,7 +527,7 @@ uv tool install --python 3.12 --with 'mcp<2' "git+https://github.com/linhlln1104
 
 Because `uv tool install` does not read `backend/uv.lock`, pass `--with 'mcp<2'`
 to avoid installing `mcp>=2` (which breaks `McpError` imports until
-[#7856](https://github.com/linhlln1104/VassilFlow/issues/7856) is resolved).
+#7856 is resolved).
 
 When installing without a repository checkout, create a `config.yaml` manually
 (and optionally set `VASSILFLOW_SKILLS_PATH` if you want to load VassilFlow skills

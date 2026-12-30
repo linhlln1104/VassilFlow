@@ -1,9 +1,9 @@
-"""Keep the user-facing memory guides aligned with DeerMem's real storage layout.
+"""Keep the user-facing memory guides aligned with VassilMem's real storage layout.
 
 The guides once described the pre-abstraction layout (a shared
 ``{base_dir}/memory.json`` plus one ``agents/{agent_name}/memory.json`` per
-agent). DeerMem scopes the memory manifest per user and keeps agent state in a
-``facts`` directory beside it, and the host loader moved every DeerMem-private
+agent). VassilMem scopes the memory manifest per user and keeps agent state in a
+``facts`` directory beside it, and the host loader moved every VassilMem-private
 knob under ``memory.backend_config``. Both guides are prose, so nothing in CI
 noticed; this test derives the documented shape from the same functions the
 runtime uses.
@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import agent_facts_directory, memory_file_path
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import agent_facts_directory, memory_file_path
 from vassilflow.config.memory_config import MemoryConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +29,7 @@ PROBE_ROOT = "/vassilflow-test-root"
 PROBE_USER_ID = "probe-user"
 PROBE_AGENT_NAME = "Probe-Agent"
 
-# The pre-abstraction per-agent manifest file. DeerMem writes agent state under
+# The pre-abstraction per-agent manifest file. VassilMem writes agent state under
 # ``agents/{agent_name}/facts/`` instead, so a guide naming this path is stale.
 LEGACY_PER_AGENT_FILE = "agents/{agent_name}/memory.json"
 
@@ -70,7 +70,7 @@ def _top_level_memory_keys(block: str) -> set[str]:
 @pytest.fixture(scope="module")
 def probe_layout() -> tuple[str, str]:
     """The per-user manifest and per-agent facts paths, as the runtime resolves them."""
-    memory_path = memory_file_path(DeerMemConfig(storage_path=PROBE_ROOT), user_id=PROBE_USER_ID)
+    memory_path = memory_file_path(VassilMemConfig(storage_path=PROBE_ROOT), user_id=PROBE_USER_ID)
     facts_path = agent_facts_directory(memory_path, PROBE_AGENT_NAME)
     return memory_path.relative_to(PROBE_ROOT).as_posix(), facts_path.relative_to(PROBE_ROOT).as_posix()
 
@@ -99,4 +99,4 @@ def test_guide_keeps_backend_private_knobs_out_of_the_memory_top_level(path: Pat
     assert keys, f"no keys parsed from the Configuration example in {path}"
     shared = set(MemoryConfig.model_fields)
     drift = sorted(keys - shared)
-    assert not drift, f"{path} documents DeerMem-private keys at the memory top level: {drift} (they belong under backend_config)"
+    assert not drift, f"{path} documents VassilMem-private keys at the memory top level: {drift} (they belong under backend_config)"

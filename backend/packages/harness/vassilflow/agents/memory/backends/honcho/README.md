@@ -113,14 +113,14 @@ change does not remove historical duplicates or migrate existing records.
 
 ## Limitations
 
-- No DeerMem-style fact CRUD: `create_fact`/`delete_fact`/`update_fact`,
+- No VassilMem-style fact CRUD: `create_fact`/`delete_fact`/`update_fact`,
   `import_memory`, and Settings-page fact editing are not implemented
-  (`get_memory` returns a minimal DeerMem-shaped document with the working
+  (`get_memory` returns a minimal VassilMem-shaped document with the working
   representation as the `workContext` summary and an empty fact list).
   `memory_add`/`memory_update`/`memory_delete` return a clear
   unsupported-operation error; conversation writes still happen through the
-  retained middleware. DeerMem remains the default backend.
-- No migration of existing DeerMem data.
+  retained middleware. VassilMem remains the default backend.
+- No migration of existing VassilMem data.
 - Writes run synchronously within each call. Failed captures are logged; no
   retry is scheduled or buffered locally, so `shutdown_flush` is a no-op.
   A later call can retry messages still present in its history, while stored

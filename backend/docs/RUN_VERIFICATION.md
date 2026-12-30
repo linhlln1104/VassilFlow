@@ -102,7 +102,7 @@ defect that applies, in this order:
 | `failed` | The run ended with an error that is not a budget stop (`run_error`). |
 | `partial` | The run stopped at a budget or guard (`stop_reason` ending in `_capped`, or `model_stream_interrupted`) after it changed files (`stopped_early`). Without changes it is `failed`. |
 | `success` | A test run after the last write passed (`tests_passed_after_last_write`), or no file changed and a test run passed (`tests_passed`). |
-| `unverified` | Files changed and parse, but no test ran after the last write (`no_tests_after_last_write`), or the run changed nothing the harness can check (`no_checkable_output`). |
+| `unverified` | Files changed and no test ran after the last write (`no_tests_after_last_write`), or the run changed nothing the harness can check (`no_checkable_output`). |
 
 A fix counts: when a file that failed is written again and parses, its latest
 check is the one that counts. A test run before the last write does not cover

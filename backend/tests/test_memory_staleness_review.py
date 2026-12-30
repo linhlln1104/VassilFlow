@@ -11,7 +11,7 @@ Covers:
 - Integration with _prepare_update_prompt
 
 The memory module was refactored into a pluggable backend (#4122): staleness
-config now lives on ``DeerMemConfig`` and ``MemoryUpdater`` is dependency-injected
+config now lives on ``VassilMemConfig`` and ``MemoryUpdater`` is dependency-injected
 ``(config, storage, llm)``. These tests construct the updater via DI rather than
 patching ``get_memory_config``.
 """
@@ -19,8 +19,8 @@ patching ``get_memory_config``.
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import (
     MemoryUpdater,
     _build_staleness_section,
     _effective_fact_staleness_age,
@@ -40,8 +40,8 @@ _DURABLE_USER_FACT = {
 }
 
 
-def _memory_config(**overrides: object) -> DeerMemConfig:
-    config = DeerMemConfig()
+def _memory_config(**overrides: object) -> VassilMemConfig:
+    config = VassilMemConfig()
     for key, value in overrides.items():
         setattr(config, key, value)
     return config
@@ -61,7 +61,7 @@ class _FakeStorage:
         return True
 
 
-def _make_updater(config: DeerMemConfig | None = None, memory: dict | None = None) -> MemoryUpdater:
+def _make_updater(config: VassilMemConfig | None = None, memory: dict | None = None) -> MemoryUpdater:
     return MemoryUpdater(config or _memory_config(), _FakeStorage(memory), llm=None)
 
 

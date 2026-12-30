@@ -10,14 +10,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from support.scaling import LINEAR_LIMIT, growth
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.prompt import format_conversation_for_update
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.prompt import format_conversation_for_update
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import (
     FileMemoryStorage,
     MemoryManifestRevisionConflict,
     MemoryStorage,
 )
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import (
     MemoryUpdater,
     _build_staleness_section,
     _coerce_source_confidence,
@@ -49,8 +49,8 @@ def _make_memory(facts: list[dict[str, object]] | None = None) -> dict[str, obje
     }
 
 
-def _memory_config(**overrides: object) -> DeerMemConfig:
-    config = DeerMemConfig()
+def _memory_config(**overrides: object) -> VassilMemConfig:
+    config = VassilMemConfig()
     for key, value in overrides.items():
         if key == "enabled":
             continue
@@ -96,7 +96,7 @@ class _MemoryStorage(MemoryStorage):
 def _make_updater(
     *,
     memory: dict[str, object] | None = None,
-    config: DeerMemConfig | None = None,
+    config: VassilMemConfig | None = None,
     storage: MemoryStorage | None = None,
     llm: object | None = None,
     callbacks: object | None = None,
@@ -355,7 +355,7 @@ def test_confidence_capacity_does_not_read_usage_sidecar() -> None:
     ],
     ids=["hybrid", "shadow"],
 )
-def test_hybrid_capacity_reads_usage_sidecar(config: DeerMemConfig) -> None:
+def test_hybrid_capacity_reads_usage_sidecar(config: VassilMemConfig) -> None:
     storage = _MemoryStorage()
     storage.get_fact_usage = MagicMock(return_value={})
     updater = _make_updater(config=config, storage=storage)
@@ -1462,7 +1462,7 @@ class TestUpdateMemoryStructuredResponse:
 
         with (
             patch(
-                "vassilflow.agents.memory.backends.deermem.deermem.core.updater._SYNC_MEMORY_UPDATER_EXECUTOR.submit",
+                "vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater._SYNC_MEMORY_UPDATER_EXECUTOR.submit",
                 side_effect=RuntimeError("executor down"),
             ),
         ):
@@ -2006,7 +2006,7 @@ class TestOutOfRangeExtractionConfidenceDoesNotBlockUpdates:
             ],
             "factsToRemove": [],
         }
-        storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path)))
+        storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path)))
         synthesized = MagicMock()
         synthesized.content = json.dumps(response)
         model = MagicMock()
@@ -2026,7 +2026,7 @@ class TestOutOfRangeExtractionConfidenceDoesNotBlockUpdates:
         assert [fact["content"] for fact in stored["facts"]] == ["User prefers dark mode"]
 
     def test_out_of_range_drop_logs_the_raw_confidence(self, caplog) -> None:
-        with caplog.at_level(logging.WARNING, logger="vassilflow.agents.memory.backends.deermem.deermem.core.updater"):
+        with caplog.at_level(logging.WARNING, logger="vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater"):
             normalized = _normalize_memory_update_fact({**_DURABLE_USER_FACT, "content": "User lives in Berlin", "confidence": 95})
         assert normalized is None
         assert any("out-of-range confidence" in message and "95" in message for message in caplog.messages)
@@ -2092,11 +2092,11 @@ def test_import_duplicate_id_rejected_regardless_of_entry_order(tmp_path: Path, 
     the first entry matches the stored fact or not - the outcome used to depend
     on entry order because unchanged entries were skipped from the write map.
     The seeded snapshot must survive the rejection in both orders."""
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import DuplicateFactIdError
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import DuplicateFactIdError
 
     for order in ("unchanged-first", "edited-first"):
-        config = DeerMemConfig(storage_path=str(tmp_path / order), retrieval_adapter="")
+        config = VassilMemConfig(storage_path=str(tmp_path / order), retrieval_adapter="")
         storage = FileMemoryStorage(config)
         updater = MemoryUpdater(config, storage)
         seed = _make_memory(facts=[_fact("Keep PostgreSQL", "fact_dup")])
@@ -2121,9 +2121,9 @@ def test_import_duplicate_id_rejected_before_capacity_selection(tmp_path: Path) 
     """Capacity selection runs before the storage guard and can drop one of two
     same-id entries, hiding the duplicate - validation must happen first
     (Copilot review on #8153)."""
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import DuplicateFactIdError
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import DuplicateFactIdError
 
-    config = DeerMemConfig(storage_path=str(tmp_path / "over-capacity"), retrieval_adapter="", max_facts=10)
+    config = VassilMemConfig(storage_path=str(tmp_path / "over-capacity"), retrieval_adapter="", max_facts=10)
     storage = FileMemoryStorage(config)
     updater = MemoryUpdater(config, storage)
 
@@ -2141,9 +2141,9 @@ def test_storage_apply_changes_rejects_unchanged_duplicate_first(tmp_path: Path)
     a duplicate whose first entry matches the stored fact (normalized equal, so
     it is skipped from the prepared writes) - the updater gate alone does not
     exercise this path."""
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import DeerMemConfig, FileMemoryStorage
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage, VassilMemConfig
 
-    config = DeerMemConfig(storage_path=str(tmp_path / "storage-guard"), retrieval_adapter="")
+    config = VassilMemConfig(storage_path=str(tmp_path / "storage-guard"), retrieval_adapter="")
     storage = FileMemoryStorage(config)
     updater = MemoryUpdater(config, storage)
     updater.import_memory_data(_make_memory(facts=[_fact("Keep PostgreSQL", "fact_dup")]), agent_name="researcher")

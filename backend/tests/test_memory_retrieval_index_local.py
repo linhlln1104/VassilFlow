@@ -1,4 +1,4 @@
-"""DeerMem retrieval-index placement and cross-instance freshness.
+"""VassilMem retrieval-index placement and cross-instance freshness.
 
 Several Gateway instances (Kubernetes Pods) can share one ``storage_path`` on a
 ReadWriteMany home volume. The derived SQLite FTS5 index used to be pinned to
@@ -21,10 +21,10 @@ from unittest.mock import patch
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.retrieval import FTS5RetrievalAdapter, create_fts5_retrieval
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage, MemoryStorageCorruption, create_empty_memory
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.retrieval import FTS5RetrievalAdapter, create_fts5_retrieval
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage, MemoryStorageCorruption, create_empty_memory
 
 INDEX_FILENAME = "memory-fts5.sqlite3"
 SCOPE = {"userId": "alice", "agentName": "agent-a"}
@@ -48,7 +48,7 @@ def _ids(results: list[dict]) -> list[str]:
 def _instance(storage_root: Path, index_dir: Path) -> FileMemoryStorage:
     """One Gateway instance: shared canonical storage, its own derived index."""
     index_dir.mkdir(parents=True, exist_ok=True)
-    return FileMemoryStorage(DeerMemConfig(storage_path=str(storage_root)), retrieval=FTS5RetrievalAdapter(index_dir / INDEX_FILENAME))
+    return FileMemoryStorage(VassilMemConfig(storage_path=str(storage_root)), retrieval=FTS5RetrievalAdapter(index_dir / INDEX_FILENAME))
 
 
 # ── retrieval_index_path ─────────────────────────────────────────────────────
@@ -57,7 +57,7 @@ def _instance(storage_root: Path, index_dir: Path) -> FileMemoryStorage:
 def test_absolute_retrieval_index_path_places_the_index_outside_storage_path(tmp_path: Path) -> None:
     storage_root = tmp_path / "home"
     index_dir = tmp_path / "pod-local-index"
-    adapter = create_fts5_retrieval(DeerMemConfig(storage_path=str(storage_root), retrieval_index_path=str(index_dir)))
+    adapter = create_fts5_retrieval(VassilMemConfig(storage_path=str(storage_root), retrieval_index_path=str(index_dir)))
     assert adapter is not None
     try:
         assert (index_dir / INDEX_FILENAME).is_file()
@@ -67,7 +67,7 @@ def test_absolute_retrieval_index_path_places_the_index_outside_storage_path(tmp
 
 
 def test_relative_retrieval_index_path_resolves_against_storage_path(tmp_path: Path) -> None:
-    adapter = create_fts5_retrieval(DeerMemConfig(storage_path=str(tmp_path), retrieval_index_path="index/local"))
+    adapter = create_fts5_retrieval(VassilMemConfig(storage_path=str(tmp_path), retrieval_index_path="index/local"))
     assert adapter is not None
     try:
         assert (tmp_path / "index" / "local" / INDEX_FILENAME).is_file()
@@ -77,7 +77,7 @@ def test_relative_retrieval_index_path_resolves_against_storage_path(tmp_path: P
 
 
 def test_default_retrieval_index_path_is_unchanged(tmp_path: Path) -> None:
-    adapter = create_fts5_retrieval(DeerMemConfig(storage_path=str(tmp_path)))
+    adapter = create_fts5_retrieval(VassilMemConfig(storage_path=str(tmp_path)))
     assert adapter is not None
     try:
         assert (tmp_path / ".retrieval" / INDEX_FILENAME).is_file()
@@ -95,7 +95,7 @@ def test_corruption_recovery_touches_only_the_configured_index(tmp_path: Path) -
     shared_index.parent.mkdir(parents=True)
     shared_index.write_bytes(b"a peer's file, must survive")
 
-    adapter = create_fts5_retrieval(DeerMemConfig(storage_path=str(storage_root), retrieval_index_path=str(index_dir)))
+    adapter = create_fts5_retrieval(VassilMemConfig(storage_path=str(storage_root), retrieval_index_path=str(index_dir)))
 
     assert adapter is not None
     try:
@@ -189,11 +189,11 @@ def test_peer_write_between_own_sync_and_own_write_still_rebuilds(tmp_path: Path
         pod_b.close()
 
 
-def test_deermem_instances_with_pod_local_indexes_see_each_other(tmp_path: Path) -> None:
+def test_vassilmem_instances_with_pod_local_indexes_see_each_other(tmp_path: Path) -> None:
     storage_root = tmp_path / "home"
 
-    def pod(index_name: str) -> DeerMem:
-        return DeerMem(backend_config={"storage_path": str(storage_root), "retrieval_index_path": str(tmp_path / index_name), "token_counting": "char"})
+    def pod(index_name: str) -> VassilMem:
+        return VassilMem(backend_config={"storage_path": str(storage_root), "retrieval_index_path": str(tmp_path / index_name), "token_counting": "char"})
 
     pod_a = pod("index-a")
     pod_b = pod("index-b")
@@ -254,7 +254,7 @@ def test_scoped_resync_indexes_every_fact_of_a_large_scope(tmp_path: Path) -> No
     rebuilds the scope and must still hold all 150 facts afterwards.
     """
     storage_root = tmp_path / "home"
-    config = DeerMemConfig(storage_path=str(storage_root), max_facts=200)
+    config = VassilMemConfig(storage_path=str(storage_root), max_facts=200)
     (tmp_path / "index-a").mkdir()
     (tmp_path / "index-b").mkdir()
     pod_a = FileMemoryStorage(config, retrieval=FTS5RetrievalAdapter(tmp_path / "index-a" / INDEX_FILENAME))
@@ -380,7 +380,7 @@ def _racing_pods(tmp_path: Path) -> tuple[FileMemoryStorage, _PausableAdapter, F
     storage_root = tmp_path / "home"
     (tmp_path / "index-a").mkdir()
     adapter = _PausableAdapter(FTS5RetrievalAdapter(tmp_path / "index-a" / INDEX_FILENAME))
-    pod_a = FileMemoryStorage(DeerMemConfig(storage_path=str(storage_root)), retrieval=adapter)  # type: ignore[arg-type]
+    pod_a = FileMemoryStorage(VassilMemConfig(storage_path=str(storage_root)), retrieval=adapter)  # type: ignore[arg-type]
     pod_b = _instance(storage_root, tmp_path / "index-b")
     pod_a.apply_changes({"upserts": [_fact("f1", "alpha stays"), _fact("f2", "beta goes away")]}, user_id="alice", agent_name="agent-a")
     assert pod_a.rebuild_index()["failed"] == 0
@@ -553,7 +553,7 @@ def test_stale_own_delta_replayed_over_a_newer_snapshot_forgets_the_scope(tmp_pa
     storage_root = tmp_path / "home"
     (tmp_path / "index-a").mkdir()
     adapter = _PausableAdapter(FTS5RetrievalAdapter(tmp_path / "index-a" / INDEX_FILENAME))
-    pod_a = FileMemoryStorage(DeerMemConfig(storage_path=str(storage_root)), retrieval=adapter)  # type: ignore[arg-type]
+    pod_a = FileMemoryStorage(VassilMemConfig(storage_path=str(storage_root)), retrieval=adapter)  # type: ignore[arg-type]
     pod_b = _instance(storage_root, tmp_path / "index-b")
     errors: list[BaseException] = []
     try:

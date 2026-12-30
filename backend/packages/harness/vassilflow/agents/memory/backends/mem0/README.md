@@ -53,8 +53,8 @@ network.
   conversations continue accumulating memory even though fact CRUD is not
   available.
 - Fact CRUD, `import_memory`, and Settings-page memory editing are not
-  implemented (gateway returns 501). DeerMem remains the default backend.
-- No migration of existing DeerMem data.
+  implemented (gateway returns 501). VassilMem remains the default backend.
+- No migration of existing VassilMem data.
 - `log_and_drop` write policy is at-most-once: a failed write is dropped.
 - `memory_add`/`memory_update`/`memory_delete` are backed by fact CRUD, which
   this backend does not implement; they return a clear unsupported-operation

@@ -111,7 +111,7 @@ export function PluginDirectory({
                 {copy.hints[key]}
               </span>
             </div>
-            <div className="grid grid-cols-1 gap-x-9 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-9 lg:grid-cols-2 2xl:grid-cols-3">
               {items.map((entry) => (
                 <div key={entry.id} className="min-w-0">
                   {entry.node}

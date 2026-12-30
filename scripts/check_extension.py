@@ -18,17 +18,17 @@ from email.parser import Parser
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from zipfile import BadZipFile, ZipFile
 
-from vassilflow_extension_api import API_VERSION, BrowserAssets
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from vassilflow_extension_api import API_VERSION, BrowserAssets
 
 from vassilflow.extensions.browser_assets import load_browser_assets
-from vassilflow.extensions.manager import _validate_entry_point
 from vassilflow.extensions.documentation import (
     FILENAME,
     MAX_BYTES,
     validate_documentation,
 )
+from vassilflow.extensions.manager import _validate_entry_point
 
 
 def check_wheel(source: Path, wheel: Path, *, manifests: Sequence[str] = ()) -> None:

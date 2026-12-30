@@ -72,6 +72,7 @@ async def test_project_operations_use_scoped_snapshot_off_loop(tmp_path, monkeyp
     import zipfile
 
     from vassilflow.config.paths import Paths
+    from vassilflow.config.project_checks_config import ProjectChecksConfig
     from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
     from vassilflow.sandbox import project_tools as project
     from vassilflow.sandbox.local.local_sandbox import LocalSandbox, PathMapping
@@ -87,7 +88,8 @@ async def test_project_operations_use_scoped_snapshot_off_loop(tmp_path, monkeyp
     for name in ("test_demo.py", ".env", "private.pem", ".gitignore", ".env.example", "local.db"):
         await asyncio.to_thread((source / name).write_bytes, b"content")
     sandbox = LocalSandbox("local:u1:t1", [PathMapping("/mnt/user-data/outputs", str(output))])
-    owner = {"thread_id": "t1", "user_id": "u1", PROJECT_CONTEXT_KEY: {"project_id": "p1"}}
+    # A run carries its own config, and this one has no project checks.
+    owner = {"thread_id": "t1", "user_id": "u1", PROJECT_CONTEXT_KEY: {"project_id": "p1"}, "app_config": SimpleNamespace(project_checks=ProjectChecksConfig())}
     runtime = SimpleNamespace(state={"sandbox": {"sandbox_id": sandbox.id}, "thread_data": {area + "_path": str(data / area) for area in ["outputs", "workspace", "uploads"]}}, context=owner, config=None, tool_call_id="tool-test")
     env = "VASSILFLOW_PROJECT_TEST_RUNNERS"
     image = "sha256:" + "b" * 64

@@ -33,7 +33,7 @@ spec.loader.exec_module(eval_script)
 
 
 def _payload(**overrides: Any) -> dict[str, Any]:
-    """A shadow record shaped exactly like the DeerMem ``extraction_callback`` payload."""
+    """A shadow record shaped exactly like the VassilMem ``extraction_callback`` payload."""
     payload: dict[str, Any] = {
         "thread_id": "thread-1",
         "success": True,

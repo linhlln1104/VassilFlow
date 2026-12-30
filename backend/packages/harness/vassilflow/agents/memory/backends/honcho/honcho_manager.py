@@ -276,10 +276,10 @@ class HonchoMemoryManager(MemoryManager):
         if workspace is None or not user_id:
             return ""
         representation = self._read_or_fallback("", lambda: self._client.working_representation(workspace, self._user_peer(user_id), max_conclusions=25))
-        # Truncate first, then escape (DeerMem's order), so no escaped entity is
+        # Truncate first, then escape (VassilMem's order), so no escaped entity is
         # split. This text renders into element-text position of the lead-agent
         # <memory> block, so a value like "</memory>" must not pass through raw
-        # (DeerMem escapes the same block; see #4097). The escaped string may be
+        # (VassilMem escapes the same block; see #4097). The escaped string may be
         # slightly longer than max_injection_chars.
         return html.escape(representation.strip()[: self._config.max_injection_chars], quote=False)
 
@@ -327,9 +327,9 @@ class HonchoMemoryManager(MemoryManager):
         user_id: str | None = None,
         agent_name: str | None = None,
     ) -> dict[str, Any]:
-        """Minimal DeerMem-shape view: representation as the work-context summary.
+        """Minimal VassilMem-shape view: representation as the work-context summary.
 
-        Honcho has no DeerMem-style fact CRUD; the gateway fills missing fields
+        Honcho has no VassilMem-style fact CRUD; the gateway fills missing fields
         with defaults (same contract as the noop backend's ``{"facts": []}``).
         """
         empty = {"facts": [], "lastUpdated": _now_iso(), "user": {}, "history": {}}

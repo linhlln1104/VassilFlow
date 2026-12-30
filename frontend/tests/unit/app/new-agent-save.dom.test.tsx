@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import type { ButtonHTMLAttributes, PropsWithChildren } from "react";
 
-import NewAgentPage from "@/app/workspace/agents/new/page";
+import NewAgentPage from "@/app/workspace/agents/new/chat/page";
 import type { Agent } from "@/core/agents";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";

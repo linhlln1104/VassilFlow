@@ -72,6 +72,7 @@ from vassilflow.runtime.context_keys import (
     MCP_BROWSER_USER_CONTEXT_KEY,
     MODEL_ROUTING_CONTEXT_KEY,
     PRIVATE_WORKSPACE_CONTEXT_KEY,
+    PROJECT_CHECKS_CONTEXT_KEY,
     PROJECT_CONTEXT_KEY,
     PROJECT_TEST_CONTEXT_KEY,
     STEP_ROLE_CONTEXT_KEY,
@@ -790,6 +791,7 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: Final[frozenset[str]] = (
             # admission (spec §7.1); a caller-supplied value in
             # ``config['context']`` must never be merged (§12).
             PROJECT_CONTEXT_KEY,
+            PROJECT_CHECKS_CONTEXT_KEY,
             PROJECT_TEST_CONTEXT_KEY,
             PRIVATE_WORKSPACE_CONTEXT_KEY,
             STEP_ROLE_CONTEXT_KEY,
@@ -884,7 +886,7 @@ def _pin_admission_project_context(config: dict, runtime_context: dict[str, Any]
     """
     caller_context = config.get("context")
     # The harness overlay, the host-run settings and the model strategy travel the same way.
-    for key in (PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY, PRIVATE_WORKSPACE_CONTEXT_KEY, STEP_ROLE_CONTEXT_KEY, HARNESS_OVERLAY_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY):
+    for key in (PROJECT_CONTEXT_KEY, PROJECT_CHECKS_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY, PRIVATE_WORKSPACE_CONTEXT_KEY, STEP_ROLE_CONTEXT_KEY, HARNESS_OVERLAY_CONTEXT_KEY, MODEL_ROUTING_CONTEXT_KEY):
         if isinstance(caller_context, dict) and key in caller_context:
             runtime_context[key] = caller_context[key]
 

@@ -23,8 +23,8 @@ VassilFlow 没有把繁重的媒体工具链硬编码进 Gateway 宿主，也没
 | --- | --- | --- |
 | **规划与研究层** | VassilFlow 2.0 Lead Agent (`dola-seed-2.1-turbo`) | 拆解里程碑，执行 Deep Research 并输出 `/mnt/user-data/outputs/*.md`，编写 `/mnt/user-data/workspace/*.txt` 导演脚本，验收最终产物 |
 | **导演 Skill 层** | `skills/public/video-generation` | 沉淀商业短片模板（`templates/commercial-short-ad.md`）、确定性脚本预检（`scripts/preflight.py`）、渲染入口（`scripts/generate.py`）与 FFmpeg 混剪拼接（`scripts/stitch.sh`） |
-| **统一多模态 API** | [BytePlus Agent Plan](https://www.byteplus.com/en/activity/agentplan?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow) | 通过统一的 OpenAI 兼容入口（`https://ark.ap-southeast.bytepluses.com/api/plan/v3`）与 `$BYTEPLUS_AGENTPLAN_API_KEY`，同时驱动规划推理模型（`dola-seed-2.1-turbo`）、参考关键帧（`dola-seedream-5.0-pro` / `5.5`）与原生音画视频生成（`dreamina-seedance-2.5` / `dreamina-seedance-2.5-flash`，单段支持 `4`–`30` 秒） |
-| **隔离云端执行层** | [BytePlus veFaaS Sandbox](https://www.byteplus.com/en/product/vefaas?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow) | 在无服务器 `all-in-one-sandbox` 容器内执行 Bash、`preflight.py`、`generate.py` 与 `ffmpeg` 拼接；由 `VeFaaSSandboxProvider` 负责 SigV4 控制面生命周期与 `AioSandbox` HTTP 数据面通信 |
+| **统一多模态 API** | [BytePlus Agent Plan](https://www.byteplus.com/en/activity/agentplan) | 通过统一的 OpenAI 兼容入口（`https://ark.ap-southeast.bytepluses.com/api/plan/v3`）与 `$BYTEPLUS_AGENTPLAN_API_KEY`，同时驱动规划推理模型（`dola-seed-2.1-turbo`）、参考关键帧（`dola-seedream-5.0-pro` / `5.5`）与原生音画视频生成（`dreamina-seedance-2.5` / `dreamina-seedance-2.5-flash`，单段支持 `4`–`30` 秒） |
+| **隔离云端执行层** | [BytePlus veFaaS Sandbox](https://www.byteplus.com/en/product/vefaas) | 在无服务器 `all-in-one-sandbox` 容器内执行 Bash、`preflight.py`、`generate.py` 与 `ffmpeg` 拼接；由 `VeFaaSSandboxProvider` 负责 SigV4 控制面生命周期与 `AioSandbox` HTTP 数据面通信 |
 
 通过这层抽象，`ffmpeg`、Python 脚本与视频下载全部隔离在云端沙箱中运行，Gateway 宿主机保持轻量化，而 Lead Agent 依然沿用统一的 `/mnt/user-data/uploads`、`/mnt/user-data/workspace` 与 `/mnt/user-data/outputs` 目录视图。
 
@@ -65,7 +65,7 @@ VassilFlow 没有把繁重的媒体工具链硬编码进 Gateway 宿主，也没
 
 ## 真实云沙箱踩坑与工程经验总结
 
-把长时间运行的多模态任务放进真实云沙箱跑，立刻暴露了纯 Mock 单测很难覆盖的控制面边界问题。我们在联调过程中顺手定位并把 3 个 `VeFaaSSandboxProvider` 线上问题修回了主仓（见已合入的 [PR #8984](https://github.com/linhlln1104/VassilFlow/pull/8984)）：
+把长时间运行的多模态任务放进真实云沙箱跑，立刻暴露了纯 Mock 单测很难覆盖的控制面边界问题。我们在联调过程中顺手定位并把 3 个 `VeFaaSSandboxProvider` 线上问题修回了主仓（见已合入的 PR #8984）：
 
 1. **兼容 `Ready` 实例状态**：veFaaS `DescribeSandbox` 在就绪阶段可能返回 `Ready`，状态轮询现在同时识别 `Running` 与 `Ready`，避免健康实例被误判超时。
 2. **清理阶段的 `ResourceNotFound` 幂等处理**：在销毁或状态对账时将 `ResourceNotFound` / NotFound 错误视作实例已安全退出，防止回收循环卡死在已释放的远端实例上。

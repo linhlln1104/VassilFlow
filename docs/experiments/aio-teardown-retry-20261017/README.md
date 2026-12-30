@@ -3,7 +3,7 @@
 ## Scope and revisions
 
 This report verifies recovery after a failed AIO stop, independently of the
-opt-in prewarming work in [#6998](https://github.com/linhlln1104/VassilFlow/pull/6998).
+opt-in prewarming work in #6998.
 The existing behavior also reproduces without prewarming enabled or installed.
 
 - Baseline: `34316550dffbe8fbaed5678a6be87c5d3c65155b`.
@@ -141,7 +141,7 @@ coverage. No new authorization, prewarming, or configuration behavior is claimed
 
 ## Replacement admission follow-up
 
-[Review #5557122845](https://github.com/linhlln1104/VassilFlow/pull/7001#discussion_r4302123092)
+Review #5557122845
 identified a regression in the initial fix: after a failed stop, a healthy new
 generation with the same logical ID could be adopted into the warm pool, then
 promoted without clearing the old in-memory retry marker. Acquisition returned

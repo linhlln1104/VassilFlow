@@ -59,7 +59,7 @@ def _rule_chains(versions: dict) -> tuple[dict[str, str], int]:
 
 def rule_candidates(memory: dict, query: str | list[str]) -> tuple[list[str], date | None]:
     """Search the original rule texts, including the terms used before retirement."""
-    from vassilflow.agents.memory.backends.deermem.deermem.core.retrieval import FTS5Retrieval
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.retrieval import FTS5Retrieval
 
     parts = [query] if isinstance(query, str) else query
     dates = set()

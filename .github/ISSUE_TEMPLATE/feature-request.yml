@@ -6,9 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the suggestion. For non-trivial features, please open a
-        [Discussion](https://github.com/linhlln1104/VassilFlow/discussions/categories/ideas)
-        first to align on scope before writing code.
+        Thanks for the suggestion. For non-trivial features, please agree on the
+        scope in this issue before writing code.
 
   - type: checkboxes
     id: preflight

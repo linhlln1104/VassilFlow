@@ -1,6 +1,6 @@
 """Synchronous httpx client for the mem0 REST API (v3; delete is v1).
 
-The MemoryManager contract is synchronous (DeerMem's LLM calls are sync too),
+The MemoryManager contract is synchronous (VassilMem's LLM calls are sync too),
 so this client is a plain ``httpx.Client``. It is constructed with an
 optional ``transport`` so tests can inject ``httpx.MockTransport``.
 """

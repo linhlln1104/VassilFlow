@@ -81,7 +81,7 @@ in 1/6. All failures were retained. That experiment did not support adopting the
 broader intervention, so this fix isolates a separately reproduced native Goal
 control-flow problem.
 
-Our earlier [Goal investigation (#6555)](https://github.com/linhlln1104/VassilFlow/issues/6555)
+Our earlier Goal investigation (#6555)
 also found evaluator replays returning both `run_failed` and `goal_not_met_yet`
 after a loop stop. This fix makes an unmet Goal respect the explicit hard stop
 without depending on which of those blocker labels the evaluator chooses.

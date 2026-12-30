@@ -41,6 +41,7 @@ from vassilflow.config.model_config import ModelConfig
 from vassilflow.config.model_policy_config import ModelPolicyConfig
 from vassilflow.config.pii_redaction_config import PiiRedactionConfig
 from vassilflow.config.progress_guard_config import ProgressGuardConfig
+from vassilflow.config.project_checks_config import ProjectChecksConfig
 from vassilflow.config.projects_config import ProjectsConfig
 from vassilflow.config.prompt_overlay import PromptOverlay
 from vassilflow.config.read_before_write_config import ReadBeforeWriteConfig
@@ -357,6 +358,7 @@ class AppConfig(BaseModel):
     read_before_write: ReadBeforeWriteConfig = Field(default_factory=ReadBeforeWriteConfig, description="Read-before-write file gate middleware configuration")
     harness_guard: HarnessGuardConfig = Field(default_factory=HarnessGuardConfig, description="HarnessGuard tool-loop interceptor middleware configuration")
     projects: ProjectsConfig = Field(default_factory=ProjectsConfig, description="User projects configuration (instructions injection, shelf index, trash retention)")
+    project_checks: ProjectChecksConfig = Field(default_factory=ProjectChecksConfig, description="Images that project owners may run their project's code in")
     pii_redaction: PiiRedactionConfig = Field(default_factory=PiiRedactionConfig, description="PII redaction middleware configuration (issue #3190)")
     safety_finish_reason: SafetyFinishReasonConfig = Field(default_factory=SafetyFinishReasonConfig, description="Provider safety-filter finish_reason interception middleware configuration")
     auth: AuthAppConfig = Field(default_factory=AuthAppConfig, description="Authentication configuration (local + OIDC SSO)")

@@ -26,9 +26,9 @@ Writing a new backend:
   6. ``config.yaml``: ``manager_class: <yourname>``.
 
 Return-shape note: the host gateway casts ``get_memory`` / ``export_memory`` /
-``clear_memory`` / ``import_memory`` returns to a DeerMem-shape response
+``clear_memory`` / ``import_memory`` returns to a VassilMem-shape response
 (``version`` / ``lastUpdated`` / ``user`` / ``history`` / ``facts[]``). A real
-backend returns a dict castable to that shape (a non-DeerMem backend maps
+backend returns a dict castable to that shape (a non-VassilMem backend maps
 its native records into this shape). Noop returns the minimal ``{"facts": []}`` -- the
 gateway fills the rest with defaults.
 
@@ -55,7 +55,7 @@ def _empty_memory() -> dict[str, Any]:
 
     Minimal shape; the host gateway fills ``version`` / ``lastUpdated`` /
     ``user`` / ``history`` with defaults. A real backend returns the full
-    DeerMem-shape doc (see the return-shape note in the module docstring).
+    VassilMem-shape doc (see the return-shape note in the module docstring).
     """
     return {"facts": []}
 
@@ -178,7 +178,7 @@ class NoopMemoryManager(MemoryManager):
     # NotImplementedError. Noop does not support fact CRUD / reload, so it
     # inherits the defaults (callers catch NotImplementedError -> 501 / fallback).
     # Override the ones your backend supports; signatures must match the base
-    # (see DeerMem for full implementations):
+    # (see VassilMem for full implementations):
     #
     # def create_fact(self, content, category="context", confidence=0.5, *,
     #                 agent_name=None, user_id=None) -> tuple[dict, str | None]:

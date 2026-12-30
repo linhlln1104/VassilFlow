@@ -110,7 +110,7 @@ test.describe("Workspace changes", () => {
 
     await page.getByRole("button", { name: "View changes" }).click();
     await expect(
-      page.getByRole("heading", { name: /workspace changes/i }),
+      page.getByRole("tab", { name: "Changes", selected: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", {

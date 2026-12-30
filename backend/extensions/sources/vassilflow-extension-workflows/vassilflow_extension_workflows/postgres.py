@@ -210,8 +210,7 @@ class PostgresStore(Store):
     def get(self, owner, run_id):
         with closing(self.connect(readonly=True)) as db:
             row = db.execute(
-                "SELECT w.data,l.expires_at > extract(epoch from clock_timestamp()) FROM workflows w LEFT JOIN extension_execution_leases l "
-                "ON l.namespace=? AND l.resource_id=w.id AND l.user_id=w.owner WHERE w.owner=? AND w.id=?",
+                "SELECT w.data,l.expires_at > extract(epoch from clock_timestamp()) FROM workflows w LEFT JOIN extension_execution_leases l ON l.namespace=? AND l.resource_id=w.id AND l.user_id=w.owner WHERE w.owner=? AND w.id=?",
                 (NAMESPACE, owner, run_id),
             ).fetchone()
             if not row:

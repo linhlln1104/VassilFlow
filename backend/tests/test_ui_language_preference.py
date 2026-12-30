@@ -12,11 +12,11 @@ from langgraph.runtime import Runtime
 
 from vassilflow.agents.language import UI_LANGUAGES
 from vassilflow.agents.memory import summarization_hook
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core import updater as memory_updater
-from vassilflow.agents.memory.backends.deermem.deermem.core.message_processing import filter_messages_for_memory
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import create_empty_memory
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import updater as memory_updater
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.message_processing import filter_messages_for_memory
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import create_empty_memory
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
 from vassilflow.agents.middlewares import memory_middleware
 from vassilflow.agents.middlewares.dynamic_context_middleware import DynamicContextMiddleware
 from vassilflow.agents.middlewares.memory_middleware import MemoryMiddleware
@@ -33,7 +33,7 @@ class _Request:
         return _Request(kwargs.get("messages", self.messages), self.runtime.context)
 
 
-def test_deermem_language_map_matches_the_ui_allowlist():
+def test_vassilmem_language_map_matches_the_ui_allowlist():
     assert memory_updater._MEMORY_UI_LANGUAGES == UI_LANGUAGES
 
 
@@ -88,6 +88,7 @@ def test_model_requests_follow_locale_switch_without_changing_history(asynchrono
         assert isinstance(preference, HumanMessage)
         assert preference.additional_kwargs["hide_from_ui"] is True
         assert language in preference.content
+        assert "only when the user's own messages show no language" in preference.content
     assert all(rendered == messages for rendered in captured[2:])
     assert messages_to_dict(messages) == before
 
@@ -124,7 +125,7 @@ def test_memory_capture_carries_language_through_filtering_and_incremental_tail(
     before = messages_to_dict(messages)
     storage = MagicMock()
     storage.load.return_value = create_empty_memory()
-    updater = MemoryUpdater(DeerMemConfig(), storage)
+    updater = MemoryUpdater(VassilMemConfig(), storage)
     system_prompts = []
 
     for locale, language in (("zh-CN", "Simplified Chinese"), ("en-US", "English"), ("vi-VN", "Vietnamese")):

@@ -6,10 +6,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.queue import MemoryUpdateQueue
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.queue import MemoryUpdateQueue
 
-MODULE = "vassilflow.agents.memory.backends.deermem.deermem.core.queue"
+MODULE = "vassilflow.agents.memory.backends.vassilmem.vassilmem.core.queue"
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def queue_factory():
 
         def make(max_depth=0):
             updater = MagicMock(update_memory=MagicMock(return_value=True))
-            queue = MemoryUpdateQueue(DeerMemConfig(queue_max_depth=max_depth), updater)
+            queue = MemoryUpdateQueue(VassilMemConfig(queue_max_depth=max_depth), updater)
             queues.append(queue)
             return queue, updater
 

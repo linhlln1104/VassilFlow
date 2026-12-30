@@ -40,7 +40,7 @@ the saved version.
 
 ## Project memory
 
-With DeerMem automatic memory enabled, project conversations also accumulate
+With VassilMem automatic memory enabled, project conversations also accumulate
 short project facts in a separate pool (up to 30 facts and 2 KiB of rendered
 context). The same extraction call classifies user and project facts; personal
 facts keep their existing user scope. Unassigned conversations have no project

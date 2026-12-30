@@ -103,7 +103,8 @@ export function runVerificationNotice(
     case "partial":
       return { severity: "warning", message: text.partial(written) };
     case "unverified":
-      return written > 0
+      // No file with a syntax to check means no code, so no test was due.
+      return written > 0 && count(p.files_checked) > 0
         ? { severity: "info", message: text.untested(written) }
         : null;
     default:

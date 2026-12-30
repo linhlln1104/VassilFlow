@@ -3,7 +3,7 @@
 Controls where custom agent *definitions* (``config.yaml`` + ``SOUL.md``) are
 persisted, together with deployment-level managed subagent definitions. This
 is orthogonal to :class:`DatabaseConfig` (which governs the
-run/thread/event persistence layer) and to the deermem memory store.
+run/thread/event persistence layer) and to the vassilmem memory store.
 
 Backends:
 - file: Per-user files under ``{base_dir}/users/{user_id}/agents/{name}/``
@@ -14,7 +14,7 @@ Backends:
   SQL persistence layer, shared by every node. Requires ``database.backend``
   to be ``sqlite`` or ``postgres`` (validated at startup).
 
-Agent *memory* (``memory.json``) is a separate concern handled by the deermem
+Agent *memory* (``memory.json``) is a separate concern handled by the vassilmem
 storage layer and is not affected by this switch.
 """
 

@@ -9,8 +9,8 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from vassilflow.utils.messages import get_original_user_content_text
 from scripts.dev_multi_instance import CANCEL_PROMPT_PREFIX, IDENTITY_PROMPT_PREFIX
+from vassilflow.utils.messages import get_original_user_content_text
 
 _WORKER_ID = uuid4().hex
 _PROBE_PROMPT = re.compile(rf"({re.escape(CANCEL_PROMPT_PREFIX)}|{re.escape(IDENTITY_PROMPT_PREFIX)})([0-9a-f]{{32}})(?![0-9a-f])")

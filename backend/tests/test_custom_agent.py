@@ -14,8 +14,8 @@ from fastapi.testclient import TestClient
 from support.log_paths import logged_path
 
 from app.gateway.routers.agents import AGENT_NAME_PATTERN as GATEWAY_AGENT_NAME_PATTERN
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import AGENT_NAME_PATTERN as DEERMEM_AGENT_NAME_PATTERN
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import DEFAULT_AGENT_BUCKET, agent_facts_directory, validate_agent_name
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import AGENT_NAME_PATTERN as VASSILMEM_AGENT_NAME_PATTERN
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import DEFAULT_AGENT_BUCKET, agent_facts_directory, validate_agent_name
 from vassilflow.config.agents_api_config import AgentsApiConfig, get_agents_api_config, set_agents_api_config
 
 # ---------------------------------------------------------------------------
@@ -25,7 +25,7 @@ from vassilflow.config.agents_api_config import AgentsApiConfig, get_agents_api_
 
 def test_reserved_memory_bucket_stays_outside_both_public_agent_patterns() -> None:
     assert GATEWAY_AGENT_NAME_PATTERN.fullmatch(DEFAULT_AGENT_BUCKET) is None
-    assert DEERMEM_AGENT_NAME_PATTERN.fullmatch(DEFAULT_AGENT_BUCKET) is None
+    assert VASSILMEM_AGENT_NAME_PATTERN.fullmatch(DEFAULT_AGENT_BUCKET) is None
     validate_agent_name(DEFAULT_AGENT_BUCKET)  # Internal storage sentinel remains usable.
 
 
@@ -33,7 +33,7 @@ def test_reserved_memory_bucket_stays_outside_both_public_agent_patterns() -> No
 def test_agent_name_validation_rejects_trailing_newline(name: str) -> None:
     """``$`` in ``^[A-Za-z0-9-]+$`` also matches before a final newline.
 
-    Only ``fullmatch`` anchors it, so DeerMem's inlined copy of the host's
+    Only ``fullmatch`` anchors it, so VassilMem's inlined copy of the host's
     agent-name grammar accepted ``"reviewer\\n"`` and used it as a directory
     name — which the host's own strict validator then refuses forever.
 
@@ -531,30 +531,30 @@ class TestListCustomAgents:
 class TestMemoryFilePath:
     def test_global_memory_path(self, tmp_path, monkeypatch):
         """None agent_name should return global memory file."""
-        from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-        from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
 
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-        storage = FileMemoryStorage(DeerMemConfig())
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(VassilMemConfig())
         path = storage._get_memory_file_path(None)
         assert path == tmp_path / "memory.json"
 
     def test_agent_memory_path(self, tmp_path, monkeypatch):
         """All agents share the user-global summary JSON path."""
-        from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-        from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
 
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-        storage = FileMemoryStorage(DeerMemConfig())
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(VassilMemConfig())
         path = storage._get_memory_file_path("code-reviewer")
         assert path == tmp_path / "memory.json"
 
     def test_agents_share_summary_path(self, tmp_path, monkeypatch):
-        from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-        from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+        from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
 
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-        storage = FileMemoryStorage(DeerMemConfig())
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(VassilMemConfig())
         path_global = storage._get_memory_file_path(None)
         path_a = storage._get_memory_file_path("agent-a")
         path_b = storage._get_memory_file_path("agent-b")
@@ -805,9 +805,9 @@ class TestAgentsAPI:
     def test_invalid_display_name_cannot_be_persisted(self, agent_client, display_name):
         assert agent_client.post("/api/agents", json={"name": "reviewer", "display_name": display_name}).status_code == 422
         assert agent_client.get("/api/agents").json()["agents"] == []
-        assert agent_client.post("/api/agents", json={"name": "reviewer", "display_name": "🦌" * 100}).status_code == 201
+        assert agent_client.post("/api/agents", json={"name": "reviewer", "display_name": "🦊" * 100}).status_code == 201
         assert agent_client.put("/api/agents/reviewer", json={"display_name": display_name}).status_code == 422
-        assert agent_client.get("/api/agents/reviewer").json()["display_name"] == "🦌" * 100
+        assert agent_client.get("/api/agents/reviewer").json()["display_name"] == "🦊" * 100
 
     @pytest.mark.parametrize("name", ["reviewer\n", "reviewer\n\n"])
     def test_trailing_newline_in_agent_name_is_rejected(self, agent_client, name):
@@ -829,9 +829,9 @@ class TestAgentsAPI:
         assert agent_client.get("/api/agents").json()["agents"][0]["display_name"] == "代码审查助手"
         response = agent_client.put("/api/agents/code-reviewer", json={"description": "Updated"})
         assert response.json()["display_name"] == "代码审查助手"
-        response = agent_client.put("/api/agents/code-reviewer", json={"display_name": "审查员 🦌"})
-        assert response.json()["display_name"] == "审查员 🦌"
-        assert agent_client.get("/api/agents/code-reviewer").json()["display_name"] == "审查员 🦌"
+        response = agent_client.put("/api/agents/code-reviewer", json={"display_name": "审查员 🦊"})
+        assert response.json()["display_name"] == "审查员 🦊"
+        assert agent_client.get("/api/agents/code-reviewer").json()["display_name"] == "审查员 🦊"
         response = agent_client.put("/api/agents/code-reviewer", json={"display_name": None})
         assert response.json()["display_name"] is None
         assert response.json()["name"] == "code-reviewer"

@@ -5,7 +5,7 @@
 ``git worktree list --porcelain``, whose ``worktree <path>`` lines are not
 quoted, so a root containing whitespace must be taken as the whole remainder
 of the line — ``awk '{print $2}'`` keeps only the first word, and a sibling
-worktree at ``.../deer flow two`` was recorded as ``.../deer``, which
+worktree at ``.../vassil flow two`` was recorded as ``.../vassil``, which
 ``_is_vassilflow_pid`` can never match.
 """
 
@@ -45,7 +45,7 @@ def _repo_with_spaced_worktree(tmp_path: Path) -> tuple[Path, Path]:
     main.mkdir()
     _git("init", "-q", cwd=main)
     _git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init", cwd=main)
-    linked = tmp_path / "deer flow two"
+    linked = tmp_path / "vassil flow two"
     _git("worktree", "add", "-q", str(linked), "-b", "wt-two", cwd=main)
     return main.resolve(), linked.resolve()
 
@@ -67,7 +67,7 @@ def test_worktree_root_with_spaces_is_kept_whole(tmp_path):
     roots = _vassilflow_roots(main)
 
     assert str(linked) in roots
-    assert all(Path(root).is_dir() for root in roots), roots  # no truncated fragment such as ".../deer"
+    assert all(Path(root).is_dir() for root in roots), roots  # no truncated fragment such as ".../vassil"
     assert sorted(roots, key=len, reverse=True) == roots  # most-specific (longest) root first
 
 

@@ -376,7 +376,8 @@ def detect_from_config(path: Path) -> list[str]:
         browser_enabled = connections_enabled and (nested_section_value(lines, f"channel_connections.{provider}", "enabled") or "").lower() == "true"
         if legacy_enabled or browser_enabled:
             extras.add(provider)
-    if tools_include_name(lines, "browser_navigate"):
+    # Two features drive a browser: the agent's browser tools and the page checks of projects.
+    if tools_include_name(lines, "browser_navigate") or (section_value(lines, "project_checks", "browser") or "").lower() not in ("", "null", "~"):
         extras.add("browser")
     for provider in models_use_providers(lines):
         extra = _PROVIDER_EXTRAS.get(provider)

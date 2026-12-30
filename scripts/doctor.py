@@ -453,7 +453,7 @@ def check_config_loadable(config_path: Path) -> CheckResult:
 def check_memory_backend_config(config_path: Path) -> CheckResult:
     """Statically validate the selected memory backend's backend_config.
 
-    A stale backend_config (DeerMem-only keys left in place after switching
+    A stale backend_config (VassilMem-only keys left in place after switching
     manager_class to openviking) used to surface only when MemoryMiddleware
     constructed the manager mid-conversation, after model tokens had already
     been spent. from_backend_config is side-effect-free, so the same errors

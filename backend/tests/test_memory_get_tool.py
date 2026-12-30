@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from vassilflow.agents.memory import tools
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
 from vassilflow.agents.memory.backends.noop.noop_manager import NoopMemoryManager
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
 from vassilflow.agents.memory.manager import MemoryManager
 
 
@@ -23,8 +23,8 @@ def test_get_is_registered_with_runtime_hidden():
 
 @pytest.mark.parametrize("agent_name", [None, "research"])
 def test_get_reads_only_the_runtime_user_and_agent(tmp_path, monkeypatch, agent_name):
-    monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-    manager = DeerMem(backend_config={"retrieval_adapter": ""})
+    monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+    manager = VassilMem(backend_config={"retrieval_adapter": ""})
     monkeypatch.setattr(tools, "get_memory_manager", lambda: manager)
     document, fact_id = manager.create_fact("Prefers Python", user_id="alice", agent_name=agent_name)
     fact = next(fact for fact in document["facts"] if fact["id"] == fact_id)

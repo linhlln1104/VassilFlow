@@ -40,7 +40,7 @@ def redact_queued_messages(messages: list, pii_redaction_config: PiiRedactionCon
     and provider-raw/legacy arguments in ``additional_kwargs``. Text-bearing provenance metadata is covered as
     well: UploadsMiddleware preserves the raw user turn in
     ``original_user_content``, and clarification replies keep the raw answer
-    in ``human_input_response.value`` — DeerMem reads that mapping — so a
+    in ``human_input_response.value`` — VassilMem reads that mapping — so a
     redacted ``content`` alone would still leak either one to the memory
     backend.
     """

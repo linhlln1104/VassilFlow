@@ -77,7 +77,7 @@ so a shared id is stripped rather than answered, and the next request cannot
 carry the id twice. A pause stored by an older release with a null or duplicated
 id is **not** cleared by this: every resume, including all-reject, is still
 rejected, so continue the work in a new thread. In-place recovery is tracked in
-[#8071](https://github.com/linhlln1104/VassilFlow/issues/8071).
+#8071.
 
 `waiting_for_input` is not terminal success or failure. Goals, delivery checks,
 batch continuation and edit-replay rollback must preserve a native pause. New runs

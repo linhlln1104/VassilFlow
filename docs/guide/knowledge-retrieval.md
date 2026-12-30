@@ -197,8 +197,8 @@ publications before scanning.
 Skill discovery preserves user scope when the caller uses the default configuration.
 Admin operation lists return `next_cursor: null` at the end of pagination.
 Keyed resume retries preserve the original run's evidence origin and agent identity.
-This host slice follows up the [Skill Self-Evolution RFC](https://github.com/linhlln1104/VassilFlow/issues/1865)
-and the bilingual [Plugin Host APIs RFC](https://github.com/linhlln1104/VassilFlow/issues/5539).
+This host slice follows up the Skill Self-Evolution RFC
+and the bilingual Plugin Host APIs RFC.
 
 Full-stack contributions can additionally provide browser pages, conversation actions,
 authenticated backend operations and model tools through the

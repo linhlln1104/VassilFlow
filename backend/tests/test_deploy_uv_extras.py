@@ -153,7 +153,7 @@ def test_deploy_uses_dotenv_without_sourcing_shell_syntax(tmp_path):
     (worktree / "extensions_config.json").write_text('{"mcpServers":{},"skills":{}}\n', encoding="utf-8")
     marker = tmp_path / "sourced-marker"
     (worktree / ".env").write_text(
-        f"DATABASE_URL=postgresql://user:pass@localhost/db?sslmode=require&application_name=deer\nUNSAFE=$(touch {shlex.quote(str(marker))})\nUV_EXTRAS=discord\n",
+        f"DATABASE_URL=postgresql://user:pass@localhost/db?sslmode=require&application_name=demo\nUNSAFE=$(touch {shlex.quote(str(marker))})\nUV_EXTRAS=discord\n",
         encoding="utf-8",
     )
 

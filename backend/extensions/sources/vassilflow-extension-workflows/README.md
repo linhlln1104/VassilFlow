@@ -350,9 +350,8 @@ cancel, escaped output, deletion and disposal. Backend tests include the real
 Gateway/LangGraph bridge with deterministic test nodes, plus controlled admission
 races, limits, owner scope, service shutdown and restart records.
 
-The implementation uses an original small JSON bridge. `deer-workflow` was evaluated
-for API shapes but is not imported or copied: its dynamic Node module loader,
-unbounded fan-out and external CLI Agent adapters are not used here.
+The implementation uses an original small JSON bridge. It has no dynamic Node module
+loader, no unbounded fan-out and no external CLI Agent adapters.
 
 
 ## Phase 3 recovery contract

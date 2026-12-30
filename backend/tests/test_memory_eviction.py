@@ -1,4 +1,4 @@
-"""Capacity-eviction policy tests for DeerMem facts."""
+"""Capacity-eviction policy tests for VassilMem facts."""
 
 from __future__ import annotations
 
@@ -8,19 +8,19 @@ from typing import Any
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.eviction import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.eviction import (
     EVICTION_POLICY_CONFIDENCE,
     EVICTION_POLICY_HYBRID_V1,
     select_facts_for_capacity,
 )
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import (
     agent_eviction_audit_path,
     agent_usage_path,
 )
-from vassilflow.agents.memory.backends.deermem.deermem.core.prompt import format_memory_for_injection
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater, _select_stale_candidates
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.prompt import format_memory_for_injection
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater, _select_stale_candidates
 
 NOW = datetime(2026, 8, 13, tzinfo=UTC)
 
@@ -249,7 +249,7 @@ def test_hybrid_expanded_reserve_preserves_corrections_and_audit(tmp_path, confi
     assert sum(fact["category"] == "preference" for fact in decision.kept) == 8
     assert decision.reserved_correction_slots == 2
 
-    storage = FileMemoryStorage(DeerMemConfig(storage_path=str(tmp_path), retrieval_adapter=""))
+    storage = FileMemoryStorage(VassilMemConfig(storage_path=str(tmp_path), retrieval_adapter=""))
     storage.record_capacity_eviction(decision, max_facts=100, agent_name="default", user_id="u", occurred_at=NOW)
     memory_path = storage._get_memory_file_path("default", user_id="u")
     events = json.loads(agent_eviction_audit_path(memory_path, "default").read_text(encoding="utf-8"))
@@ -318,7 +318,7 @@ def test_end_to_end_protection_requires_eviction_staleness_and_injection_knobs(
     now = datetime.now(UTC)
     aged_ts = (now - timedelta(days=120)).isoformat()
     recent_ts = now.isoformat()
-    cfg = DeerMemConfig(
+    cfg = VassilMemConfig(
         max_facts=10,
         fact_eviction_policy=EVICTION_POLICY_HYBRID_V1,
         eviction_reserved_categories=["correction", "preference"],
@@ -369,7 +369,7 @@ def test_hybrid_reserve_stays_bounded_across_repeated_writes(tmp_path) -> None:
     # Regression for #8331 review: writing 10 lower-scoring corrections one by
     # one into a full 10-context store must keep the 1-slot reserve bounded at
     # 9 contexts + 1 correction so a subsequent high-scoring context still lands.
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
         max_facts=10,
@@ -419,7 +419,7 @@ def test_hybrid_reserve_stays_bounded_across_repeated_writes(tmp_path) -> None:
 def test_hybrid_tail_reserve_stays_bounded_with_high_scoring_winners_across_writes(tmp_path) -> None:
     # Even when 3 high-scoring preferences already win top-10 slots, repeated
     # low-scoring preference writes can only occupy the 1 tail-reserve slot.
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
         max_facts=10,
@@ -569,8 +569,8 @@ def test_hybrid_policy_handles_malformed_timestamps() -> None:
 
 
 def test_hybrid_policy_config_is_opt_in() -> None:
-    default = DeerMemConfig()
-    hybrid = DeerMemConfig(fact_eviction_policy=EVICTION_POLICY_HYBRID_V1)
+    default = VassilMemConfig()
+    hybrid = VassilMemConfig(fact_eviction_policy=EVICTION_POLICY_HYBRID_V1)
 
     assert default.fact_eviction_policy == EVICTION_POLICY_CONFIDENCE
     assert hybrid.fact_eviction_policy == EVICTION_POLICY_HYBRID_V1
@@ -580,7 +580,7 @@ def test_hybrid_policy_config_is_opt_in() -> None:
 
 
 def test_file_storage_records_decayed_access_heat_without_touching_fact(tmp_path) -> None:
-    config = DeerMemConfig(storage_path=str(tmp_path), retrieval_adapter="")
+    config = VassilMemConfig(storage_path=str(tmp_path), retrieval_adapter="")
     storage = FileMemoryStorage(config)
     memory_path = storage._get_memory_file_path("default", user_id="u")
     first = datetime(2026, 8, 1, tzinfo=UTC)
@@ -601,7 +601,7 @@ def test_file_storage_records_decayed_access_heat_without_touching_fact(tmp_path
 
 
 def test_file_storage_writes_bounded_metadata_only_eviction_audit(tmp_path) -> None:
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
         eviction_audit_max_entries=1,
@@ -637,7 +637,7 @@ def test_file_storage_writes_bounded_metadata_only_eviction_audit(tmp_path) -> N
 
 
 def test_clear_fact_metadata_recomputes_shadow_disagreement(tmp_path) -> None:
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
     )
@@ -683,7 +683,7 @@ def test_clear_fact_metadata_recomputes_shadow_disagreement(tmp_path) -> None:
 
 
 def test_delete_fact_tolerates_malformed_eviction_audit(tmp_path) -> None:
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
     )
@@ -715,7 +715,7 @@ def test_delete_fact_tolerates_malformed_eviction_audit(tmp_path) -> None:
 
 
 def test_clear_fact_metadata_sanitizes_malformed_audit_fields(tmp_path) -> None:
-    config = DeerMemConfig(
+    config = VassilMemConfig(
         storage_path=str(tmp_path),
         retrieval_adapter="",
     )

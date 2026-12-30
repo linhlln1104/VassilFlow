@@ -47,7 +47,7 @@ gateway:
   # browser tools.
   # Multi-node clusters also need `persistence.home.accessMode: ReadWriteMany`,
   # and `agent_storage.backend: db` keeps custom agents visible on every Pod.
-  # Memory stays on that shared volume, but DeerMem's SQLite retrieval index is
+  # Memory stays on that shared volume, but VassilMem's SQLite retrieval index is
   # Pod-local (`memory.backend_config.retrieval_index_path` in `config`, on an
   # emptyDir at /var/lib/vassilflow/memory-index); keep that line when you
   # override `config`, or the Gateway warns at startup and every Pod shares one

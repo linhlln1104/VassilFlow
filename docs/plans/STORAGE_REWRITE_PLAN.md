@@ -1,4 +1,4 @@
-# DeerMem Storage Rewrite Plan
+# VassilMem Storage Rewrite Plan
 
 > Status: implemented in PR #4279 and retained as the design record requested during review.
 > Scope: file-backed storage only. Retrieval ranking, embeddings, project scope, and recall policy remain separate work.
@@ -77,7 +77,7 @@ user_id + agent_name
 ```
 
 - `thread_id` is source metadata only.
-- Omitted `agent_name` resolves inside DeerMem to the reserved `__default__` bucket.
+- Omitted `agent_name` resolves inside VassilMem to the reserved `__default__` bucket.
 - `__default__` is outside the public custom-agent grammar.
 - Public agent identifiers are case-insensitive and canonicalized to lowercase.
 - A custom agent named `lead-agent` is distinct from `__default__`.
@@ -206,7 +206,7 @@ fact format = Markdown
 journal = enabled
 ```
 
-These are implementation invariants, not public `DeerMemConfig` fields. If `fact_format` or `journal_enabled` is supplied in `backend_config`, it follows the normal unknown-key behavior: DeerMem logs a warning and ignores it.
+These are implementation invariants, not public `VassilMemConfig` fields. If `fact_format` or `journal_enabled` is supplied in `backend_config`, it follows the normal unknown-key behavior: VassilMem logs a warning and ignores it.
 
 ## 12. Acceptance criteria
 

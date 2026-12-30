@@ -1,7 +1,7 @@
 """Pluggable memory manager: the factory resolves the configured backend.
 
 Covers the drop-in contract end-to-end:
-- short name -> registered backend (deermem / noop);
+- short name -> registered backend (vassilmem / noop);
 - dotted path (``module.Attr`` and ``module:Attr``) -> the same class;
 - unknown value -> raise (fail-fast: a wrong store is a silent data-integrity footgun).
 
@@ -24,8 +24,8 @@ from vassilflow.agents.memory import (
     get_memory_manager,
     reset_memory_manager,
 )
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
 from vassilflow.agents.memory.backends.noop.noop_manager import NoopMemoryManager
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
 from vassilflow.config.memory_config import MemoryConfig, get_memory_config, set_memory_config
 
 
@@ -42,10 +42,10 @@ def _isolate_memory_manager():
 @pytest.mark.parametrize(
     "manager_class, expected",
     [
-        ("deermem", DeerMem),
+        ("vassilmem", VassilMem),
         ("noop", NoopMemoryManager),
-        ("vassilflow.agents.memory.backends.deermem.deer_mem.DeerMem", DeerMem),
-        ("vassilflow.agents.memory.backends.deermem.deer_mem:DeerMem", DeerMem),
+        ("vassilflow.agents.memory.backends.vassilmem.vassil_mem.VassilMem", VassilMem),
+        ("vassilflow.agents.memory.backends.vassilmem.vassil_mem:VassilMem", VassilMem),
         ("vassilflow.agents.memory.backends.noop.noop_manager.NoopMemoryManager", NoopMemoryManager),
         ("vassilflow.agents.memory.backends.noop.noop_manager:NoopMemoryManager", NoopMemoryManager),
     ],
@@ -60,7 +60,7 @@ def test_resolves_configured_backend(manager_class: str, expected: type[MemoryMa
 
 def test_unknown_backend_raises_instead_of_falling_back() -> None:
     """An unknown manager_class is a config error: raise, don't silently fall
-    back to DeerMem (memory is persistent state -- a wrong store is a silent
+    back to VassilMem (memory is persistent state -- a wrong store is a silent
     data-integrity footgun)."""
     set_memory_config(MemoryConfig(manager_class="bogus-backend"))
     with pytest.raises(ValueError, match="bogus-backend"):
@@ -82,7 +82,7 @@ def test_noop_runs_with_empty_memory() -> None:
 def test_tier3_hooks_have_defaults_noop_inherits() -> None:
     """warm/reload/fact CRUD are tier-3 hooks ON the ABC with defaults (no more
     ``hasattr`` probing): noop inherits ``warm``=None (nothing to warm) and
-    fact-CRUD/reload raise ``NotImplementedError``. DeerMem overrides the ones
+    fact-CRUD/reload raise ``NotImplementedError``. VassilMem overrides the ones
     it supports (covered elsewhere)."""
     set_memory_config(MemoryConfig(manager_class="noop"))
     noop = get_memory_manager()
@@ -98,32 +98,32 @@ def test_tier3_hooks_have_defaults_noop_inherits() -> None:
     reset_memory_manager()
 
 
-def test_deermem_search_works_delete_export_are_stubs() -> None:
-    set_memory_config(MemoryConfig(manager_class="deermem"))
-    deermem = get_memory_manager()
+def test_vassilmem_search_works_delete_export_are_stubs() -> None:
+    set_memory_config(MemoryConfig(manager_class="vassilmem"))
+    vassilmem = get_memory_manager()
     # search is implemented (substring match) -- returns a list, does not raise.
-    assert isinstance(deermem.search("q", user_id="u"), list)
+    assert isinstance(vassilmem.search("q", user_id="u"), list)
     # delete_memory / export_memory remain unimplemented stubs this phase.
     with pytest.raises(NotImplementedError):
-        deermem.delete_memory(user_id="u")
+        vassilmem.delete_memory(user_id="u")
     with pytest.raises(NotImplementedError):
-        deermem.export_memory(user_id="u")
+        vassilmem.export_memory(user_id="u")
 
 
 def test_factory_raises_when_storage_path_is_existing_file(tmp_path) -> None:
-    """A storage_path that resolves to an existing FILE is a config error: DeerMem
+    """A storage_path that resolves to an existing FILE is a config error: VassilMem
     treats storage_path as a root directory, so a file would make save's mkdir
     raise NotADirectoryError (silent write failure). Fail loud at startup (#1)."""
     file_path = tmp_path / "mem.json"
     file_path.write_text("{}", encoding="utf-8")
-    set_memory_config(MemoryConfig(manager_class="deermem", backend_config={"storage_path": str(file_path)}))
+    set_memory_config(MemoryConfig(manager_class="vassilmem", backend_config={"storage_path": str(file_path)}))
     with pytest.raises(ValueError, match="existing file"):
         get_memory_manager()
 
 
 def test_migration_drops_file_style_legacy_storage_path(caplog) -> None:
     """A legacy top-level storage_path that looks like a file (ends in .json) is
-    dropped, not carried verbatim -- DeerMem now treats storage_path as a root
+    dropped, not carried verbatim -- VassilMem now treats storage_path as a root
     directory, so carrying 'memory.json' would orphan per-user memory / hit
     NotADirectoryError. Dropping lets the factory inject runtime_home (per-user
     location unchanged). Non-file legacy fields still migrate; empty values are
@@ -145,7 +145,7 @@ def test_empty_storage_path_factory_injects_runtime_home(tmp_path, monkeypatch) 
     import vassilflow.config.runtime_paths as rp
 
     monkeypatch.setattr(rp, "runtime_home", lambda: tmp_path)
-    set_memory_config(MemoryConfig(manager_class="deermem"))  # no storage_path
+    set_memory_config(MemoryConfig(manager_class="vassilmem"))  # no storage_path
     manager = get_memory_manager()
     assert Path(manager._config.storage_path) == tmp_path
     manager.create_fact("hello", user_id="u1", agent_name="test-agent")
@@ -168,34 +168,34 @@ def test_shutdown_flush_has_default_and_noop_is_noop_success() -> None:
     reset_memory_manager()
 
 
-def test_deermem_shutdown_flush_delegates_to_queue_flush_sync() -> None:
-    """DeerMem.shutdown_flush delegates to its queue's bounded flush_sync,
+def test_vassilmem_shutdown_flush_delegates_to_queue_flush_sync() -> None:
+    """VassilMem.shutdown_flush delegates to its queue's bounded flush_sync,
     forwarding the host-owned timeout budget unchanged."""
     reset_memory_manager()
-    set_memory_config(MemoryConfig(manager_class="deermem"))
-    deermem = get_memory_manager()
-    with patch.object(deermem._queue, "flush_sync", return_value=True) as spy:
-        assert deermem.shutdown_flush(7.0) is True
+    set_memory_config(MemoryConfig(manager_class="vassilmem"))
+    vassilmem = get_memory_manager()
+    with patch.object(vassilmem._queue, "flush_sync", return_value=True) as spy:
+        assert vassilmem.shutdown_flush(7.0) is True
         spy.assert_called_once_with(7.0)
     reset_memory_manager()
 
 
-def test_deermem_shutdown_flush_drains_a_pending_update() -> None:
-    """End-to-end: a pending update sitting in DeerMem's queue is drained
+def test_vassilmem_shutdown_flush_drains_a_pending_update() -> None:
+    """End-to-end: a pending update sitting in VassilMem's queue is drained
     within the timeout on shutdown_flush (the loss-on-exit bug the ABC method
     fixes). The drain skips inter-item sleep so the budget goes to LLM calls."""
-    from vassilflow.agents.memory.backends.deermem.deermem.core.queue import ConversationContext
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.queue import ConversationContext
 
     reset_memory_manager()
-    set_memory_config(MemoryConfig(manager_class="deermem"))
-    deermem = get_memory_manager()
+    set_memory_config(MemoryConfig(manager_class="vassilmem"))
+    vassilmem = get_memory_manager()
     # Inject a mock updater so no real LLM call is made; both items "succeed".
     mock_updater = MagicMock()
     mock_updater.update_memory.return_value = True
-    deermem._queue._updater = mock_updater
-    deermem._queue._items = [ConversationContext(thread_id=f"t{i}", messages=["m"], agent_name="lead_agent") for i in range(3)]
-    assert deermem.shutdown_flush(5.0) is True
-    assert deermem._queue.pending_count == 0
+    vassilmem._queue._updater = mock_updater
+    vassilmem._queue._items = [ConversationContext(thread_id=f"t{i}", messages=["m"], agent_name="lead_agent") for i in range(3)]
+    assert vassilmem.shutdown_flush(5.0) is True
+    assert vassilmem._queue.pending_count == 0
     assert mock_updater.update_memory.call_count == 3
     reset_memory_manager()
 
@@ -205,7 +205,7 @@ def test_deermem_shutdown_flush_drains_a_pending_update() -> None:
     [("any", None, True), ("local_only", None, False), ("local_only", "remote", False), ("local_only", "local", True)],
 )
 def test_local_only_policy_governs_the_backends_own_model(tmp_path, monkeypatch, data_policy, locality, builds_own_model) -> None:
-    """DeerMem builds its own model outside create_chat_model, so the host applies
+    """VassilMem builds its own model outside create_chat_model, so the host applies
     model_policy.data_policy to that block. An undeclared or remote model under
     local_only leaves the backend with no model (extraction stops) rather than
     sending conversation text there or switching to another model."""
@@ -219,7 +219,7 @@ def test_local_only_policy_governs_the_backends_own_model(tmp_path, monkeypatch,
     model = {"provider": "openai", "model": "memory-model", "base_url": "https://api.remote.example.test/v1", "api_key": "synthetic-test-key"}
     if locality is not None:
         model["locality"] = locality
-    set_memory_config(MemoryConfig(manager_class="deermem", backend_config={"storage_path": str(tmp_path), "model": model}))
+    set_memory_config(MemoryConfig(manager_class="vassilmem", backend_config={"storage_path": str(tmp_path), "model": model}))
 
     manager = get_memory_manager()
 
@@ -242,9 +242,16 @@ def test_the_shared_manager_ignores_the_project_of_the_chat_that_builds_it(tmp_p
     seen = []
     monkeypatch.setattr(manager_module, "_host_default_llm", lambda: seen.append(local_only_project()) or object())
     model = {**backend_model, "provider": "openai", "base_url": "http://127.0.0.1:1/v1", "api_key": "synthetic-test-key"} if backend_model else {}
-    set_memory_config(MemoryConfig(manager_class="deermem", backend_config={"storage_path": str(tmp_path), **({"model": model} if model else {})}))
+    set_memory_config(MemoryConfig(manager_class="vassilmem", backend_config={"storage_path": str(tmp_path), **({"model": model} if model else {})}))
     with project_model_policy("p1"):
         manager = get_memory_manager()
         assert local_only_project() == "p1"
     assert manager._llm is not None and seen == ([] if backend_model else [None])
     assert manager_module._memory_model_local is local
+
+
+def test_former_backend_name_selects_the_renamed_backend():
+    from vassilflow.config.memory_config import MemoryConfig
+
+    assert MemoryConfig(manager_class="deermem").manager_class == MemoryConfig().manager_class == "vassilmem"
+    assert MemoryConfig(manager_class="mem0").manager_class == "mem0"

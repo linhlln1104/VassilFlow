@@ -8,11 +8,11 @@ from unittest.mock import patch
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core import markdown_format as mf
-from vassilflow.agents.memory.backends.deermem.deermem.core.markdown_storage import MarkdownMemoryStorage
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import validate_agent_name
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import markdown_format as mf
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.markdown_storage import MarkdownMemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import validate_agent_name
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import (
     FileMemoryStorage,
     MemoryStorage,
     MemoryStorageCorruption,
@@ -25,7 +25,7 @@ from vassilflow.agents.memory.backends.deermem.deermem.core.storage import (
 def _storage_at(memory_file) -> FileMemoryStorage:
     """A FileMemoryStorage rooted at the directory containing ``memory_file``."""
     root = str(memory_file.parent.resolve())
-    return FileMemoryStorage(DeerMemConfig(storage_path=root))
+    return FileMemoryStorage(VassilMemConfig(storage_path=root))
 
 
 class TestCreateEmptyMemory:
@@ -88,22 +88,22 @@ class TestMemoryStorageInterface:
             pass
 
         with pytest.raises(TypeError):
-            TestStorage(DeerMemConfig())
+            TestStorage(VassilMemConfig())
 
 
 class TestFileMemoryStorage:
     """Test FileMemoryStorage implementation (DI: constructed with a config)."""
 
     def test_get_memory_file_path_global(self, tmp_path, monkeypatch):
-        """DEERMEM_DATA_DIR as root + empty storage_path => global legacy path."""
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-        storage = FileMemoryStorage(DeerMemConfig())
+        """VASSILMEM_DATA_DIR as root + empty storage_path => global legacy path."""
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(VassilMemConfig())
         assert storage._get_memory_file_path(None) == tmp_path / "memory.json"
 
     def test_get_memory_file_path_agent(self, tmp_path, monkeypatch):
         """Agent facts share the user's global summary JSON path."""
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-        storage = FileMemoryStorage(DeerMemConfig())
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(VassilMemConfig())
         path = storage._get_memory_file_path("test-agent")
         assert path == tmp_path / "memory.json"
 
@@ -114,8 +114,8 @@ class TestFileMemoryStorage:
             validate_agent_name(invalid_name)
 
     def test_load_creates_empty_memory(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-        storage = FileMemoryStorage(DeerMemConfig())
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(VassilMemConfig())
         memory = storage.load()
         assert isinstance(memory, dict)
         assert memory["version"] == "1.0"
@@ -124,39 +124,39 @@ class TestFileMemoryStorage:
         """A summary hand-edited into "UTF-8 with BOM" (Windows Notepad /
         PowerShell ``Set-Content -Encoding UTF8``) is valid JSON, not corruption:
         the BOM is consumed instead of raising MemoryStorageCorruption."""
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
         memory_file = tmp_path / "memory.json"
         manifest = create_empty_memory()
         manifest["revision"] = 7
         manifest["user"]["workContext"] = {"summary": "edited in Notepad"}
         memory_file.write_bytes(b"\xef\xbb\xbf" + json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
         assert memory_file.read_bytes().startswith(b"\xef\xbb\xbf"), "fixture must carry a real BOM"
-        storage = FileMemoryStorage(DeerMemConfig())
+        storage = FileMemoryStorage(VassilMemConfig())
         loaded = storage.load()
         assert loaded["user"]["workContext"]["summary"] == "edited in Notepad"
 
     def test_summary_without_bom_is_unaffected(self, tmp_path, monkeypatch):
         """The BOM-tolerant decoder must not alter plain UTF-8 summaries."""
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
         memory_file = tmp_path / "memory.json"
         manifest = create_empty_memory()
         manifest["user"]["workContext"] = {"summary": "plain"}
         memory_file.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-        loaded = FileMemoryStorage(DeerMemConfig()).load()
+        loaded = FileMemoryStorage(VassilMemConfig()).load()
         assert loaded["user"]["workContext"]["summary"] == "plain"
 
     def test_save_writes_to_file(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
         memory_file = tmp_path / "memory.json"
-        storage = FileMemoryStorage(DeerMemConfig())
+        storage = FileMemoryStorage(VassilMemConfig())
         result = storage.save({"version": "1.0", "facts": []})
         assert result is True
         assert memory_file.exists()
         assert "facts" not in memory_file.read_text(encoding="utf-8")
 
     def test_save_does_not_mutate_caller_dict(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
-        storage = FileMemoryStorage(DeerMemConfig())
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
+        storage = FileMemoryStorage(VassilMemConfig())
         original = {"version": "1.0", "facts": []}
         before_keys = set(original.keys())
         storage.save(original)
@@ -165,13 +165,13 @@ class TestFileMemoryStorage:
 
     def test_cache_not_corrupted_when_save_fails(self, tmp_path, monkeypatch):
         """Cache must remain clean when save() raises OSError."""
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
         memory_file = tmp_path / "memory.json"
         memory_file.parent.mkdir(parents=True, exist_ok=True)
         import json as _json
 
         memory_file.write_text(_json.dumps({"version": "2.0", "user": {"workContext": {"summary": "original"}}, "history": {}}))
-        storage = FileMemoryStorage(DeerMemConfig())
+        storage = FileMemoryStorage(VassilMemConfig())
         cached = storage.load()
         assert cached["user"]["workContext"]["summary"] == "original"
 
@@ -191,13 +191,13 @@ class TestFileMemoryStorage:
         assert after["user"]["workContext"]["summary"] == "original"
 
     def test_cache_thread_safety(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
         memory_file = tmp_path / "memory.json"
         memory_file.parent.mkdir(parents=True, exist_ok=True)
         import json as _json
 
         memory_file.write_text(_json.dumps({"version": "1.0", "facts": []}))
-        storage = FileMemoryStorage(DeerMemConfig())
+        storage = FileMemoryStorage(VassilMemConfig())
         errors: list[Exception] = []
 
         def load_many(s: FileMemoryStorage) -> None:
@@ -215,11 +215,11 @@ class TestFileMemoryStorage:
         assert not errors, f"Thread-safety errors: {errors}"
 
     def test_reload_forces_cache_invalidation(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("DEERMEM_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("VASSILMEM_DATA_DIR", str(tmp_path))
         memory_file = tmp_path / "memory.json"
         memory_file.parent.mkdir(parents=True, exist_ok=True)
         memory_file.write_text('{"version": "2.0", "user": {"workContext": {"summary": "initial"}}, "history": {}}')
-        storage = FileMemoryStorage(DeerMemConfig())
+        storage = FileMemoryStorage(VassilMemConfig())
         memory1 = storage.load()
         assert memory1["user"]["workContext"]["summary"] == "initial"
         memory_file.write_text('{"version": "2.0", "user": {"workContext": {"summary": "updated"}}, "history": {}}')
@@ -230,7 +230,7 @@ class TestFileMemoryStorage:
     @pytest.mark.parametrize("agent_name", [None, "test-agent"])
     def test_reload_does_not_pin_a_document_older_than_its_signature(self, tmp_path, storage_class, agent_name):
         """A write committed while reload() reads must not be hidden from later loads."""
-        storage = storage_class(DeerMemConfig(storage_path=str(tmp_path)))
+        storage = storage_class(VassilMemConfig(storage_path=str(tmp_path)))
 
         def memory_with(text: str) -> dict:
             memory = create_empty_memory()
@@ -271,29 +271,29 @@ class TestCreateStorage:
 
     def test_returns_file_memory_storage_by_default(self):
         """Empty storage_class (default) -> FileMemoryStorage directly."""
-        assert isinstance(create_storage(DeerMemConfig()), FileMemoryStorage)
+        assert isinstance(create_storage(VassilMemConfig()), FileMemoryStorage)
 
     def test_raises_on_unresolvable_storage_class(self):
         """An unimportable storage_class raises ValueError (fail-fast), not a silent
         FileMemoryStorage fallback -- memory is persistent state, so a wrong store
         is a data-integrity footgun. Mirrors the manager_class resolution policy."""
         with pytest.raises(ValueError, match="storage_class"):
-            create_storage(DeerMemConfig(storage_class="non.existent.StorageClass"))
+            create_storage(VassilMemConfig(storage_class="non.existent.StorageClass"))
 
     def test_raises_on_non_class_storage_class(self):
         """A storage_class that resolves to a non-class (e.g. a function) raises
         ValueError, not a silent fallback to FileMemoryStorage."""
         with pytest.raises(ValueError, match="storage_class"):
-            create_storage(DeerMemConfig(storage_class="os.path.join"))
+            create_storage(VassilMemConfig(storage_class="os.path.join"))
 
     def test_raises_on_non_subclass_storage_class(self):
         """A storage_class that is not a MemoryStorage subclass raises ValueError,
         not a silent fallback to FileMemoryStorage."""
         with pytest.raises(ValueError, match="storage_class"):
-            create_storage(DeerMemConfig(storage_class="builtins.dict"))
+            create_storage(VassilMemConfig(storage_class="builtins.dict"))
 
     def test_dotted_storage_class_resolves(self):
-        storage = create_storage(DeerMemConfig(storage_class="vassilflow.agents.memory.backends.deermem.deermem.core.storage.FileMemoryStorage"))
+        storage = create_storage(VassilMemConfig(storage_class="vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage.FileMemoryStorage"))
         assert isinstance(storage, FileMemoryStorage)
 
 
@@ -331,10 +331,10 @@ class TestMarkdownMemoryStorage:
     """Opt-in ``storage_class="markdown"``: tolerant load path (issue #3124)."""
 
     def _markdown_storage_at(self, memory_file) -> MarkdownMemoryStorage:
-        return MarkdownMemoryStorage(DeerMemConfig(storage_path=str(memory_file.parent.resolve())))
+        return MarkdownMemoryStorage(VassilMemConfig(storage_path=str(memory_file.parent.resolve())))
 
     def test_markdown_alias_resolves(self):
-        storage = create_storage(DeerMemConfig(storage_class="markdown"))
+        storage = create_storage(VassilMemConfig(storage_class="markdown"))
         assert isinstance(storage, MarkdownMemoryStorage)
         assert isinstance(storage, FileMemoryStorage)
 
@@ -472,7 +472,7 @@ class TestMarkdownMemoryReadFailures:
         manifest["user"]["workContext"]["summary"] = "private saved summary"
         original = json.dumps(manifest, ensure_ascii=False).encode("utf-8")
         memory_file.write_bytes(original)
-        storage = MarkdownMemoryStorage(DeerMemConfig(storage_path=str(tmp_path), retrieval_adapter=""))
+        storage = MarkdownMemoryStorage(VassilMemConfig(storage_path=str(tmp_path), retrieval_adapter=""))
         try:
             if cached:
                 assert storage.load()["revision"] == 41

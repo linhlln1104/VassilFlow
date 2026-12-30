@@ -392,15 +392,15 @@ async def test_stale_instruction_patch_after_promotion_preserves_both_edits(repo
 def test_same_llm_call_routes_project_facts_without_global_leak(repo, tmp_path, monkeypatch):
     from unittest.mock import Mock
 
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
     from vassilflow.projects.memory import prepare_project_extraction, with_project_memory
     from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
 
     model = Mock()
     model.invoke.return_value = AIMessage(content=json.dumps({"user": {}, "history": {}, "newFacts": [fact(), dict(fact("Prefers Chinese"), scope="user")]}))
-    config = DeerMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
+    config = VassilMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
     metrics = []
     config.extraction_callback = metrics.append
     config.project_memory = lambda messages, thread_id, user_id: prepare_project_extraction(messages, thread_id, user_id, repo=repo)
@@ -425,16 +425,16 @@ def test_a_local_only_project_extracts_project_facts_and_nothing_else(repo, tmp_
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
     from vassilflow.models.data_policy import project_model_policy
     from vassilflow.projects.memory import prepare_project_extraction, with_project_memory
     from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
 
     model = Mock()
     model.invoke.return_value = AIMessage(content=json.dumps({"user": {"workContext": {"summary": "Works on the secret project", "shouldUpdate": True}}, "history": {}, "newFacts": [fact(), dict(fact("Prefers Chinese"), scope="user")]}))
-    config = DeerMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
+    config = VassilMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
     config.project_memory = lambda messages, thread_id, user_id: prepare_project_extraction(messages, thread_id, user_id, repo=repo)
     config.judge = Mock(side_effect=AssertionError("the judge model must not see this conversation"))
     storage = FileMemoryStorage(config)
@@ -460,16 +460,16 @@ def test_a_local_only_project_extracts_project_facts_and_nothing_else(repo, tmp_
 def test_project_apply_failure_consumes_committed_batch_without_replaying_llm(repo, tmp_path, monkeypatch, caplog, error):
     from unittest.mock import Mock
 
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
     from vassilflow.projects.memory import prepare_project_extraction, with_project_memory
     from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
 
     model = Mock()
     model.invoke.return_value = AIMessage(content=json.dumps({"user": {}, "history": {}, "newFacts": [fact(), dict(fact("Prefers Chinese"), scope="user")]}))
     metrics = []
-    config = DeerMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
+    config = VassilMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
     config.extraction_callback = metrics.append
     config.project_memory = lambda messages, thread_id, user_id: prepare_project_extraction(messages, thread_id, user_id, repo=repo)
     project_apply = Mock(side_effect=error)
@@ -496,16 +496,16 @@ def test_project_apply_failure_consumes_committed_batch_without_replaying_llm(re
 def test_user_commit_failure_remains_retryable_before_project_apply(repo, tmp_path, monkeypatch):
     from unittest.mock import Mock
 
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import FileMemoryStorage
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import FileMemoryStorage
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
     from vassilflow.projects.memory import prepare_project_extraction, with_project_memory
     from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
 
     model = Mock()
     model.invoke.return_value = AIMessage(content=json.dumps({"user": {}, "history": {}, "newFacts": [fact(), dict(fact("Prefers Chinese"), scope="user")]}))
     metrics = []
-    config = DeerMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
+    config = VassilMemConfig(storage_path=str(tmp_path / "global"), token_counting="char", staleness_review_enabled=False)
     config.extraction_callback = metrics.append
     config.project_memory = lambda messages, thread_id, user_id: prepare_project_extraction(messages, thread_id, user_id, repo=repo)
     storage = FileMemoryStorage(config)
@@ -614,7 +614,7 @@ def test_native_rule_proposal_is_source_bound_and_only_owner_choice_changes_rule
     from datetime import date
     from hashlib import sha256
 
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import _parse_memory_update_response
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import _parse_memory_update_response
     from vassilflow.projects.memory import prepare_project_extraction, with_project_memory
     from vassilflow.projects.rules import MATCHED_RULE_IDS, RULE_PROPOSALS
     from vassilflow.runtime.context_keys import CURRENT_RUN_PRE_EXISTING_MESSAGE_IDS_KEY, PROJECT_CONTEXT_KEY
@@ -706,8 +706,8 @@ def test_native_rule_proposal_is_source_bound_and_only_owner_choice_changes_rule
 def test_debounced_rule_source_and_ignored_replay_stay_bound_to_one_message(repo):
     from unittest.mock import Mock, patch
 
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.queue import MemoryUpdateQueue
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.queue import MemoryUpdateQueue
     from vassilflow.agents.memory.manager import _collect_host_hooks
     from vassilflow.projects.memory import prepare_project_extraction, with_project_memory
     from vassilflow.projects.rules import MATCHED_RULE_IDS, RULE_PROPOSALS
@@ -739,7 +739,7 @@ def test_debounced_rule_source_and_ignored_replay_stay_bound_to_one_message(repo
     # An earlier extraction published a summary before the extractor recognized the old rule.
     extract(first)["apply"](change("Badge drop-off is reception.", False), 0.7)
     hooks = _collect_host_hooks()
-    config = DeerMemConfig(debounce_seconds=60, merge_queue_messages=hooks.get("merge_queue_messages"))
+    config = VassilMemConfig(debounce_seconds=60, merge_queue_messages=hooks.get("merge_queue_messages"))
     updater = Mock()
     queue = MemoryUpdateQueue(config, updater)
     latest = captured([decision, next_turn, AIMessage(content="Tuesday", id="a")], ["unrelated"], [])

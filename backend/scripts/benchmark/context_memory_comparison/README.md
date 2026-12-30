@@ -1,9 +1,9 @@
 # Offline memory and project context comparison
 
-This synthetic benchmark for [#7884](https://github.com/linhlln1104/VassilFlow/issues/7884)
+This synthetic benchmark for #7884
 starts a disposable Gateway in process with SQLite. It creates projects, shelf
 documents, threads and memory through the real API. A fixed model records the
-messages passed to it, and DeerMem receives scripted extraction responses.
+messages passed to it, and VassilMem receives scripted extraction responses.
 
 Run this command from the backend directory of a Git checkout.
 

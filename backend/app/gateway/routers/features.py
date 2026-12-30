@@ -105,6 +105,7 @@ class HarnessFeature(BaseModel):
     data_policy: str = "any"
     harness_search: bool = False
     harness_search_max_k: int = 1
+    harness_search_profile: str = "reference"
     model_routing: bool = False
     auto_delegate: bool = False
     parallel_subtasks: int = 1
@@ -133,6 +134,7 @@ def _harness_feature(config: object) -> HarnessFeature:
         data_policy=str(getattr(section("model_policy"), "data_policy", "any") or "any"),
         harness_search=flag("harness_search", "enabled"),
         harness_search_max_k=max_k if type(max_k) is int else 1,
+        harness_search_profile="optimized" if getattr(section("harness_search"), "profile", None) == "optimized" else "reference",
         model_routing=getattr(getattr(section("model_policy"), "routing", None), "enabled", False) is True,
         auto_delegate=flag("subagents", "auto_delegate"),
         parallel_subtasks=parallel if type(parallel) is int else 1,

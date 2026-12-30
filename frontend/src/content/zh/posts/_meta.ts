@@ -1,9 +1,5 @@
 import type { MetaRecord } from "nextra";
 
-const meta: MetaRecord = {
-  weekly: {
-    title: "周报",
-  },
-};
+const meta: MetaRecord = {};
 
 export default meta;

@@ -59,12 +59,12 @@ def test_builtin_overlay_does_not_mutate_registry(name):
 
 
 def test_memory_overlay_only_modifies_system_authority():
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
 
     storage = MagicMock()
-    base = MemoryUpdater(DeerMemConfig(), storage)
-    configured = MemoryUpdater(DeerMemConfig(prompt_prepend="before {conversation}", prompt_append="after {unknown}"), storage)
+    base = MemoryUpdater(VassilMemConfig(), storage)
+    configured = MemoryUpdater(VassilMemConfig(prompt_prepend="before {conversation}", prompt_append="after {unknown}"), storage)
     for updater in (base, configured):
         updater.get_memory_data = lambda *args, **kwargs: {"facts": []}
     messages = [HumanMessage(content="Remember my preference for green.")]
@@ -80,11 +80,11 @@ def test_memory_overlay_only_modifies_system_authority():
 
 
 def test_memory_overlay_requires_system_message(monkeypatch):
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core import updater as module
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import updater as module
 
     monkeypatch.setattr(module, "load_prompt_messages", lambda *args, **kwargs: [HumanMessage(content="data")])
-    updater = module.MemoryUpdater(DeerMemConfig(prompt_append="trusted rule"), MagicMock())
+    updater = module.MemoryUpdater(VassilMemConfig(prompt_append="trusted rule"), MagicMock())
     updater.get_memory_data = lambda *args, **kwargs: {"facts": []}
     with pytest.raises(ValueError, match="require a system message"):
         updater._prepare_update_prompt([HumanMessage(content="conversation")], None, frozenset())

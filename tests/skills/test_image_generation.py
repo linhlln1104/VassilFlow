@@ -98,7 +98,7 @@ def test_cli_forced_provider_requires_its_key(
 
     monkeypatch.setattr(img.requests, "post", unexpected_post)
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
     output = tmp_path / "slide-03.jpg"
     output.write_bytes(b"previous slide")
     monkeypatch.setattr(
@@ -398,7 +398,7 @@ def test_openai_compatible_generation_writes_base64(monkeypatch, tmp_path):
 
     monkeypatch.setattr(img.requests, "post", fake_post)
     prompt_file = tmp_path / "prompt.json"
-    prompt_file.write_text('{"prompt": "a red deer"}', encoding="utf-8")
+    prompt_file.write_text('{"prompt": "a red fox"}', encoding="utf-8")
     output_file = tmp_path / "nested" / "image.png"
 
     result = img.generate_image(str(prompt_file), [], str(output_file), "16:9")
@@ -433,7 +433,7 @@ def test_openai_compatible_generation_downloads_url(
         lambda *args, **kwargs: FakeResp(content=b"downloaded-image"),
     )
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a red deer", encoding="utf-8")
+    prompt_file.write_text("a red fox", encoding="utf-8")
     output_file = tmp_path / "image.png"
 
     img.generate_image(str(prompt_file), [], str(output_file), "1:1")
@@ -483,7 +483,7 @@ def test_openai_compatible_download_rejects_unsafe_urls(monkeypatch, tmp_path, u
 
     monkeypatch.setattr(img.requests, "get", fail_get)
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a red deer", encoding="utf-8")
+    prompt_file.write_text("a red fox", encoding="utf-8")
 
     with pytest.raises(ValueError):
         img.generate_image(str(prompt_file), [], str(tmp_path / "image.png"), "1:1")
@@ -509,7 +509,7 @@ def test_openai_compatible_download_revalidates_each_redirect(monkeypatch, tmp_p
         ),
     )
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a red deer", encoding="utf-8")
+    prompt_file.write_text("a red fox", encoding="utf-8")
 
     with pytest.raises(ValueError, match="not a public address"):
         img.generate_image(str(prompt_file), [], str(tmp_path / "image.png"), "1:1")
@@ -535,7 +535,7 @@ def test_openai_compatible_download_follows_a_valid_redirect(monkeypatch, tmp_pa
     )
     monkeypatch.setattr(img.requests, "get", lambda *args, **kwargs: next(responses))
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a red deer", encoding="utf-8")
+    prompt_file.write_text("a red fox", encoding="utf-8")
     output_file = tmp_path / "image.png"
 
     img.generate_image(str(prompt_file), [], str(output_file), "1:1")
@@ -561,7 +561,7 @@ def test_openai_compatible_download_rejects_a_redirect_without_location(
         lambda *args, **kwargs: FakeResp(status_code=302),
     )
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a red deer", encoding="utf-8")
+    prompt_file.write_text("a red fox", encoding="utf-8")
 
     with pytest.raises(ValueError, match="redirect has no destination"):
         img.generate_image(str(prompt_file), [], str(tmp_path / "image.png"), "1:1")
@@ -587,7 +587,7 @@ def test_openai_compatible_download_requires_2xx(
         lambda *args, **kwargs: FakeResp(status_code=status),
     )
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
     output = tmp_path / "image.png"
     if existing:
         output.write_bytes(b"previous image")
@@ -621,7 +621,7 @@ def test_openai_compatible_empty_download_preserves_output(
         lambda *args, **kwargs: FakeResp(content=b""),
     )
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
     output = tmp_path / "outputs" / "image.png"
     if existing:
         output.parent.mkdir()
@@ -649,7 +649,7 @@ def test_openai_compatible_empty_data_url_preserves_output(
         lambda *args, **kwargs: FakeResp({"data": [{"url": "data:image/png;base64,"}]}),
     )
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
     output = tmp_path / "outputs" / "image.png"
     if existing:
         output.parent.mkdir()
@@ -688,7 +688,7 @@ def test_generation_rejects_cross_origin_post_redirect(
 
     monkeypatch.setattr(img.requests, "post", fake_post)
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
     reference = tmp_path / "reference.png"
     reference.write_bytes(b"reference image")
     output = tmp_path / "image.png"
@@ -723,7 +723,7 @@ def test_openai_replays_same_origin_post_with_the_full_body(
 
     monkeypatch.setattr(img.requests, "post", fake_post)
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
     reference = tmp_path / "reference.png"
     reference.write_bytes(b"reference image")
     output = tmp_path / "image.png"
@@ -764,7 +764,7 @@ def test_generation_post_redirects_are_limited(
 
     monkeypatch.setattr(img.requests, "post", fake_post)
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
 
     with pytest.raises(ValueError, match=message):
         img.generate_image(str(prompt), [], str(tmp_path / "image.png"))
@@ -785,7 +785,7 @@ def test_cli_failed_download_exits_nonzero(monkeypatch, tmp_path, capsys):
         img.requests, "get", lambda *args, **kwargs: FakeResp(status_code=304)
     )
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("a red deer", encoding="utf-8")
+    prompt.write_text("a red fox", encoding="utf-8")
     output = tmp_path / "image.png"
     monkeypatch.setattr(
         sys,
@@ -815,7 +815,7 @@ def test_openai_compatible_dall_e_uses_response_format(monkeypatch, tmp_path):
 
     monkeypatch.setattr(img.requests, "post", fake_post)
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a red deer", encoding="utf-8")
+    prompt_file.write_text("a red fox", encoding="utf-8")
 
     img.generate_image(str(prompt_file), [], str(tmp_path / "image.png"), "1:1")
 
@@ -861,7 +861,7 @@ def test_openai_dall_e_rejects_non_png_output(monkeypatch, tmp_path, extension):
         lambda *args, **kwargs: pytest.fail("request must not be sent"),
     )
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a red deer", encoding="utf-8")
+    prompt_file.write_text("a red fox", encoding="utf-8")
 
     with pytest.raises(ValueError, match=r"\.png extension"):
         img.generate_image(
@@ -1113,6 +1113,6 @@ def test_byteplus_agentplan_single_and_multi_reference_images_and_overrides(monk
 def test_byteplus_agentplan_missing_key_raises(monkeypatch, tmp_path):
     monkeypatch.setenv("IMAGE_GENERATION_PROVIDER", "byteplus_agentplan")
     prompt_file = tmp_path / "prompt.txt"
-    prompt_file.write_text("a deer", encoding="utf-8")
+    prompt_file.write_text("a fox", encoding="utf-8")
     with pytest.raises(ValueError, match="BYTEPLUS_AGENTPLAN_API_KEY is not set"):
         img.generate_image(str(prompt_file), [], str(tmp_path / "o.png"), "1:1")

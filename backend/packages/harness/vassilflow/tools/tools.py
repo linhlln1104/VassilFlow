@@ -53,6 +53,7 @@ _HOST_GRANTED_TOOL_USES = frozenset(
         "vassilflow.tools.scheduled_tasks:stop_scheduled_task",
         "vassilflow.tools.work_items:propose_work",
         "vassilflow.tools.work_items:check_work",
+        "vassilflow.tools.work_items:tell_work",
     }
 )
 

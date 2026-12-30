@@ -1,4 +1,4 @@
-"""Backup restoration through DeerMem and its canonical file repository."""
+"""Backup restoration through VassilMem and its canonical file repository."""
 
 import copy
 from collections.abc import Iterator
@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from vassilflow.agents.memory import MemoryConflictError
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.core.paths import fact_file_path
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import (
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import fact_file_path
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import (
     MemoryFactRevisionConflict,
     MemoryManifestRevisionConflict,
     _render_fact_markdown,
@@ -17,8 +17,8 @@ from vassilflow.agents.memory.backends.deermem.deermem.core.storage import (
 
 
 @pytest.fixture
-def manager(tmp_path: Path) -> Iterator[DeerMem]:
-    backend = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+def manager(tmp_path: Path) -> Iterator[VassilMem]:
+    backend = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     try:
         yield backend
     finally:
@@ -27,7 +27,7 @@ def manager(tmp_path: Path) -> Iterator[DeerMem]:
 
 @pytest.mark.parametrize("agent_name", [None, "researcher"])
 @pytest.mark.parametrize("changed_first", [False, True], ids=["unchanged-first", "changed-first"])
-def test_import_rejects_duplicate_fact_ids_without_replacing_memory(manager: DeerMem, agent_name: str | None, changed_first: bool) -> None:
+def test_import_rejects_duplicate_fact_ids_without_replacing_memory(manager: VassilMem, agent_name: str | None, changed_first: bool) -> None:
     scope = {"user_id": "alice", "agent_name": agent_name}
     manager.create_fact("Keep PostgreSQL", **scope)
     before = manager.get_memory(**scope)
@@ -44,7 +44,7 @@ def test_import_rejects_duplicate_fact_ids_without_replacing_memory(manager: Dee
 
 @pytest.mark.parametrize("agent_name", [None, "researcher"])
 @pytest.mark.parametrize("backup_revision", [1, None, 20], ids=["older", "omitted", "newer"])
-def test_import_restores_backup_with_current_fact_revision(manager: DeerMem, agent_name: str | None, backup_revision: int | None) -> None:
+def test_import_restores_backup_with_current_fact_revision(manager: VassilMem, agent_name: str | None, backup_revision: int | None) -> None:
     scope = {"user_id": "alice", "agent_name": agent_name}
     initial, fact_id = manager.create_fact("Use PostgreSQL", **scope)
     assert fact_id is not None
@@ -86,7 +86,7 @@ def test_import_restores_backup_with_current_fact_revision(manager: DeerMem, age
 
 
 @pytest.mark.parametrize("agent_name", [None, "researcher"])
-def test_import_current_backup_is_idempotent(manager: DeerMem, agent_name: str | None) -> None:
+def test_import_current_backup_is_idempotent(manager: VassilMem, agent_name: str | None) -> None:
     scope = {"user_id": "alice", "agent_name": agent_name}
     _, fact_id = manager.create_fact("Use PostgreSQL", **scope)
     assert fact_id is not None
@@ -103,7 +103,7 @@ def test_import_current_backup_is_idempotent(manager: DeerMem, agent_name: str |
 @pytest.mark.parametrize("agent_name", [None, "researcher"])
 @pytest.mark.parametrize("existing_id", [True, False], ids=["existing", "new"])
 @pytest.mark.parametrize("revision", [0, -1, True, False, 1.5, "1", None], ids=["zero", "negative", "true", "false", "float", "string", "null"])
-def test_import_rejects_invalid_backup_revision(manager: DeerMem, agent_name: str | None, existing_id: bool, revision: object) -> None:
+def test_import_rejects_invalid_backup_revision(manager: VassilMem, agent_name: str | None, existing_id: bool, revision: object) -> None:
     scope = {"user_id": "alice", "agent_name": agent_name}
     _, fact_id = manager.create_fact("Use PostgreSQL", **scope)
     assert fact_id is not None
@@ -123,7 +123,7 @@ def test_import_rejects_invalid_backup_revision(manager: DeerMem, agent_name: st
     assert backup == original
 
 
-def test_import_validates_revisions_before_capacity_selection(manager: DeerMem) -> None:
+def test_import_validates_revisions_before_capacity_selection(manager: VassilMem) -> None:
     scope = {"user_id": "alice"}
     _, fact_id = manager.create_fact("Keep the current preference", **scope)
     assert fact_id is not None
@@ -139,7 +139,7 @@ def test_import_validates_revisions_before_capacity_selection(manager: DeerMem) 
 
 
 @pytest.mark.parametrize("agent_name", [None, "researcher"])
-def test_import_recreates_deleted_fact_and_removes_post_backup_fact(manager: DeerMem, agent_name: str | None) -> None:
+def test_import_recreates_deleted_fact_and_removes_post_backup_fact(manager: VassilMem, agent_name: str | None) -> None:
     scope = {"user_id": "alice", "agent_name": agent_name}
     _, fact_id = manager.create_fact("Use PostgreSQL", **scope)
     assert fact_id is not None
@@ -159,7 +159,7 @@ def test_import_recreates_deleted_fact_and_removes_post_backup_fact(manager: Dee
 
 @pytest.mark.parametrize("agent_name", [None, "researcher"])
 @pytest.mark.parametrize("concurrent_change", ["update", "delete", "create", "summaries"])
-def test_import_rejects_concurrent_write(manager: DeerMem, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_name: str | None, concurrent_change: str) -> None:
+def test_import_rejects_concurrent_write(manager: VassilMem, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_name: str | None, concurrent_change: str) -> None:
     scope = {"user_id": "alice", "agent_name": agent_name}
     _, fact_id = manager.create_fact("Use PostgreSQL", **scope)
     assert fact_id is not None
@@ -170,7 +170,7 @@ def test_import_rejects_concurrent_write(manager: DeerMem, tmp_path: Path, monke
     _, extra_id = manager.create_fact("Post-backup fact", **scope)
     assert extra_id is not None
     before = manager.get_memory(**scope)
-    peer = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    peer = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     real_apply = manager._storage.apply_changes
     committed: list[dict] = []
 
@@ -206,7 +206,7 @@ def test_import_rejects_concurrent_write(manager: DeerMem, tmp_path: Path, monke
 
 
 @pytest.mark.parametrize("changed_fact", ["upsert", "delete", "create"])
-def test_import_keeps_fact_preconditions_when_manifest_is_unchanged(manager: DeerMem, monkeypatch: pytest.MonkeyPatch, changed_fact: str) -> None:
+def test_import_keeps_fact_preconditions_when_manifest_is_unchanged(manager: VassilMem, monkeypatch: pytest.MonkeyPatch, changed_fact: str) -> None:
     scope = {"user_id": "alice", "agent_name": "researcher"}
     _, fact_id = manager.create_fact("Use PostgreSQL", **scope)
     assert fact_id is not None

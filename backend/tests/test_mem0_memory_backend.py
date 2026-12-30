@@ -578,7 +578,7 @@ class TestMem0ManagerGetContext:
 
     def test_escapes_markup_before_memory_block(self) -> None:
         """Recalled text renders into element-text position of the <memory>
-        block, so markup is escaped the same way DeerMem escapes it (#4097)."""
+        block, so markup is escaped the same way VassilMem escapes it (#4097)."""
         mgr, fake = _manager()
         fake.list_results = [{"id": "m1", "memory": "a </memory><x> & b"}]
         ctx = mgr.get_context("u1")

@@ -14,6 +14,7 @@ from support.nginx_conf import NGINX_CONFIGS, extract_location_block, read_confi
 CHART = Path(__file__).resolve().parents[2] / "deploy" / "helm" / "vassilflow"
 BROWSER_PATTERN = r"^/api/threads/[^/]+/browser/stream"
 COMPUTER_PATTERN = r"^/api/threads/[^/]+/computer/stream"
+PREVIEW_PATTERN = r"^/api/threads/[^/]+/preview/stream"
 
 
 def _assert_stream_websocket_config(
@@ -55,6 +56,7 @@ def _assert_stream_websocket_config(
 STREAM_CASES = [
     pytest.param(BROWSER_PATTERN, "/api/threads/thread-42/browser/stream", id="browser"),
     pytest.param(COMPUTER_PATTERN, "/api/threads/thread-42/computer/stream", id="computer"),
+    pytest.param(PREVIEW_PATTERN, "/api/threads/thread-42/preview/stream", id="preview"),
 ]
 
 

@@ -176,7 +176,7 @@ def test_generate_suggestions_clips_long_messages_in_prompt():
     report = "Findings. " * 5_000
     body = _suggest_over_http(
         [
-            suggestions.SuggestionMessage(role="user", content="Write a report on deer antlers"),
+            suggestions.SuggestionMessage(role="user", content="Write a report on fox habitats"),
             suggestions.SuggestionMessage(role="assistant", content=report),
             suggestions.SuggestionMessage(role="user", content="Shorter please"),
             suggestions.SuggestionMessage(role="assistant", content=report),
@@ -185,7 +185,7 @@ def test_generate_suggestions_clips_long_messages_in_prompt():
 
     prompt = body["messages"][-1]["content"]
     assert len(prompt) < 5_000
-    assert "User: Write a report on deer antlers\nAssistant: Findings." in prompt
+    assert "User: Write a report on fox habitats\nAssistant: Findings." in prompt
     assert "User: Shorter please\n" in prompt
 
 

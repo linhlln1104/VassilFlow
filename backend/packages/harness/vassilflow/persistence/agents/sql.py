@@ -210,7 +210,7 @@ class SqlAgentStore(AgentStore):
         agent_dir = get_paths().user_agent_dir(effective_user, name)
         if row_deleted:
             # The agent existed as a row; remove any co-located on-disk memory
-            # (deermem file backend) so it is not orphaned. Mirrors the file
+            # (vassilmem file backend) so it is not orphaned. Mirrors the file
             # backend's rmtree, which bundles config + soul + memory.
             if agent_dir.exists():
                 shutil.rmtree(agent_dir)

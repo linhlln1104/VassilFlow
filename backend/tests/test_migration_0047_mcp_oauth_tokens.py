@@ -21,7 +21,7 @@ from vassilflow.persistence.mcp_oauth_tokens import McpOAuthTokenRow
 from vassilflow.persistence.postgres_schema import build_asyncpg_connect_args
 
 REVISION = "0047_mcp_oauth_tokens"
-HEAD = "0072_work_item_acceptance"
+HEAD = "0073_project_checks"
 COORDINATION_PARENT_THREAD_REVISION = "0068_coordination_parent_thread"
 PROVIDER_BACKOFF_REVISION = "0067_batch_item_provider_backoff"
 COORD_TASK_LIST_INDEX_REVISION = "0066_coord_task_list_index"
@@ -60,7 +60,8 @@ async def test_0047_remains_in_the_single_migration_chain(monkeypatch):
     assert script.get_current_head() == HEAD
     monkeypatch.setattr(bootstrap, "_HEAD_REVISION", None)
     assert bootstrap._get_head_revision() == HEAD
-    assert script.get_revision(HEAD).down_revision == "0071_project_data_policy"
+    assert script.get_revision(HEAD).down_revision == "0072_work_item_acceptance"
+    assert script.get_revision("0072_work_item_acceptance").down_revision == "0071_project_data_policy"
     assert script.get_revision("0071_project_data_policy").down_revision == "0070_work_item_dependencies"
     assert script.get_revision("0070_work_item_dependencies").down_revision == "0069_work_board"
     assert script.get_revision("0069_work_board").down_revision == COORDINATION_PARENT_THREAD_REVISION

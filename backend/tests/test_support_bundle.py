@@ -142,10 +142,10 @@ def test_run_command_decodes_utf8_independently_of_host_locale(tmp_path, monkeyp
 def test_run_command_gives_python_children_utf8_stdio_without_mutating_parent(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONIOENCODING", "ascii")
     monkeypatch.setenv("PYTHONUTF8", "0")
-    monkeypatch.setenv("DEER_SUPPORT_TEST_MARKER", "inherited")
+    monkeypatch.setenv("VASSIL_SUPPORT_TEST_MARKER", "inherited")
     monkeypatch.setattr(support_bundle.subprocess, "_text_encoding", lambda: "ascii")
     parent_env = dict(os.environ)
-    code = f"import os, sys; assert os.environ['DEER_SUPPORT_TEST_MARKER'] == 'inherited'; assert os.getcwd() == {str(tmp_path)!r}; sys.stdout.write({ascii('✓ 检查通过')}); sys.stderr.write({ascii('✗ 检查失败')})"
+    code = f"import os, sys; assert os.environ['VASSIL_SUPPORT_TEST_MARKER'] == 'inherited'; assert os.getcwd() == {str(tmp_path)!r}; sys.stdout.write({ascii('✓ 检查通过')}); sys.stderr.write({ascii('✗ 检查失败')})"
 
     result = support_bundle._run_command([sys.executable, "-c", code], cwd=tmp_path)
 
@@ -239,7 +239,7 @@ def test_redact_data_masks_url_credentials_and_cli_flag_secrets():
             {"name": "n", "endpoint": "https://host/v1?access_token=AKIA1234567890ABCD"},
             {"name": "h", "default_headers": {"X-My-Auth": "rawsecrettoken123"}},
         ],
-        "database_url": "postgres://dfuser:dfpass@db:5432/deer",
+        "database_url": "postgres://dfuser:dfpass@db:5432/demo",
         "mcpServers": {
             "svc": {"command": "npx", "args": ["-y", "server", "--api-key", "LIVE-MCP-SECRET-XYZ"]},
         },
@@ -252,7 +252,7 @@ def test_redact_data_masks_url_credentials_and_cli_flag_secrets():
     assert redacted["models"][1]["endpoint"].endswith("access_token=<redacted>")
     assert redacted["models"][2]["default_headers"]["X-My-Auth"] == "<redacted>"
     assert "dfpass" not in redacted["database_url"]
-    assert redacted["database_url"] == "postgres://<redacted>@db:5432/deer"
+    assert redacted["database_url"] == "postgres://<redacted>@db:5432/demo"
     args = redacted["mcpServers"]["svc"]["args"]
     assert args[:3] == ["-y", "server", "--api-key"]
     assert args[3] == "<redacted>"
@@ -278,7 +278,7 @@ def test_redact_text_masks_url_userinfo_and_query_secrets():
     text = "\n".join(
         [
             "base_url: https://admin:S3cr3tPass@proxy.internal/v1",
-            "postgres://dfuser:dfpass@db:5432/deer",
+            "postgres://dfuser:dfpass@db:5432/demo",
             "endpoint: https://host/v1?api_key=LIVE-QUERY-SECRET&model=gpt-4o",
         ]
     )

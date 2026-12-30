@@ -1,4 +1,4 @@
-# DeerMem Storage Rewrite: Implementation Guide
+# VassilMem Storage Rewrite: Implementation Guide
 
 > This document explains the final PR behavior for readers who are new to the codebase. It complements `STORAGE_REWRITE_PLAN.md`: the plan explains the intended contract; this file explains where the code changed and how a request travels through it.
 
@@ -19,9 +19,9 @@ users/alice/
 
 ## 2. Main files
 
-### `deer_mem.py`
+### `vassil_mem.py`
 
-This is the DeerMem implementation of the public `MemoryManager` plugin interface.
+This is the VassilMem implementation of the public `MemoryManager` plugin interface.
 
 It:
 
@@ -31,19 +31,19 @@ It:
 - converts structured internal source metadata to the legacy public string;
 - reloads complete documents where the manager/API contract promises completeness.
 
-Gateway code does not import DeerMem storage internals.
+Gateway code does not import VassilMem storage internals.
 
-### `deermem/core/paths.py`
+### `vassilmem/core/paths.py`
 
 This owns user, agent, and fact path validation. The internal `__default__` sentinel is deliberately outside the public custom-agent regular expression.
 
 Fact paths are sharded by the first two hexadecimal characters of `SHA-256(fact_id)`. This gives deterministic direct lookup while distributing generated IDs that all begin with `fact_`.
 
-### `deermem/core/storage.py`
+### `vassilmem/core/storage.py`
 
 This owns canonical parsing/rendering, locks, revisions, journaling, recovery, migration, cache invalidation, fact repository operations, and retrieval notifications.
 
-### `deermem/core/updater.py`
+### `vassilmem/core/updater.py`
 
 This converts manual CRUD and LLM extraction results into repository change sets. It decides whether an operation is a point mutation or depends on a complete snapshot.
 
@@ -62,12 +62,12 @@ For an ordinary request with no explicit agent:
 ```text
 Gateway / middleware
   -> MemoryManager.get_memory(user_id, agent_name=None)
-  -> DeerMem canonicalizes agent to __default__
+  -> VassilMem canonicalizes agent to __default__
   -> FileMemoryStorage.load(__default__)
   -> recover journal / migrate legacy data when needed
   -> compare memory.json (mtime_ns, file_size, revision) with cache
   -> cache hit, or parse selected agent Markdown files
-  -> DeerMem converts source metadata to public strings
+  -> VassilMem converts source metadata to public strings
   -> Gateway validates and returns the compatibility document
 ```
 
@@ -204,11 +204,11 @@ This is a one-way application migration: pre-PR code cannot read Markdown facts.
 
 `manifest_filename` and lock timeout remain configurable. Markdown format and journaling are required invariants, not modes.
 
-`fact_format` and `journal_enabled` are not `DeerMemConfig` fields. If supplied in `backend_config`, they follow the normal unknown-key behavior: DeerMem logs a warning and ignores them.
+`fact_format` and `journal_enabled` are not `VassilMemConfig` fields. If supplied in `backend_config`, they follow the normal unknown-key behavior: VassilMem logs a warning and ignores them.
 
 ## 12. Agent naming
 
-The Gateway already stores custom-agent names in lowercase. DeerMem now makes the same rule explicit at its manager boundary:
+The Gateway already stores custom-agent names in lowercase. VassilMem now makes the same rule explicit at its manager boundary:
 
 ```text
 Lead-Agent == lead-agent == LEAD-AGENT
@@ -252,7 +252,7 @@ This gives Linux, macOS, and Windows the same behavior. A cross-layer contract t
 Primary coverage lives in:
 
 - `tests/test_memory_storage_markdown.py`
-- `tests/test_deermem_self_contained.py`
+- `tests/test_vassilmem_self_contained.py`
 - `tests/test_memory_router.py`
 - `tests/test_memory_markdown_migration_cli.py`
 - `tests/test_custom_agent.py`

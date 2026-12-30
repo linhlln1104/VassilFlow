@@ -2,7 +2,7 @@
 
 日期：2026-12-01
 状态：已实现（`feat/ddg-domain-filters` 分支）
-上游议题：[linhlln1104/VassilFlow#8666](https://github.com/linhlln1104/VassilFlow/issues/8666)
+上游议题：linhlln1104/VassilFlow#8666
 评审结论：**PROCEED，仅限本 spec 的域名过滤范围**。
 
 ## 1. 目标与验收一句话

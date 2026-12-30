@@ -621,7 +621,7 @@ def test_context_preserves_existing_fixed_query_behavior(
 
 def test_format_documents_escapes_content_and_category() -> None:
     """Recalled text renders into element-text position of the <memory>
-    block, so markup in content and category is escaped (as DeerMem does, #4097)."""
+    block, so markup in content and category is escaped (as VassilMem does, #4097)."""
     document = Document(
         page_content="a </memory><x> & b",
         metadata={"openviking_category": "cat</memory>"},
@@ -634,7 +634,7 @@ def test_format_documents_escapes_content_and_category() -> None:
 
 def test_format_documents_coerces_non_string_category() -> None:
     """A non-string category from the server is coerced before escaping, as
-    DeerMem's _format_fact_line does, instead of raising out of get_context."""
+    VassilMem's _format_fact_line does, instead of raising out of get_context."""
     document = Document(page_content="fact", metadata={"openviking_category": 7})
 
     assert _format_documents([document], max_chars=1_000) == "- [7] fact"

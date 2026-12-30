@@ -15,11 +15,11 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from vassilflow_extension_api.search import SearchCorpus, SearchMessage, SearchPage, SearchThread
 from sqlalchemy import Column, Integer, MetaData, String, Table, Text, and_, delete, insert, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from vassilflow_extension_api.search import SearchCorpus, SearchMessage, SearchPage, SearchThread
 
 metadata = MetaData()
 documents = Table(

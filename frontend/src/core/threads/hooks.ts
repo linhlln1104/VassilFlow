@@ -4420,7 +4420,7 @@ export const INFINITE_THREADS_QUERY_KEY_PREFIX = [
 type InfiniteThreadsParams = Omit<
   NonNullable<Parameters<ThreadsClient["search"]>[0]>,
   "limit" | "offset"
-> & { archived?: boolean };
+> & { archived?: boolean; query?: string };
 
 type InfiniteThreadsSearchClient = {
   threads: {

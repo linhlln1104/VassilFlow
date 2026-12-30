@@ -1,6 +1,6 @@
 # Optional knowledge center extension
 
-First usable UI slice of phase 4 in [#6269's five-stage plan](https://github.com/linhlln1104/VassilFlow/issues/6269#issuecomment-6281785410), consuming the platform and management APIs merged in #7417 and #7293. This browser-only Full-Stack Plugin registers an independently enabled page. It adds no Provider, credentials, parser, document store, model tool or authorization bypass.
+First usable UI slice of phase 4 in #6269's five-stage plan, consuming the platform and management APIs merged in #7417 and #7293. This browser-only Full-Stack Plugin registers an independently enabled page. It adds no Provider, credentials, parser, document store, model tool or authorization bypass.
 
 ## Installation
 

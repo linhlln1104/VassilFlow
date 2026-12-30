@@ -269,7 +269,7 @@ function SkillList({ skills, query }: { skills: Skill[]; query: string }) {
       ) : filteredSkills.length === 0 ? (
         <EmptySkill onCreateSkill={handleCreateSkill} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {filteredSkills.map((skill) => {
             const presentation = presentSkill(skill, locale);
             return (

@@ -179,14 +179,14 @@ def test_unresolved_share_copy_is_not_captured(monkeypatch):
     manager.add_nowait.assert_not_called()
 
 
-def test_deermem_prompt_warns_that_restated_copied_details_are_not_the_users():
-    from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import create_empty_memory
-    from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+def test_vassilmem_prompt_warns_that_restated_copied_details_are_not_the_users():
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import create_empty_memory
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
 
     storage = MagicMock()
     storage.load.return_value = create_empty_memory()
-    updater = MemoryUpdater(DeerMemConfig(), storage)
+    updater = MemoryUpdater(VassilMemConfig(), storage)
     own = [HumanMessage(content="Summarize this conversation", id="h"), AIMessage(content="Lin, CFO at Contoso, asked for French.", id="a")]
     marked = [message.model_copy(update={"additional_kwargs": {FOLLOWS_IMPORTED_HISTORY_KEY: True}}) for message in own]
 

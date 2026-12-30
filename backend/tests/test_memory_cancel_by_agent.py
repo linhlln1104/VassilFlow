@@ -7,14 +7,14 @@ from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
 
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
-from vassilflow.agents.memory.backends.deermem.deermem.core.queue import ConversationContext
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.queue import ConversationContext
 from vassilflow.agents.memory.manager import MemoryManager, get_memory_manager, reset_memory_manager
 from vassilflow.config.memory_config import MemoryConfig, get_memory_config, set_memory_config
 
 
-def test_deermem_cancel_by_agent_uses_canonical_bucket(tmp_path) -> None:
-    mem = DeerMem(backend_config={"storage_path": str(tmp_path)})
+def test_vassilmem_cancel_by_agent_uses_canonical_bucket(tmp_path) -> None:
+    mem = VassilMem(backend_config={"storage_path": str(tmp_path)})
     with patch.object(mem._queue, "_schedule_timer"):
         mem._queue.add(thread_id="t1", messages=["m"], agent_name="research-agent", user_id="u1")
         mem._queue.add(thread_id="t2", messages=["m"], agent_name="other", user_id="u1")
@@ -26,8 +26,8 @@ def test_deermem_cancel_by_agent_uses_canonical_bucket(tmp_path) -> None:
     assert mem._queue._items[0].agent_name == "other"
 
 
-def test_deermem_clear_memory_cancels_before_and_after_clear(tmp_path) -> None:
-    mem = DeerMem(backend_config={"storage_path": str(tmp_path)})
+def test_vassilmem_clear_memory_cancels_before_and_after_clear(tmp_path) -> None:
+    mem = VassilMem(backend_config={"storage_path": str(tmp_path)})
     mem._queue._items = [
         ConversationContext(thread_id="t1", messages=["m"], agent_name="research-agent", user_id="u1"),
         ConversationContext(thread_id="t2", messages=["m"], agent_name="other", user_id="u1"),
@@ -46,8 +46,8 @@ def test_deermem_clear_memory_cancels_before_and_after_clear(tmp_path) -> None:
     mem._updater.clear_memory_data.assert_called_once_with(agent_name="research-agent", user_id="u1")
 
 
-def test_deermem_clear_all_cancels_all_pending_for_user(tmp_path) -> None:
-    mem = DeerMem(backend_config={"storage_path": str(tmp_path)})
+def test_vassilmem_clear_all_cancels_all_pending_for_user(tmp_path) -> None:
+    mem = VassilMem(backend_config={"storage_path": str(tmp_path)})
     mem._queue._items = [
         ConversationContext(thread_id="t1", messages=["m"], agent_name="a", user_id="u1"),
         ConversationContext(thread_id="t2", messages=["m"], agent_name="b", user_id="u1"),
@@ -78,9 +78,9 @@ def test_base_memory_manager_cancel_by_agent_defaults_to_zero() -> None:
     assert _Bare().cancel_by_agent("x", user_id="u") == 0
 
 
-def test_deermem_cancel_by_agent_forwards_scoped_queue_kwargs(tmp_path) -> None:
+def test_vassilmem_cancel_by_agent_forwards_scoped_queue_kwargs(tmp_path) -> None:
     """Manager mapping: None agent → all_agents; named agent → canonical bucket."""
-    mem = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    mem = VassilMem(backend_config={"storage_path": str(tmp_path)})
     queue = MagicMock()
     queue.cancel_by_agent.return_value = 0
     mem._queue = queue
@@ -101,7 +101,7 @@ def test_delete_agent_cancels_before_and_after_successful_delete(tmp_path) -> No
     set_memory_config(
         MemoryConfig(
             enabled=True,
-            manager_class="deermem",
+            manager_class="vassilmem",
             backend_config={"storage_path": str(tmp_path / "memory")},
         )
     )
@@ -154,7 +154,7 @@ def test_delete_agent_still_cancels_when_memory_disabled(tmp_path) -> None:
     set_memory_config(
         MemoryConfig(
             enabled=True,
-            manager_class="deermem",
+            manager_class="vassilmem",
             backend_config={"storage_path": str(tmp_path / "memory")},
         )
     )
@@ -164,7 +164,7 @@ def test_delete_agent_still_cancels_when_memory_disabled(tmp_path) -> None:
             manager._queue.add(thread_id="t1", messages=["m"], agent_name="gone", user_id="user-1")
 
         # Hot-disable after work was queued; delete must still cancel.
-        set_memory_config(MemoryConfig(enabled=False, manager_class="deermem"))
+        set_memory_config(MemoryConfig(enabled=False, manager_class="vassilmem"))
 
         store = MagicMock()
         store.delete.return_value = "deleted"

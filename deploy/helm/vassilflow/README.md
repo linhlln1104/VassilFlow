@@ -306,7 +306,7 @@ kubectl -n vassilflow exec deploy/vassilflow-provisioner -- curl -s localhost:80
 
 - **Graceful shutdown & memory drain.** The gateway pod sets `terminationGracePeriodSeconds` (default 90s, overridable via `gateway.terminationGracePeriodSeconds`) plus an optional `preStop` sleep (`gateway.preStopSleepSeconds`, default 5s), and bounds uvicorn's `--timeout-graceful-shutdown` (`gateway.uvicornGracefulShutdownSeconds`, default 10s) so an idle SSE connection cannot hold up lifespan shutdown indefinitely. The grace period MUST exceed the Gateway's graceful-shutdown work — the preStop sleep, the uvicorn timeout, and the lifespan's worst case: seven hooks bounded at 5s each (startup trash sweep, notification delivery worker, channel service, scheduled task service, subagent batch service, browser sessions, MCP session pool), the 1s retrieval-warm wait, the in-flight run drain (5s) and the memory-queue drain (`memory.shutdown_flush_timeout_seconds`, default 30s), about 71s in total, plus a buffer — because the drain runs on a daemon thread and K8s SIGKILLs anything still running at the end of the grace window. K8s defaults to 30s, which SIGKILLs the drain mid-flight and silently re-introduces the memory loss the drain is fixing. `backend/tests/_gateway_shutdown_budget.py` reads these bounds from the Gateway and pins the chart and compose budgets against them. **When you raise `memory.shutdown_flush_timeout_seconds`, raise `gateway.terminationGracePeriodSeconds` to match** (preStop + uvicorn timeout + ~41s of bounded hooks and drains + memory drain + buffer).
 - **Gateway replicas.** Run control is cross-pod-safe since the work tracked
-  by [issue #3948](https://github.com/linhlln1104/VassilFlow/issues/3948) landed
+  by issue #3948 landed
   (#4003, #4064, #4500): admission is a durable one-active-run-per-thread
   constraint with `Idempotency-Key` reuse, a cancel that lands on a non-owner
   Pod is recorded durably and executed by the owner on its next lease renewal,
@@ -345,7 +345,7 @@ kubectl -n vassilflow exec deploy/vassilflow-provisioner -- curl -s localhost:80
   and `agent_storage.backend: db` so custom agents are visible on every Pod.
   Memory itself is multi-instance safe on that volume (per-user file locks,
   journaled writes, and a Pod re-syncs a user's search index on its next
-  search after a peer writes), but DeerMem's derived SQLite FTS5 index is
+  search after a peer writes), but VassilMem's derived SQLite FTS5 index is
   not: SQLite WAL is unsupported on network filesystems, every Pod start would
   rebuild a shared index under its peers, and one Pod's corruption recovery
   would delete it from under them. The default `config` therefore sets

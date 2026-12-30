@@ -1,11 +1,11 @@
 """Configuration for the memory mechanism (host-shared fields only).
-DeerMem-private fields live in ``backends/deermem/config.py`` (``DeerMemConfig``),
+VassilMem-private fields live in ``backends/vassilmem/config.py`` (``VassilMemConfig``),
 reached via ``backend_config`` (a dict the factory passes to the backend's
 ``__init__``). This module holds ONLY the host-shared fields every backend /
 call site / factory reads: ``enabled`` / ``injection_enabled`` /
 ``shutdown_flush_timeout_seconds`` / ``manager_class`` / ``backend_config``.
 Keeping the shared schema slim is what
-makes backends swappable and portable (DeerMem's knobs do not leak onto the
+makes backends swappable and portable (VassilMem's knobs do not leak onto the
 shared contract).
 """
 
@@ -21,12 +21,15 @@ logger = logging.getLogger(__name__)
 # Host-shared MemoryConfig fields (read by every backend / call site / factory).
 _SHARED_FIELDS = frozenset({"enabled", "mode", "injection_enabled", "shutdown_flush_timeout_seconds", "manager_class", "backend_config", "prescreen", "signal_classification"})
 
-# DeerMem-private fields that used to live at the top level of `memory:` in
+# Former names of built-in backends that a config.yaml may still use.
+_FORMER_BACKEND_NAMES = {"deermem": "vassilmem"}
+
+# VassilMem-private fields that used to live at the top level of `memory:` in
 # config.yaml (pre-abstraction). On load they are auto-migrated into
 # `backend_config` so an upgrade does NOT silently revert customized settings
 # to defaults. `model_name` maps to `backend_config.model.model` (the new nested
 # model sub-config); the rest are 1:1.
-_LEGACY_DEERMEM_FIELDS = frozenset(
+_LEGACY_VASSILMEM_FIELDS = frozenset(
     {
         "storage_path",
         "storage_class",
@@ -144,11 +147,11 @@ class MemoryConfig(BaseModel):
         ),
     )
     manager_class: str = Field(
-        default="deermem",
+        default="vassilmem",
         description=(
             "Memory backend selector. Either a registered backend name "
             "(matching a `backends/<name>/` folder that exposes `MANAGER_CLASS`, "
-            "e.g. `deermem` / `noop`) or a dotted import path to a "
+            "e.g. `vassilmem` / `noop`) or a dotted import path to a "
             "`MemoryManager` subclass. The factory resolves this at "
             "`get_memory_manager()` time and raises `ValueError` on failure "
             "(fail-fast: memory is persistent state, so an unresolved "
@@ -161,7 +164,7 @@ class MemoryConfig(BaseModel):
         description=(
             "Backend-private config (a dict), passed verbatim to the backend's "
             "`__init__(backend_config=...)` by the factory. Each backend "
-            "self-interprets it (DeerMem parses it into `DeerMemConfig`). Values "
+            "self-interprets it (VassilMem parses it into `VassilMemConfig`). Values "
             "live in the host config file (`config.yaml` `memory.backend_config`); "
             "they do not belong on the shared `MemoryConfig` schema."
         ),
@@ -175,6 +178,12 @@ class MemoryConfig(BaseModel):
         default_factory=MemorySignalClassificationConfig,
         description="Signal-classification hints (off by default): reinforcement/correction labels from the batch text, plus a narrow veto over a pre-screen skip.",
     )
+
+    @field_validator("manager_class", mode="before")
+    @classmethod
+    def _read_former_backend_name(cls, value: object) -> object:
+        """Keep configs written before the built-in backend was renamed on the same store."""
+        return _FORMER_BACKEND_NAMES.get(value, value) if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _check_judging_slots_are_usable(self) -> MemoryConfig:
@@ -244,7 +253,7 @@ def load_memory_config_from_dict(config_dict: dict) -> None:
     """Load memory configuration from a dictionary.
 
     Host-shared fields (``enabled`` / ``mode`` / ``injection_enabled`` /
-    ``manager_class`` / ``backend_config``) are read directly. DeerMem-private
+    ``manager_class`` / ``backend_config``) are read directly. VassilMem-private
     fields that used to live at the top level of ``memory:`` in config.yaml
     (pre-abstraction: ``storage_path``, ``max_facts``, ``debounce_seconds``,
     ``model_name``, ``token_counting``, ``staleness_*``, ``consolidation_*``,
@@ -260,7 +269,7 @@ def load_memory_config_from_dict(config_dict: dict) -> None:
     for key in list(config_dict.keys()):
         if key in _SHARED_FIELDS:
             continue
-        if key in _LEGACY_DEERMEM_FIELDS:
+        if key in _LEGACY_VASSILMEM_FIELDS:
             value = config_dict.pop(key)
             if value is None or value == "":
                 continue  # default / empty value, no migration needed
@@ -274,14 +283,14 @@ def load_memory_config_from_dict(config_dict: dict) -> None:
             elif key == "storage_path" and str(value).endswith(".json"):
                 # Pre-abstraction storage_path was a FILE path (absolute = shared
                 # file opting out of per-user; a relative value like the old default
-                # "memory.json" was ignored for per-user). DeerMem now treats it as a
+                # "memory.json" was ignored for per-user). VassilMem now treats it as a
                 # root DIRECTORY. Carrying a file-style value verbatim would be
                 # resolved as a dir and either orphan per-user memory or hit
                 # NotADirectoryError on save. Drop it so the factory's zero-config
                 # runtime_home kicks in (per-user location unchanged:
                 # {base_dir}/users/{uid}/memory.json) and warn the operator.
                 logger.warning(
-                    "Legacy memory.storage_path=%r looks like a file path; DeerMem now "
+                    "Legacy memory.storage_path=%r looks like a file path; VassilMem now "
                     "treats storage_path as a root DIRECTORY (per-user memory under "
                     "{storage_path}/users/{uid}/memory.json). Dropped -- memory now "
                     "lands under the default root (runtime_home). Set "
@@ -295,7 +304,7 @@ def load_memory_config_from_dict(config_dict: dict) -> None:
                 migrated.append(f"{key} -> backend_config.{key}")
         else:
             logger.warning(
-                "Unknown memory config key %r at top level (not a shared field %s nor a known legacy DeerMem field); ignored.",
+                "Unknown memory config key %r at top level (not a shared field %s nor a known legacy VassilMem field); ignored.",
                 key,
                 sorted(_SHARED_FIELDS),
             )

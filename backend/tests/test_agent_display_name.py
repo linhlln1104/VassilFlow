@@ -57,11 +57,11 @@ def test_display_name_rejects_controls(model, codepoint):
 
 
 @pytest.mark.parametrize("model", [AgentConfig, AgentCreateRequest, AgentUpdateRequest])
-@pytest.mark.parametrize("value", ["🦌" * 100, "代码审查助手", "مراجع الكود", "می\u200cروم", "👩‍💻", "e\u0301"])
+@pytest.mark.parametrize("value", ["🦊" * 100, "代码审查助手", "مراجع الكود", "می\u200cروم", "👩‍💻", "e\u0301"])
 def test_display_name_accepts_multilingual_text(model, value):
     assert model(name="reviewer", display_name=f"  {value}  ").display_name == value
     with pytest.raises(ValidationError):
-        model(name="reviewer", display_name="🦌" * 101)
+        model(name="reviewer", display_name="🦊" * 101)
 
 
 @pytest.mark.parametrize("value", ["\u200b" * 3, "\u200c\u200d", "\ufe0f", "\u0301"])

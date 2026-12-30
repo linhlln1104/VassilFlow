@@ -84,7 +84,7 @@ def _present(text: str, canaries: set[str]) -> list[str]:
 
 
 def _observe(messages: list[BaseMessage], canaries: set[str], expected: set[str]) -> dict:
-    from vassilflow.agents.memory.backends.deermem.deermem.core.prompt import _count_tokens
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.prompt import _count_tokens
     from vassilflow.projects.context import is_project_context_message
 
     present = _present("\n".join(str(message.content) for message in messages), canaries)
@@ -106,7 +106,7 @@ def _observe(messages: list[BaseMessage], canaries: set[str], expected: set[str]
 
 def _extract(thread_id: str, instruction: str, *, new_facts: list[dict], removals: list[dict], trace_id: str | None = None) -> bool:
     from vassilflow.agents.memory import get_memory_manager
-    from vassilflow.agents.memory.backends.deermem.deermem.core.paths import DEFAULT_AGENT_BUCKET
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import DEFAULT_AGENT_BUCKET
     from vassilflow.runtime.user_context import DEFAULT_USER_ID
 
     token = _SCRIPTED_UPDATE.set({**_EMPTY_UPDATE, "newFacts": new_facts, "factsToRemove": removals})
@@ -179,7 +179,7 @@ def _scope_isolation(client: TestClient, fixture: dict, project_extraction_metri
 
 
 def _invalidation(client: TestClient, fixture: dict, case: dict) -> dict:
-    from vassilflow.agents.memory.backends.deermem.deermem.core.storage import create_empty_memory
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import create_empty_memory
 
     old = case["old"]
     new = case.get("new")
@@ -223,7 +223,7 @@ def _invalidation(client: TestClient, fixture: dict, case: dict) -> dict:
 
 def _config() -> dict:
     return {
-        # DeerMem uses the first configured model for extraction. Runs
+        # VassilMem uses the first configured model for extraction. Runs
         # explicitly select the recording model so these calls stay separate.
         "models": [{"name": name, "use": f"{__name__}:OfflineModel", "model": name, "temperature": 0, "supports_tool_calling": True} for name in ("extract", "record")],
         "sandbox": {"use": "vassilflow.sandbox.local:LocalSandboxProvider"},

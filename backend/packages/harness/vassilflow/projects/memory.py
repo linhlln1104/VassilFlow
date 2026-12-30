@@ -1,4 +1,4 @@
-"""Bounded, owner-scoped project facts and the host-side DeerMem bridge.
+"""Bounded, owner-scoped project facts and the host-side VassilMem bridge.
 
 The synchronous repository is used on extraction workers and offloaded by
 HTTP routes. A project row lock serializes writes; a separate revision fences
@@ -506,7 +506,7 @@ def get_project_memory_repository() -> ProjectMemoryRepository:
 
 
 def prepare_project_extraction(messages: list, thread_id: str | None, user_id: str | None, *, repo=None):
-    """Host hook: no host dependency is imported by portable DeerMem."""
+    """Host hook: no host dependency is imported by portable VassilMem."""
     if not messages or not thread_id or not user_id:
         return None
     capture = rule_proposals.queued_scope(messages)

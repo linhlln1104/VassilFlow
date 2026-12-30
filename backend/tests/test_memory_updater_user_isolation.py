@@ -2,12 +2,12 @@
 
 from unittest.mock import MagicMock
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater
 
 
 def _updater(storage: MagicMock) -> MemoryUpdater:
-    return MemoryUpdater(DeerMemConfig(), storage, None)
+    return MemoryUpdater(VassilMemConfig(), storage, None)
 
 
 def test_get_memory_data_passes_user_id():

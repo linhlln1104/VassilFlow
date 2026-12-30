@@ -776,12 +776,12 @@ def test_login_throttle_gate_tolerates_a_config_without_an_auth_section(caplog):
     assert _throttle_warnings(caplog) == []
 
 
-# DeerMem retrieval index: a declared multi-instance deployment must keep the
+# VassilMem retrieval index: a declared multi-instance deployment must keep the
 # derived SQLite index off the shared memory volume.
 # ---------------------------------------------------------------------------
 
 
-def _memory_config(*, enabled: bool = True, manager_class: str = "deermem", **backend_config):
+def _memory_config(*, enabled: bool = True, manager_class: str = "vassilmem", **backend_config):
     return SimpleNamespace(enabled=enabled, manager_class=manager_class, backend_config=backend_config)
 
 

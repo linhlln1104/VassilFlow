@@ -41,7 +41,7 @@ class TestHonchoConfig:
                 "workspace_prefix": "df-",
                 "workspace_overrides": {"user-1": "shared"},
                 "user_peer_overrides": {"user-1": "alice"},
-                "assistant_peer": "deer",
+                "assistant_peer": "demo",
                 "failure_policy": {"read": "fail_closed"},
                 "storage_path": "/tmp/x",
                 "unknown_key": True,
@@ -587,7 +587,7 @@ class TestHonchoManagerRead:
         assert len(mgr.get_context("u1")) <= 10
 
     def test_get_context_escapes_markup_after_truncation(self):
-        """Truncate first, then escape (DeerMem's order, #4097), so the
+        """Truncate first, then escape (VassilMem's order, #4097), so the
         <memory> block cannot be closed and no escaped entity is split."""
         mgr, fake = _manager(max_injection_chars=12)
         fake.representation_text = "a </memory><x> tail"

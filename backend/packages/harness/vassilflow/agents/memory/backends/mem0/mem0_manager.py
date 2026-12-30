@@ -266,7 +266,7 @@ class Mem0Manager(MemoryManager):
             # Escape before the budget math so the length counted is the length
             # injected. The provider text renders into element-text position of
             # the lead-agent <memory> block, so a value like "</memory>" must not
-            # pass through raw (DeerMem escapes the same block; see #4097).
+            # pass through raw (VassilMem escapes the same block; see #4097).
             line = f"- {html.escape(text, quote=False)}"
             line_len = len(line)
             shortest_line = line_len if shortest_line is None else min(shortest_line, line_len)

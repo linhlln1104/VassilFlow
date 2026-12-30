@@ -1,6 +1,6 @@
 """The memory layer's judge: pre-screening and signal classification over one batch.
 
-This is the single object the DeerMem updater calls. It exists because the two
+This is the single object the VassilMem updater calls. It exists because the two
 sides must not each assemble their own request (design §2.2, sole authority):
 
 * **Phase A — per-side eligibility.** Each side independently decides whether it
@@ -218,7 +218,7 @@ class MemorySignalCoordinator:
     # --- the judge -------------------------------------------------------
 
     def __call__(self, context: Mapping[str, object]) -> MemoryBatchVerdict:
-        """Hook entry point: DeerMem hands over a plain mapping, not a host type.
+        """Hook entry point: VassilMem hands over a plain mapping, not a host type.
 
         The vendored backend imports no host judging types (it uses the same
         mapping convention as ``extraction_callback``), so this adapts its payload

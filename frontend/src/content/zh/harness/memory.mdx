@@ -33,7 +33,7 @@ import { Callout } from "nextra/components";
 1. **两种模式都会注入**：每次对话开始时，Agent 当前记忆以受控的 token 预算（`max_injection_tokens`）注入到系统提示中。
 2. **中间件模式（默认）**：`MemoryMiddleware` 在每次 Lead Agent 轮次结束后运行，过滤对话、排队后台更新并自动提取新事实。更新通过 `debounce_seconds` 防抖以批量处理快速变化。
 3. **工具模式（实验性）**：VassilFlow 注册 `memory_search`、`memory_get`、`memory_add`、`memory_update`、`memory_delete` 五个工具，并跳过 `MemoryMiddleware`。模型自行决定何时搜索、读取或写入记忆，因此效果取决于模型的工具调用行为。这些显式 CRUD 工具不是被动的陈旧性复核路径；启用工具模式意味着运营方选择由模型主动更新/删除记忆，而不是依赖中间件的陈旧性保护栏。
-4. **按 Agent 划分事实**：默认的 DeerMem 后端将各自定义 Agent 学到的事实保存在各自的事实目录中。同一用户的各 Agent 共用一个记忆文件。
+4. **按 Agent 划分事实**：默认的 VassilMem 后端将各自定义 Agent 学到的事实保存在各自的事实目录中。同一用户的各 Agent 共用一个记忆文件。
 
 在工具模式中，五个 `memory_*` 工具名是保留名。如果 MCP 服务或自定义工具已经使用 `memory_search`、`memory_get`、`memory_add`、`memory_update` 或 `memory_delete`，已有工具会保留该名称，冲突的记忆工具会被跳过并记录告警。
 
@@ -68,7 +68,7 @@ import { Callout } from "nextra/components";
 memory:
   enabled: true
   mode: middleware          # middleware（默认）| tool（模型直接调用 memory_* 工具）
-  manager_class: deermem    # 后端选择：deermem | mem0 | honcho | openviking | noop
+  manager_class: vassilmem    # 后端选择：vassilmem | mem0 | honcho | openviking | noop
   backend_config: {}        # 该后端自己的参数，由后端自行解释
 ```
 
@@ -76,7 +76,7 @@ memory:
 
 | `manager_class` | 类型 | 定位 |
 | --- | --- | --- |
-| `deermem` | 本地（默认） | 自带的完整记忆实现：Markdown 事实存储、摘要、全文检索与事实生命周期管理 |
+| `vassilmem` | 本地（默认） | 自带的完整记忆实现：Markdown 事实存储、摘要、全文检索与事实生命周期管理 |
 | `openviking` | 远程 | 接入独立的 OpenViking 记忆服务器，通过官方 `langchain-openviking` 适配器召回 |
 | `mem0` / `honcho` | 远程 | 接入 Mem0 / Honcho 记忆产品的适配器 |
 | `noop` | 本地 | 空实现：保留记忆调用点但什么都不做 |
@@ -86,11 +86,11 @@ memory:
 - **工具模式要求后端支持搜索**。`mode: tool` 需要 `memory_search` 工具，因此后端必须实现 `search()`；不支持的后端会在启动时直接报错，而不是运行时静默返回空结果。
 - **自定义后端即插即用**。在 `vassilflow/agents/memory/backends/<name>/` 下创建包并暴露 `MANAGER_CLASS = <你的 MemoryManager 子类>`，把 `manager_class` 设为 `<name>` 即可；也支持填点号导入路径（`pkg.mod:Cls`）。
 
-### deermem 是怎么接入的
+### vassilmem 是怎么接入的
 
-deermem 是默认后端，完整实现了契约的全部能力：
+vassilmem 是默认后端，完整实现了契约的全部能力：
 
-- 工厂 `get_memory_manager()` 读取 `manager_class: deermem`，把 `backend_config` 连同一组**宿主钩子**（Langfuse 追踪回调、默认提取 LLM、隐藏消息过滤、提取指标回调）一起传给 `DeerMem.from_config()` 装配实例。
+- 工厂 `get_memory_manager()` 读取 `manager_class: vassilmem`，把 `backend_config` 连同一组**宿主钩子**（Langfuse 追踪回调、默认提取 LLM、隐藏消息过滤、提取指标回调）一起传给 `VassilMem.from_config()` 装配实例。
 - 存储按 `(用户, Agent)` 双维度分桶：`memory.json` 只存共享摘要与修订元数据，每条事实是独立的 Markdown 文件（带 YAML front matter），并维护 SQLite FTS5 全文索引供 `memory_search` 使用。
 - 写入侧由 `MemoryMiddleware` 在每轮结束后调用 `add()` 排队（防抖批量处理），摘要压缩前通过 `add_nowait()` 紧急冲刷，避免被压缩掉的内容丢失。
 - 在此之上提供事实治理能力，全部配置在 `memory.backend_config` 下：陈旧性复核（`staleness_review_enabled`，默认开启），以及按需开启的写侧近重复去重（`fact_dedup_enabled`）、合并巩固（`consolidation_enabled`）、容量淘汰策略（`fact_eviction_policy: hybrid-v1`，默认为 `confidence`）和相关性感知检索（`retrieval_relevance_enabled`）。
@@ -191,14 +191,14 @@ class MyMemoryManager(MemoryManager):
 | 想支持的能力 | 覆盖的方法 | 备注 |
 | --- | --- | --- |
 | 工具模式（`memory_search` 等） | `search()` 并设 `supports_search = True`，另需 `get_memory()` 和下方的事实增删改方法 | 声明与实现的一致性在实例化时强制校验。工具模式不安装 `MemoryMiddleware`，除非设 `requires_passive_writes_in_tool_mode = True`，否则每轮结束后的 `add()` 写入不会发生（摘要压缩前的 `add_nowait()` 冲刷仍会执行，其默认实现会调用 `add()`）；`memory_add` 会先读 `get_memory()` 再调 `create_fact()` |
-| 记忆的查看 / 清空 / 导入 | `get_memory()` / `clear_memory()` / `import_memory()` | 不实现则调用时报“不支持”。返回值须是 DeerMem 的文档结构，Gateway 会把它转成 `MemoryResponse`（`version`、`lastUpdated`、`user`、`history`，以及每条都带 `id` 和 `content` 的 `facts`） |
+| 记忆的查看 / 清空 / 导入 | `get_memory()` / `clear_memory()` / `import_memory()` | 不实现则调用时报“不支持”。返回值须是 VassilMem 的文档结构，Gateway 会把它转成 `MemoryResponse`（`version`、`lastUpdated`、`user`、`history`，以及每条都带 `id` 和 `content` 的 `facts`） |
 | 事实级增删改 | `create_fact()` / `update_fact()` / `delete_fact()` | 工具模式的 `memory_add` / `memory_update` / `memory_delete` 走这里。`create_fact` 返回 `(memory_data, fact_id)`；事实 id 不存在时抛 `KeyError`（HTTP 404） |
 | 缓冲写入 | `add_nowait()` / `shutdown_flush()` / `cancel_by_agent()` | 默认实现只会调用 `add()`、直接报告冲刷完成、什么也不取消；如果你的 `add()` 带缓冲，需要自己覆盖 |
 | 启动预热（建索引、加载编码器等） | `warm()`，返回 `True` / `False` / `None` | `None` 表示无事可做，日志会如实记录“跳过” |
 | 释放连接等外部资源 | `close()` | 优雅停机时调用 |
 | 缓存重载 | `reload_memory()` | 供带缓存的后端在带外修改后刷新 |
 
-DeerMem 的返回结构和常见坑见 `backend/packages/harness/vassilflow/agents/memory/backends/README.md`，`backends/noop/` 是可以直接复制的模板。
+VassilMem 的返回结构和常见坑见 `backend/packages/harness/vassilflow/agents/memory/backends/README.md`，`backends/noop/` 是可以直接复制的模板。
 
 ### 第 3 步：声明失败与冲突语义
 
@@ -230,7 +230,7 @@ memory:
 
 ### 测试约定
 
-后端专属测试遵循命名约定 `backend/tests/test_<backend>_memory_backend.py`，已有 deermem / mem0 / honcho / openviking 的测试可作参考模板。
+后端专属测试遵循命名约定 `backend/tests/test_<backend>_memory_backend.py`，已有 vassilmem / mem0 / honcho / openviking 的测试可作参考模板。
 
 ## 配置
 
@@ -239,15 +239,15 @@ memory:
   enabled: true
   injection_enabled: true
 
-  # 后端选择：deermem（默认）| noop | openviking | 自定义 MemoryManager 子类的点号路径
-  manager_class: deermem
+  # 后端选择：vassilmem（默认）| noop | openviking | 自定义 MemoryManager 子类的点号路径
+  manager_class: vassilmem
 
   # 运行模式：
   #   middleware - 默认；每轮结束后被动后台提取
   #   tool - 实验性；模型直接调用 memory_* 工具
   mode: middleware
 
-  # DeerMem 私有参数必须放在 backend_config 下（而不是顶层），因为它们只属于 DeerMem
+  # VassilMem 私有参数必须放在 backend_config 下（而不是顶层），因为它们只属于 VassilMem
   # ——换一个后端时，由该后端自行解释自己的 backend_config。写在顶层的旧字段会在加载时
   # 被自动迁移进 backend_config，并合并打一条 WARNING；而以 .json 结尾的旧式文件路径
   # storage_path 会被直接丢弃（详见 vassilflow/config/memory_config.py）。
@@ -289,7 +289,7 @@ VassilFlow 按用户划分记忆文件，按 Agent 划分事实目录：
 - **按用户记忆**：`{base_dir}/users/{user_id}/memory.json`，存放该用户跨任务的摘要。`agent_name` 不会切换到另一个记忆文件。
 - **按 Agent 事实**：`{base_dir}/users/{user_id}/agents/{agent_name}/facts/`，与同一用户的记忆文件并列存放，使各 Agent 学到的事实相互独立。`{agent_name}` 这一段会被转为小写，且仅允许 `A-Z`、`a-z`、`0-9` 和 `-`。
 
-不带 `user_id` 的调用方会退回未分用户的遗留根 `{base_dir}/memory.json`（见 `deermem/core/paths.py` 的 `Legacy: no user_id` 分支）。
+不带 `user_id` 的调用方会退回未分用户的遗留根 `{base_dir}/memory.json`（见 `vassilmem/core/paths.py` 的 `Legacy: no user_id` 分支）。
 
 `MemoryMiddleware` 根据请求配置中的活跃 `agent_name` 选择读取哪个 Agent 的 facts 目录。
 
@@ -303,13 +303,13 @@ VassilFlow 按用户划分记忆文件，按 Agent 划分事实目录：
 - 按用户记忆：`backend/.vassilflow/users/{user_id}/memory.json`
 - 按 Agent 事实：`backend/.vassilflow/users/{user_id}/agents/{agent_name}/facts/`
 
-你可以用 `memory.backend_config.storage_path` 更改这个根目录，且它的值必须是**目录**：绝对路径即该根目录，相对路径相对于宿主状态目录解析，留空则保持默认。以文件形态给出的旧写法（`storage_path: memory.json`）会被 `vassilflow/config/memory_config.py` 打一条 WARNING 后丢弃；指向已存在文件的值会让 `DeerMemConfig` 在构造时直接抛错。
+你可以用 `memory.backend_config.storage_path` 更改这个根目录，且它的值必须是**目录**：绝对路径即该根目录，相对路径相对于宿主状态目录解析，留空则保持默认。以文件形态给出的旧写法（`storage_path: memory.json`）会被 `vassilflow/config/memory_config.py` 打一条 WARNING 后丢弃；指向已存在文件的值会让 `VassilMemConfig` 在构造时直接抛错。
 
 ## 自定义存储后端
 
-> 这一节说的是**替换 DeerMem 内部的存储层**（更轻量，只换“存哪”）。如果想接入一个完全独立的记忆系统，请看上面的[「实现自己的记忆后端」](#实现自己的记忆后端)。
+> 这一节说的是**替换 VassilMem 内部的存储层**（更轻量，只换“存哪”）。如果想接入一个完全独立的记忆系统，请看上面的[「实现自己的记忆后端」](#实现自己的记忆后端)。
 
-`storage_class` 字段允许你用自定义实现替换默认的基于文件的存储。任何继承 `MemoryStorage`（位于 `vassilflow.agents.memory.backends.deermem.deermem.core.storage`）并实现 `load()`、`reload()` 和 `save()` 方法的类都可以使用：
+`storage_class` 字段允许你用自定义实现替换默认的基于文件的存储。任何继承 `MemoryStorage`（位于 `vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage`）并实现 `load()`、`reload()` 和 `save()` 方法的类都可以使用：
 
 ```yaml
 memory:
@@ -325,7 +325,7 @@ memory:
 ValueError: backend_config.storage_class='mypackage.storage.NotThere' failed to load: No module named 'mypackage'. Refusing to silently fall back because memory is persistent state.
 ```
 
-由于 storage 在 `model_post_init()` 中装配，这个错误会以 pydantic 的 `ValidationError` 形式从 `DeerMem` 构造函数冒出来。
+由于 storage 在 `model_post_init()` 中装配，这个错误会以 pydantic 的 `ValidationError` 形式从 `VassilMem` 构造函数冒出来。
 
 ## 禁用记忆
 

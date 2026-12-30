@@ -1,10 +1,10 @@
 """Tests for the memory consolidation feature in the memory updater.
 
 Ported from upstream commit 90976426 (feat(memory): add memory consolidation)
-and adapted to the self-contained DeerMem DI structure:
+and adapted to the self-contained VassilMem DI structure:
 
-- Config lives on ``DeerMemConfig`` (not the shared ``MemoryConfig``); the
-  ``_memory_config`` helper builds a ``DeerMemConfig`` and sets overrides via
+- Config lives on ``VassilMemConfig`` (not the shared ``MemoryConfig``); the
+  ``_memory_config`` helper builds a ``VassilMemConfig`` and sets overrides via
   ``setattr`` (so test-only values outside the production bounds, e.g.
   ``max_facts=3`` to exercise trim ordering, are accepted without validation
   rejection).
@@ -24,8 +24,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import (
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import (
     MemoryUpdater,
     _build_consolidation_section,
     _normalize_memory_update_data,
@@ -42,13 +42,13 @@ _DURABLE_USER_CLASSIFICATION = {
 }
 
 
-def _memory_config(**overrides: object) -> DeerMemConfig:
-    """Build a DeerMemConfig with test overrides (validation bypassed via setattr).
+def _memory_config(**overrides: object) -> VassilMemConfig:
+    """Build a VassilMemConfig with test overrides (validation bypassed via setattr).
 
-    ``enabled`` is a host-shared MemoryConfig field (not on DeerMemConfig) and is
+    ``enabled`` is a host-shared MemoryConfig field (not on VassilMemConfig) and is
     not read by ``_prepare_update_prompt`` in the DI layout, so it is dropped.
     """
-    config = DeerMemConfig()
+    config = VassilMemConfig()
     for key, value in overrides.items():
         if key == "enabled":
             continue
@@ -828,7 +828,7 @@ class TestReviewerFindings:
 
     def test_consolidation_enabled_defaults_to_false(self):
         """Finding 1: consolidation is opt-in - default must be False to avoid lossy mutations on first deploy."""
-        assert DeerMemConfig().consolidation_enabled is False
+        assert VassilMemConfig().consolidation_enabled is False
 
     def test_null_confidence_renders_consistently_with_cap(self):
         """Finding 2: a fact with confidence=None must show the same value in the prompt as in the confidence cap."""

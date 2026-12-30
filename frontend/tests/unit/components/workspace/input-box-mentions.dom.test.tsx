@@ -1435,23 +1435,23 @@ describe("background worker mentions", () => {
       rs.fn(),
       {},
       true,
-      [worker("review", "Review稿 🦌", "cancelled")],
+      [worker("review", "Review稿 🦊", "cancelled")],
     );
     enterMention(container, "Continue @rev");
     fireEvent.click(
-      screen.getByRole("option", { name: "Review稿 🦌 Cancelled" }),
+      screen.getByRole("option", { name: "Review稿 🦊 Cancelled" }),
     );
     const chip = screen.getByTestId("worker-reference-chip");
     expect(chip.getAttribute("contenteditable")).toBe("false");
     expect(chip.dataset.referenceKind).toBe("worker");
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
-    expect(submit.mock.calls[0]![0].text).toBe("Continue @Review稿 🦌 ");
+    expect(submit.mock.calls[0]![0].text).toBe("Continue @Review稿 🦊 ");
     expect(submit.mock.calls[0]![1].additionalKwargs.worker_references).toEqual(
       [
         {
           task_id: "review",
-          title: "Review稿 🦌",
+          title: "Review稿 🦊",
           worker_thread_id: "coord-worker-review",
           mention_spans: [{ start: 9, end: 20 }],
         },
@@ -1460,7 +1460,7 @@ describe("background worker mentions", () => {
   });
 
   it("keeps the original draft if Input Polish drops a single worker placeholder", async () => {
-    const token = referenceToken("worker", "review", "Review稿 🦌");
+    const token = referenceToken("worker", "review", "Review稿 🦊");
     const draft = `Continue ${token} now`;
     saveDraft("polish-worker", draft);
     const failed = rs.spyOn(toast, "error");
@@ -1469,7 +1469,7 @@ describe("background worker mentions", () => {
       changed: true,
     });
     renderComposer("polish-worker", rs.fn(), rs.fn(), {}, false, [
-      worker("review", "Review稿 🦌"),
+      worker("review", "Review稿 🦊"),
     ]);
     fireEvent.click(screen.getByTestId("polish-input-button"));
     await waitFor(() =>

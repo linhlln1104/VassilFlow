@@ -23,8 +23,8 @@ Instead of bundling media binaries onto the Gateway host or hardcoding vendor lo
 | --- | --- | --- |
 | **Planning & Research** | VassilFlow 2.0 Lead Agent (`dola-seed-2.1-turbo`) | Plans milestones, runs Deep Research into `/mnt/user-data/outputs/*.md`, authors director prompts in `/mnt/user-data/workspace/*.txt`, and verifies generated outputs |
 | **Director Skill** | `skills/public/video-generation` | Provides commercial short-film templates (`templates/commercial-short-ad.md`), deterministic prompt linting (`scripts/preflight.py`), rendering (`scripts/generate.py`), and FFmpeg stitching (`scripts/stitch.sh`) |
-| **Unified Multimodal API** | [BytePlus Agent Plan](https://www.byteplus.com/en/activity/agentplan?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow) | Powers LLM planning (`dola-seed-2.1-turbo`), reference keyframes (`dola-seedream-5.0-pro` / `5.5`), and native-audio video rendering (`dreamina-seedance-2.5` / `dreamina-seedance-2.5-flash`, `4`–`30`s per clip) through one OpenAI-compatible endpoint (`https://ark.ap-southeast.bytepluses.com/api/plan/v3`) and `$BYTEPLUS_AGENTPLAN_API_KEY` |
-| **Isolated Cloud Execution** | [BytePlus veFaaS Sandbox](https://www.byteplus.com/en/product/vefaas?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow) | Executes bash, `preflight.py`, `generate.py`, and `ffmpeg` assembly inside serverless `all-in-one-sandbox` containers managed by `VeFaaSSandboxProvider` (SigV4 control plane + `AioSandbox` HTTP data plane) |
+| **Unified Multimodal API** | [BytePlus Agent Plan](https://www.byteplus.com/en/activity/agentplan) | Powers LLM planning (`dola-seed-2.1-turbo`), reference keyframes (`dola-seedream-5.0-pro` / `5.5`), and native-audio video rendering (`dreamina-seedance-2.5` / `dreamina-seedance-2.5-flash`, `4`–`30`s per clip) through one OpenAI-compatible endpoint (`https://ark.ap-southeast.bytepluses.com/api/plan/v3`) and `$BYTEPLUS_AGENTPLAN_API_KEY` |
+| **Isolated Cloud Execution** | [BytePlus veFaaS Sandbox](https://www.byteplus.com/en/product/vefaas) | Executes bash, `preflight.py`, `generate.py`, and `ffmpeg` assembly inside serverless `all-in-one-sandbox` containers managed by `VeFaaSSandboxProvider` (SigV4 control plane + `AioSandbox` HTTP data plane) |
 
 Because everything runs through `VeFaaSSandboxProvider`, media dependencies (`ffmpeg`, Python runtimes, and video downloads) stay off the VassilFlow Gateway host, while the Lead Agent sees the standard `/mnt/user-data/uploads`, `/mnt/user-data/workspace`, and `/mnt/user-data/outputs` layout.
 
@@ -65,7 +65,7 @@ We validated the full autonomous pipeline — no manual script editing, no local
 
 ## Production Lessons & Upstream Fixes
 
-Running real multi-minute research and video generation jobs inside serverless cloud sandboxes immediately surfaced control-plane edge cases that synthetic unit tests miss. During verification, we fixed three live `VeFaaSSandboxProvider` issues upstream in [PR #8984](https://github.com/linhlln1104/VassilFlow/pull/8984):
+Running real multi-minute research and video generation jobs inside serverless cloud sandboxes immediately surfaced control-plane edge cases that synthetic unit tests miss. During verification, we fixed three live `VeFaaSSandboxProvider` issues upstream in PR #8984:
 
 1. **Handling `Ready` alongside `Running`**: veFaaS `DescribeSandbox` can report `Ready` for a live sandbox instance; polling now accepts both `Running` and `Ready` cleanly instead of timing out healthy instances.
 2. **Idempotent `ResourceNotFound` handling during teardown**: Treating `ResourceNotFound` / not-found control-plane errors as clean absence prevents release and reconciliation loops from treating already-reaped instances as failure states.

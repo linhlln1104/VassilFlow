@@ -393,7 +393,7 @@ def _validate_agent_storage(config: AppConfig) -> None:
     ``agent_storage.backend: db`` needs a durable, shared SQL database — a
     ``memory`` database is per-process, so custom-agent and managed-subagent
     definitions would silently diverge across nodes (and there is no SQL URL
-    to open). Mirrors deermem's create_storage fail-fast and the multi-worker
+    to open). Mirrors vassilmem's create_storage fail-fast and the multi-worker
     gate above.
 
     Also warns when a multi-worker Postgres deployment leaves agent storage on
@@ -501,9 +501,9 @@ def _validate_login_throttle_storage(config: AppConfig) -> None:
 
 
 def _validate_memory_retrieval_index(config: AppConfig) -> None:
-    """Warn when a declared multi-instance deployment keeps DeerMem's retrieval index on the shared memory volume.
+    """Warn when a declared multi-instance deployment keeps VassilMem's retrieval index on the shared memory volume.
 
-    DeerMem's derived FTS5 index is one SQLite database in WAL mode. When
+    VassilMem's derived FTS5 index is one SQLite database in WAL mode. When
     ``storage_path`` sits on the home volume several Gateway instances share,
     the default ``{storage_path}/.retrieval`` makes every instance open that
     same file over a network filesystem (where SQLite documents WAL as
@@ -519,20 +519,20 @@ def _validate_memory_retrieval_index(config: AppConfig) -> None:
     if declaration is None:
         return
     memory = getattr(config, "memory", None)
-    if memory is None or not getattr(memory, "enabled", False) or getattr(memory, "manager_class", "deermem") != "deermem":
+    if memory is None or not getattr(memory, "enabled", False) or getattr(memory, "manager_class", "vassilmem") != "vassilmem":
         return
     backend_config = dict(getattr(memory, "backend_config", None) or {})
     if backend_config.get("retrieval_adapter", "fts5") != "fts5":
         return  # disabled, or a custom RetrievalPort factory that owns its own storage
-    from vassilflow.agents.memory.backends.deermem.deermem.core.paths import retrieval_index_directory
-    from vassilflow.agents.memory.manager import resolve_deermem_storage_path
+    from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.paths import retrieval_index_directory
+    from vassilflow.agents.memory.manager import resolve_vassilmem_storage_path
 
-    storage_path = resolve_deermem_storage_path(backend_config)
+    storage_path = resolve_vassilmem_storage_path(backend_config)
     index_dir = retrieval_index_directory(storage_path, backend_config.get("retrieval_index_path"))
     if index_dir is None or not Path(index_dir).resolve().is_relative_to(Path(storage_path).resolve()):
         return
     logger.warning(
-        "%s but the DeerMem retrieval index at %s is inside memory storage_path %s: every Gateway instance opens the same "
+        "%s but the VassilMem retrieval index at %s is inside memory storage_path %s: every Gateway instance opens the same "
         "SQLite WAL index over the shared memory volume, rebuilds it under its peers at startup and deletes it from under them "
         "on corruption recovery. Set memory.backend_config.retrieval_index_path to an instance-local directory (the Helm chart "
         "mounts an emptyDir at /var/lib/vassilflow/memory-index).",
@@ -917,7 +917,7 @@ async def langgraph_runtime(app: FastAPI, startup_config: AppConfig) -> AsyncGen
     # keeps them in the shared ``channel_thread_bindings`` table for every
     # sqlite/postgres database, and the gate above already refuses a memory
     # database -- the only JSON-file case -- under any multi-process signal.
-    # Warn when a declared multi-instance deployment shares DeerMem's SQLite
+    # Warn when a declared multi-instance deployment shares VassilMem's SQLite
     # retrieval index across instances through the memory volume.
     _validate_memory_retrieval_index(startup_config)
 

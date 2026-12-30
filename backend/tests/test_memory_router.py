@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.gateway.routers import memory
 from vassilflow.agents.memory import MemoryConflictError, MemoryCorruptionError
-from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
+from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
 from vassilflow.config.app_config import AppConfig
 from vassilflow.config.memory_config import MemoryConfig
 
@@ -118,7 +118,7 @@ def test_import_memory_route_returns_imported_memory() -> None:
 def test_import_route_without_agent_name_persists_default_bucket_markdown(tmp_path) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     imported_memory = _sample_memory(
         facts=[
             {
@@ -150,7 +150,7 @@ def test_import_route_without_agent_name_persists_default_bucket_markdown(tmp_pa
 def test_import_route_restores_edited_fact_from_backup(tmp_path, agent_name: str | None, backup_revision: object) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     params = {"agent_name": agent_name} if agent_name else {}
     try:
         with (
@@ -190,7 +190,7 @@ def test_import_route_restores_edited_fact_from_backup(tmp_path, agent_name: str
 def test_import_route_rejects_invalid_revision_without_replacing_memory(tmp_path, agent_name: str | None, existing_id: bool, revision: object) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     params = {"agent_name": agent_name} if agent_name else {}
     try:
         with (
@@ -227,7 +227,7 @@ def test_import_route_rejects_invalid_revision_without_replacing_memory(tmp_path
 def test_import_requires_explicit_facts_to_replace_saved_memory(tmp_path, agent_name: str | None) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     params = {"agent_name": agent_name} if agent_name else {}
     try:
         with (
@@ -258,7 +258,7 @@ def test_import_requires_explicit_facts_to_replace_saved_memory(tmp_path, agent_
 def test_import_reports_duplicate_fact_ids_without_replacing_memory(tmp_path, agent_name: str | None, changed_first: bool) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path), "token_counting": "char"})
     params = {"agent_name": agent_name} if agent_name else {}
     try:
         with (
@@ -438,7 +438,7 @@ def test_scoped_import_and_clear_preserve_requested_agent_name() -> None:
 def test_scoped_fact_import_preserves_shared_summaries(tmp_path) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     shared_memory = _sample_memory()
     shared_memory["user"]["workContext"] = {
         "summary": "Shared work context",
@@ -482,7 +482,7 @@ def test_scoped_fact_import_preserves_shared_summaries(tmp_path) -> None:
 def test_scoped_import_export_and_clear_are_isolated_between_agent_buckets(tmp_path) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     agent_a = _sample_memory(
         facts=[
             {
@@ -683,7 +683,7 @@ def test_settings_fact_crud_without_agent_name_uses_default_agent(tmp_path) -> N
         ]
     )
     memory_path.write_text(json.dumps(legacy), encoding="utf-8")
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
 
     with (
         patch("app.gateway.routers.memory.get_memory_manager", return_value=manager),
@@ -726,7 +726,7 @@ def test_scoped_fact_mutation_does_not_cross_agent_bucket_with_same_fact_id(
 ) -> None:
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     shared_id = "fact_01HZZZZZZZZZZZZZZZZZZZZZZZ"
     agent_a = _sample_memory(
         facts=[
@@ -1095,7 +1095,7 @@ def test_reload_memory_route_returns_501_when_read_also_unsupported() -> None:
 
 
 def test_import_blank_fact_returns_400_without_replacing_saved_memory(tmp_path):
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     before = manager.import_memory(_sample_memory(facts=[{"id": "keep", "content": "Saved preference"}]), user_id="alice")
     payload = _sample_memory(facts=[{**before["facts"][0], "content": "   "}])
     app = make_authed_test_app()
@@ -1117,7 +1117,7 @@ def test_import_blank_fact_returns_400_without_replacing_saved_memory(tmp_path):
 def test_create_fact_rejects_windows_reserved_agent_name(tmp_path, agent_name):
     """An agent scope is a directory under ``agents/``, so a device name cannot be written.
 
-    ``AGENT_NAME_PATTERN`` admits ``NUL``/``CON``/``COM1``. DeerMem resolves the
+    ``AGENT_NAME_PATTERN`` admits ``NUL``/``CON``/``COM1``. VassilMem resolves the
     scope to ``{storage}/users/{uid}/agents/{name}/facts`` and creates it on the
     first write; on Windows that path never appears and the write raises
     ``FileNotFoundError``, which the endpoint's ``OSError`` branch turned into
@@ -1125,7 +1125,7 @@ def test_create_fact_rejects_windows_reserved_agent_name(tmp_path, agent_name):
     """
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     with (
         patch("app.gateway.routers.memory.get_memory_manager", return_value=manager),
         patch("app.gateway.routers.memory.get_effective_user_id", return_value="alice"),
@@ -1142,7 +1142,7 @@ def test_import_rejects_windows_reserved_agent_name(tmp_path, agent_name):
     """The import path creates the same scope directory and needs the same guard."""
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     fact = {
         "id": "fact-reserved",
         "content": "Agent-scoped import",
@@ -1170,7 +1170,7 @@ def test_read_routes_keep_working_for_windows_reserved_agent_name(tmp_path):
     """
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     with (
         patch("app.gateway.routers.memory.get_memory_manager", return_value=manager),
         patch("app.gateway.routers.memory.get_effective_user_id", return_value="alice"),
@@ -1191,7 +1191,7 @@ def test_clear_route_keeps_working_for_windows_reserved_agent_name(tmp_path):
     """
     app = make_authed_test_app()
     app.include_router(memory.router)
-    manager = DeerMem(backend_config={"storage_path": str(tmp_path)})
+    manager = VassilMem(backend_config={"storage_path": str(tmp_path)})
     with (
         patch("app.gateway.routers.memory.get_memory_manager", return_value=manager),
         patch("app.gateway.routers.memory.get_effective_user_id", return_value="alice"),

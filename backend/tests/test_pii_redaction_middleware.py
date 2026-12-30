@@ -9,9 +9,7 @@ messages, the tool-boundary allowlist, and the pinned detector registry.
 import os
 import random
 import re
-from statistics import median
 from time import perf_counter, process_time
-from timeit import Timer
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
@@ -168,27 +166,16 @@ class TestDetectors:
         # Windows advances CPU time in steps of about 15 ms, too coarse here.
         clock = perf_counter if os.name == "nt" else process_time
 
-        def redaction_timer(size):
-            payload = make_payload(size)
-            return Timer(lambda: redact_text(payload, _PII_CFG), timer=clock)
+        def elapsed(payload):
+            start = clock()
+            redact_text(payload, _PII_CFG)
+            return clock() - start
 
-        def batch_size(timer: Timer) -> int:
-            # Keep autorange's 1-2-5 progression. A 25 ms CPU sample resolves
-            # the gap between linear and quadratic growth without spending
-            # the default 200 ms on every batch of the smaller input.
-            scale = 1
-            while True:
-                for count in (scale, 2 * scale, 5 * scale):
-                    if timer.timeit(count) >= 0.025:
-                        return count
-                scale *= 10
-
-        small_timer = redaction_timer(32768)
-        large_timer = redaction_timer(65536)
-        # Interleave the two sizes with the same repeat count to limit drift.
-        repeats = batch_size(small_timer)
-        samples = [(small_timer.timeit(repeats), large_timer.timeit(repeats)) for _ in range(3)]
-        small_elapsed, large_elapsed = (median(times) / repeats for times in zip(*samples))
+        # A busy machine only ever adds to a time, so the fastest of many short
+        # single runs is the closest to the work itself. Longer batches would be
+        # interrupted more often for the larger input than for the smaller one.
+        small, large = make_payload(32768), make_payload(65536)
+        small_elapsed, large_elapsed = (min(times) for times in zip(*((elapsed(small), elapsed(large)) for _ in range(40))))
 
         assert small_elapsed < 1.0, f"redaction took {small_elapsed:.2f}s"
         assert large_elapsed / small_elapsed < 3, f"redaction looks superlinear: 32K took {small_elapsed:.4f}s, 64K took {large_elapsed:.4f}s"

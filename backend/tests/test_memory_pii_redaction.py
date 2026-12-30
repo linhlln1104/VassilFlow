@@ -184,7 +184,7 @@ def test_tool_call_args_redacted(monkeypatch):
 
 
 def test_non_text_block_text_field_redacted(monkeypatch):
-    # DeerMem's format_conversation_for_update reads the "text" value of any
+    # VassilMem's format_conversation_for_update reads the "text" value of any
     # dict block, not only type=="text" — the helper must follow.
     mw, manager = _middleware(PiiRedactionConfig(enabled=True, token_secret=_TOKEN_SECRET))
     call = _run(mw, manager, monkeypatch, [HumanMessage([{"type": "custom_card", "text": "alice@example.com"}])])
@@ -261,7 +261,7 @@ def _human_input_response(value: str) -> dict:
 
 def test_human_input_response_value_redacted(monkeypatch):
     # Review round 13 on #5577: clarification replies keep the raw user answer
-    # in additional_kwargs.human_input_response.value (DeerMem reads that
+    # in additional_kwargs.human_input_response.value (VassilMem reads that
     # mapping), so the queued copy must redact the value while preserving the
     # protocol fields. The same message also carries original_user_content —
     # both rewrites must survive in one merged additional_kwargs update.

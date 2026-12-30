@@ -1,6 +1,6 @@
 """Tests for the deterministic near-duplicate fact gate (issue #5252).
 
-The gate is opt-in via DeerMem-private config (``fact_dedup_enabled``) and
+The gate is opt-in via VassilMem-private config (``fact_dedup_enabled``) and
 must never change the default behavior. A proposed NEW fact whose bounded
 token-Jaccard similarity to an existing fact in the same user/agent scope
 AND category reaches ``fact_dedup_similarity_threshold`` merges into that
@@ -19,9 +19,9 @@ import logging
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core.storage import MemoryStorage
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import MemoryUpdater, _fact_content_similarity, _fact_content_tokens
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.storage import MemoryStorage
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import MemoryUpdater, _fact_content_similarity, _fact_content_tokens
 
 
 def _memory(facts: list[dict[str, object]] | None = None) -> dict[str, object]:
@@ -59,7 +59,7 @@ class _Storage(MemoryStorage):
 
 
 def _updater(**config_overrides: object) -> MemoryUpdater:
-    config = DeerMemConfig()
+    config = VassilMemConfig()
     for key, value in config_overrides.items():
         setattr(config, key, value)
     return MemoryUpdater(config, _Storage(), llm=None)
@@ -201,12 +201,12 @@ class TestFactDedupGate:
 
 class TestFactDedupConfig:
     def test_defaults_keep_legacy_behavior(self):
-        config = DeerMemConfig()
+        config = VassilMemConfig()
         assert config.fact_dedup_enabled is False
         assert config.fact_dedup_similarity_threshold == 0.7
 
     def test_backend_config_accepts_new_knobs(self):
-        config = DeerMemConfig.from_backend_config(
+        config = VassilMemConfig.from_backend_config(
             {
                 "fact_dedup_enabled": True,
                 "fact_dedup_similarity_threshold": 0.8,

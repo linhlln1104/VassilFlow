@@ -695,7 +695,7 @@ class TestToolOutputSynopsis:
         assert "def main" in synopsis.notable_items
 
     def test_yaml_synopsis_extracts_top_level_keys(self):
-        content = "name: deer\nsettings:\n  enabled: true\n  retries: 3\nitems:\n  - alpha\n"
+        content = "name: demo\nsettings:\n  enabled: true\n  retries: 3\nitems:\n  - alpha\n"
         synopsis = build_tool_output_synopsis(content, tool_name="config")
         assert synopsis.kind == "yaml"
         assert "Top-level keys: name, settings, items" in synopsis.summary

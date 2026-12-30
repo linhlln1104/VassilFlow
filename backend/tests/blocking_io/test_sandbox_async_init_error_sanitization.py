@@ -303,8 +303,8 @@ async def test_async_write_and_replace_readonly_guard_stays_off_event_loop_with_
         _clear_skills_cache()
         assert await sandbox_tools._write_file_tool_async(runtime, "/mnt/user-data/workspace/note.txt", "hello world") == "OK"
         _clear_skills_cache()
-        assert await sandbox_tools._str_replace_tool_async(runtime, "/mnt/user-data/workspace/note.txt", "world", "deer") == "OK"
-        assert remote_sandbox.files["/mnt/user-data/workspace/note.txt"] == "hello deer"
+        assert await sandbox_tools._str_replace_tool_async(runtime, "/mnt/user-data/workspace/note.txt", "world", "demo") == "OK"
+        assert remote_sandbox.files["/mnt/user-data/workspace/note.txt"] == "hello demo"
 
         remote_sandbox.files[batch_path] = "value = (1)\n"
         batch_args = {"path": batch_path, "edits": [{"old_str": "(", "new_str": "["}, {"old_str": ")", "new_str": "]"}]}

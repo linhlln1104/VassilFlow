@@ -11,8 +11,8 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from support.scaling import LINEAR_LIMIT, growth
 
-from vassilflow.agents.memory.backends.deermem.deermem.core.message_processing import detect_correction, detect_reinforcement, filter_messages_for_memory
-from vassilflow.agents.memory.backends.deermem.deermem.core.updater import _strip_upload_mentions_from_memory
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.message_processing import detect_correction, detect_reinforcement, filter_messages_for_memory
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core.updater import _strip_upload_mentions_from_memory
 
 # ---------------------------------------------------------------------------
 # Helpers

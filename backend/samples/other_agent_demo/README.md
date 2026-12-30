@@ -1,20 +1,20 @@
-# DeerMem portability demo (other-agent integration)
+# VassilMem portability demo (other-agent integration)
 
-`backends/deermem/` is a **self-contained, portable** memory backend. It has
+`backends/vassilmem/` is a **self-contained, portable** memory backend. It has
 exactly **one** `from vassilflow` line -- the ABC contract
-(`from vassilflow.agents.memory.manager import MemoryManager` in `deer_mem.py`).
+(`from vassilflow.agents.memory.manager import MemoryManager` in `vassil_mem.py`).
 Everything else is relative imports within the folder. So another agent can
-adopt DeerMem in three steps, with **zero vassilflow code**.
+adopt VassilMem in three steps, with **zero vassilflow code**.
 
 ## Three steps
 
 1. **Vendor the host contract** -- copy `agents/memory/manager.py` (the `MemoryManager`
    ABC + `get_memory_manager()` factory + `_scan_backends()`) into your agent's
    tree. It is small and host-neutral (9 abstract methods + a drop-in factory).
-   (A minimal ABC is enough if you instantiate `DeerMem` directly.)
+   (A minimal ABC is enough if you instantiate `VassilMem` directly.)
 
-2. **Drop the backend** -- copy the `backends/deermem/` folder into your agent's
-   `backends/`. Change exactly **one line** in `deer_mem.py`:
+2. **Drop the backend** -- copy the `backends/vassilmem/` folder into your agent's
+   `backends/`. Change exactly **one line** in `vassil_mem.py`:
    ```python
    # from
    from vassilflow.agents.memory.manager import MemoryManager
@@ -23,27 +23,27 @@ adopt DeerMem in three steps, with **zero vassilflow code**.
    ```
    Nothing else in the folder needs editing (all other imports are relative).
 
-3. **Configure** -- drop a `deermem_manager.yaml` (see below) and call
-   `get_memory_manager()` (or construct `DeerMem(backend_config=...)` directly).
+3. **Configure** -- drop a `vassilmem_manager.yaml` (see below) and call
+   `get_memory_manager()` (or construct `VassilMem(backend_config=...)` directly).
 
-DeerMem runs with **zero `backend_config`** (defaults: storage at
-`$DEERMEM_DATA_DIR` / `~/.deermem/`, no LLM so non-LLM ops work; set `model` to
-enable memory extraction). See `deermem_manager.yaml`.
+VassilMem runs with **zero `backend_config`** (defaults: storage at
+`$VASSILMEM_DATA_DIR` / `~/.vassilmem/`, no LLM so non-LLM ops work; set `model` to
+enable memory extraction). See `vassilmem_manager.yaml`.
 
 ## Proof
 
-`tests/test_deermem_self_contained.py::test_portability_vendor_to_other_agent`
-copies `backends/deermem/` into a temp package, repoints the one ABC import to
+`tests/test_vassilmem_self_contained.py::test_portability_vendor_to_other_agent`
+copies `backends/vassilmem/` into a temp package, repoints the one ABC import to
 a minimal vendored `manager.py`, imports it, and runs an `import_memory` ->
 `get_context` round-trip -- with **zero vassilflow dependency at runtime**.
 
 ## Sample config
 
-`deermem_manager.yaml`:
+`vassilmem_manager.yaml`:
 ```yaml
-manager_class: deermem
+manager_class: vassilmem
 backend_config:
-  storage_path: ~/.myagent/memory      # empty = $DEERMEM_DATA_DIR / ~/.deermem/
+  storage_path: ~/.myagent/memory      # empty = $VASSILMEM_DATA_DIR / ~/.vassilmem/
   model:                               # memory-update LLM (empty = no LLM)
     provider: openai                   # any langchain init_chat_model provider
     model: gpt-4o-mini

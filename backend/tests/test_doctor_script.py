@@ -150,7 +150,7 @@ class TestMemoryBackendConfigCheck:
             )
         )
 
-    def test_stale_deermem_field_fails_and_names_the_key(self, doctor):
+    def test_stale_vassilmem_field_fails_and_names_the_key(self, doctor):
         result = doctor._check_memory_backend_config(self._config("openviking", {"debounce_seconds": 30}))
 
         assert result.status == "fail"
@@ -164,7 +164,7 @@ class TestMemoryBackendConfigCheck:
         assert doctor._check_memory_backend_config(config).status == "ok"
 
     def test_other_backends_are_skipped(self, doctor):
-        result = doctor._check_memory_backend_config(self._config("deermem", {"debounce_seconds": 30}))
+        result = doctor._check_memory_backend_config(self._config("vassilmem", {"debounce_seconds": 30}))
 
         assert result.status == "skip"
 

@@ -1,4 +1,4 @@
-"""Shadow evaluation of the memory pre-screen (Jev) from DeerMem extraction records.
+"""Shadow evaluation of the memory pre-screen (Jev) from VassilMem extraction records.
 
 This is the pre-``enforce`` evidence for ``TypeSafeMemoryPrescreen``: the gates
 documented in ``backend/docs/MEMORY_IMPROVEMENTS.md`` ("Before ``enforce``") and in
@@ -6,7 +6,7 @@ documented in ``backend/docs/MEMORY_IMPROVEMENTS.md`` ("Before ``enforce``") and
 test: in ``mode: shadow`` the extraction call always runs, so every pre-screen
 verdict comes with free ground truth — that same batch's extraction outcome. The
 script makes no network call, reads no credential and prints none; its input is a
-JSONL of DeerMem ``extraction_callback`` payloads, one per line.
+JSONL of VassilMem ``extraction_callback`` payloads, one per line.
 
 What one line must contain (the payload the host already emits)
 ----------------------------------------------------------------
@@ -23,7 +23,7 @@ Fields the collector must add (absent from the production payload today)
 -----------------------------------------------------------------------
 
 * ``trivial_only`` (bool) — an external evaluation label that all turns in the
-  batch are trivial under the collector's documented criteria. DeerMem does not
+  batch are trivial under the collector's documented criteria. VassilMem does not
   emit this field or compute a triviality filter. The mandatory no-network
   baseline cannot be computed without the label; coverage is reported instead
   of assumed.
@@ -941,9 +941,9 @@ def build_report(
             "note": "A censored sample has no outcome to score; it is counted and reported, never dropped.",
         },
         "collector_contract": {
-            "from the DeerMem extraction_callback payload": "prescreen.{mode,verdict,probability,skip_threshold,model,cached,digest,signals,message_count,batch_chars,duration_ms,fallback_reason}, success, token_usage, mutations_accepted",
+            "from the VassilMem extraction_callback payload": "prescreen.{mode,verdict,probability,skip_threshold,model,cached,digest,signals,message_count,batch_chars,duration_ms,fallback_reason}, success, token_usage, mutations_accepted",
             "must be added by the collector": {
-                "trivial_only": "bool - external evaluation label that every turn is trivial under the collector's documented criteria; not emitted by DeerMem; required for the no-network baseline",
+                "trivial_only": "bool - external evaluation label that every turn is trivial under the collector's documented criteria; not emitted by VassilMem; required for the no-network baseline",
                 "reviewed": "bool - a human reviewed this skip verdict (design §5 gate 3)",
                 "review_outcome": "worth_remembering | none_worth_remembering (optional; a second ground-truth witness)",
                 "stratum": "identity | preference | correction (or a labels list); design §5 gate 2 subset",
@@ -1052,7 +1052,7 @@ def print_report(report: Mapping[str, Any]) -> None:
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--records", type=Path, required=True, help="JSONL of shadow records: one DeerMem extraction_callback payload per line")
+    parser.add_argument("--records", type=Path, required=True, help="JSONL of shadow records: one VassilMem extraction_callback payload per line")
     parser.add_argument("--label", action="append", type=parse_label_filter, default=[], metavar="KEY=VALUE", help="keep only records whose (dotted) field matches; repeatable, all must match")
     parser.add_argument("--json", type=Path, default=None, help="write the full report as JSON to this path")
     parser.add_argument("--miss-target", type=float, default=DEFAULT_MISS_TARGET, help="miss-rate point estimate the gate accepts (default: %(default)s)")

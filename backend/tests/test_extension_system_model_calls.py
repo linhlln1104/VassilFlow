@@ -474,7 +474,7 @@ async def test_memory_callback_dispatches_the_captured_snapshot_and_live_store()
 
 def test_memory_callback_does_not_swallow_interpreter_shutdown(monkeypatch):
     # Fail-open covers the bridge's own failures, not a process teardown
-    # signal — the same boundary the DeerMem-side call site pins in
+    # signal — the same boundary the VassilMem-side call site pins in
     # `test_memory_updater.py`.
     from vassilflow.agents.memory.manager import LangfuseMemoryCallbacks
     from vassilflow.extensions import notify as notify_module

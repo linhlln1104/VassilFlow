@@ -486,7 +486,7 @@ async def _run_lifespan_with_warm_return(warm_return: bool | None) -> MagicMock:
 def test_lifespan_logs_skipping_when_backend_has_nothing_to_warm(caplog) -> None:
     """A backend whose warm() returns None (base default -- nothing to warm,
     e.g. noop) logs "skipping" at INFO, not the misleading "warmed successfully"
-    (a non-DeerMem backend never touched the tiktoken cache)."""
+    (a non-VassilMem backend never touched the tiktoken cache)."""
     caplog.set_level(logging.INFO, logger="app.gateway.app")
     manager = asyncio.run(_run_lifespan_with_warm_return(None))
     manager.warm.assert_called_once_with()
@@ -748,7 +748,7 @@ async def _lifespan_with_run_drain(manager, events, *, finalize=None, enabled=Tr
 async def test_lifespan_drains_inflight_runs_before_memory_flush_and_close(tmp_path, caplog):
     from langchain_core.messages import AIMessage, HumanMessage
 
-    from vassilflow.agents.memory.backends.deermem.deer_mem import DeerMem
+    from vassilflow.agents.memory.backends.vassilmem.vassil_mem import VassilMem
 
     events = []
     seed_extracting = threading.Event()
@@ -757,7 +757,7 @@ async def test_lifespan_drains_inflight_runs_before_memory_flush_and_close(tmp_p
     processing_at_enqueue = []
     config = {"storage_path": str(tmp_path), "debounce_seconds": 300, "token_counting": "char"}
 
-    class ObservedDeerMem(DeerMem):
+    class ObservedVassilMem(VassilMem):
         def shutdown_flush(self, timeout):
             events.append("flush_start")
             release_seed.set()
@@ -769,7 +769,7 @@ async def test_lifespan_drains_inflight_runs_before_memory_flush_and_close(tmp_p
             events.append("close")
             super().close()
 
-    manager = ObservedDeerMem(backend_config=config)
+    manager = ObservedVassilMem(backend_config=config)
 
     def extract(*, thread_id, messages, **kwargs):
         if thread_id == "seed":
@@ -798,14 +798,14 @@ async def test_lifespan_drains_inflight_runs_before_memory_flush_and_close(tmp_p
                 await asyncio.to_thread(manager._queue.flush_sync, 5.0)
             manager._queue.clear()
             if "close" not in events:
-                DeerMem.close(manager)
+                VassilMem.close(manager)
 
     assert events == ["drain_start", "target_enqueued", "drain_end", "system_observations_suspended", "flush_start", "flush_end", "close"]
     assert processing_at_enqueue == [True]
     assert not writes_after_close
     assert any(r.levelno == logging.INFO and "flush completed" in r.getMessage() for r in caplog.records)
     assert not any(r.levelno == logging.WARNING and "did not finish" in r.getMessage() for r in caplog.records)
-    reopened = DeerMem(backend_config=config)
+    reopened = VassilMem(backend_config=config)
     try:
         assert {fact["content"] for fact in reopened.get_memory()["facts"]} == {"User prefers maple", "User prefers cedar"}
     finally:

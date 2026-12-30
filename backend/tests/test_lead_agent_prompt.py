@@ -765,7 +765,9 @@ def test_system_prompt_language_rule_covers_scheduled_runs_and_stored_text():
 
     assert "the user's latest message" in line
     assert "An explicit user request for a response language takes precedence" in line
-    assert "<response_language_preference>" in line
+    # The interface language is the fallback; it never outranks what the user writes in.
+    assert line.index("the user's latest message") < line.index("<response_language_preference>")
+    assert "when there is none, use the interface language" in line
     assert "short notes before tool calls" in line
     assert "task titles, scheduled instructions and notes" in line
     assert "scheduled run" in line

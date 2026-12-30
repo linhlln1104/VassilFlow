@@ -15,5 +15,5 @@
   "usage_priced_usd": 4.65303372,
   "conclusion": "The broader experimental intervention was not supported for adoption. This patch addresses only a separately reproduced native loop-stop/Goal interaction.",
   "local_source_summary_sha256": "aa24f93b4207af888556ac27a573d3cbc8355e7afd62b190d05f50e5c4d660e3",
-  "earlier_goal_investigation": "https://github.com/linhlln1104/VassilFlow/issues/6555"
+  "earlier_goal_investigation": "issue #6555"
 }

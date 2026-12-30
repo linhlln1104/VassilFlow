@@ -111,7 +111,7 @@ The extraction prompt distinguishes user context, historical summaries, and cate
 
 ## Prompt injection
 
-[format_memory_for_injection()](../packages/harness/vassilflow/agents/memory/backends/deermem/deermem/core/prompt.py) formats sections and selects facts under token budgets. Fact selection uses confidence ordering; it does not implement semantic retrieval or query-specific vector search.
+[format_memory_for_injection()](../packages/harness/vassilflow/agents/memory/backends/vassilmem/vassilmem/core/prompt.py) formats sections and selects facts under token budgets. Fact selection uses confidence ordering; it does not implement semantic retrieval or query-specific vector search.
 
 Guaranteed categories are selected first within their own budget. They normally displace regular facts within the ordinary budget, and the final truncation protects the selected facts block. The effective ceiling can be additive when guaranteed content exceeds the ordinary limit; `max_injection_tokens` is not an unconditional hard cap on all injected text.
 

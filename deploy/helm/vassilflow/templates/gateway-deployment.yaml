@@ -284,7 +284,7 @@ spec:
             - name: home
               mountPath: /app/backend/.vassilflow
               subPath: vassilflow
-            # Pod-local home for DeerMem's rebuildable SQLite retrieval index
+            # Pod-local home for VassilMem's rebuildable SQLite retrieval index
             # (config memory.backend_config.retrieval_index_path). SQLite WAL is
             # unsupported on network filesystems and peers must not rebuild or
             # delete each other's index, so it never lives on the shared home

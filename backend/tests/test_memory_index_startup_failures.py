@@ -4,13 +4,13 @@ import sqlite3
 
 import pytest
 
-from vassilflow.agents.memory.backends.deermem.deermem.config import DeerMemConfig
-from vassilflow.agents.memory.backends.deermem.deermem.core import retrieval
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.config import VassilMemConfig
+from vassilflow.agents.memory.backends.vassilmem.vassilmem.core import retrieval
 
 
 @pytest.mark.parametrize("code", [sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_ERROR])
 def test_operational_startup_failure_preserves_existing_index(tmp_path, monkeypatch, code):
-    config = DeerMemConfig(storage_path=str(tmp_path))
+    config = VassilMemConfig(storage_path=str(tmp_path))
     adapter = retrieval.create_fts5_retrieval(config)
     adapter._engine.index_fact("existing", "remember deployment preference")
     adapter.close()

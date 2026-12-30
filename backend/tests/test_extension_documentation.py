@@ -187,7 +187,7 @@ def test_unencodable_public_documentation_cannot_break_discovery(package, field,
 
 def test_unicode_documentation_and_ignored_private_fields_remain_valid():
     page = copy.deepcopy(PAGE)
-    page["locales"]["en-US"]["title"] = "指南 🦌"
+    page["locales"]["en-US"]["title"] = "指南 🦊"
     page["docs_url"] = "https://example.org:8443/docs"
     expected = copy.deepcopy(page)
     page["private_config"] = {"ignored": "\ud800"}

@@ -185,7 +185,7 @@ def build_multi_instance_config(
 
     memory = _section(config, "memory")
     manager_class = memory.get("manager_class")
-    if manager_class in (None, "", "deermem"):
+    if manager_class in (None, "", "vassilmem", "deermem"):  # the last one is the former name
         backend_config = memory.get("backend_config")
         if not isinstance(backend_config, dict):
             backend_config = {}
@@ -194,10 +194,10 @@ def build_multi_instance_config(
         # a legacy top-level memory.storage_path is migrated into backend_config on load.
         dropped = [f"{label}={value!r}" for label, value in (("memory.storage_path", memory.pop("storage_path", None)), ("memory.backend_config.storage_path", backend_config.pop("storage_path", None))) if value]
         if dropped:
-            notes.append(f"dropped {', '.join(dropped)}: DeerMem data stays in the harness home")
+            notes.append(f"dropped {', '.join(dropped)}: VassilMem data stays in the harness home")
         backend_config["retrieval_index_path"] = f"${RETRIEVAL_INDEX_ENV_VAR}"
     else:
-        notes.append(f"memory.manager_class={manager_class!r} is not DeerMem: the harness uses that backend as configured, shared with your own deployment")
+        notes.append(f"memory.manager_class={manager_class!r} is not VassilMem: the harness uses that backend as configured, shared with your own deployment")
 
     blob_storage = config.get("blob_storage")
     blob_config = blob_storage.get("backend_config") if isinstance(blob_storage, dict) else None

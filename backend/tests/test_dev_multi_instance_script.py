@@ -245,7 +245,7 @@ def test_sandbox_container_prefix_is_stable_per_state_dir(tmp_path):
         {"storage_path": "/srv/real-memory"},  # legacy pre-abstraction spelling, auto-migrated on load
     ],
 )
-def test_overlay_keeps_deermem_data_inside_the_harness_home(memory):
+def test_overlay_keeps_vassilmem_data_inside_the_harness_home(memory):
     config, notes = _overlay({"memory": memory})
 
     assert "storage_path" not in config["memory"]
@@ -267,7 +267,7 @@ def test_overlay_keeps_other_data_roots_inside_the_harness():
     assert "blob_storage" in joined and "checkpoint_cache" in joined
 
 
-def test_overlay_leaves_non_deermem_memory_backends_alone_but_says_so():
+def test_overlay_leaves_non_vassilmem_memory_backends_alone_but_says_so():
     config, notes = _overlay({"memory": {"manager_class": "mem0", "backend_config": {"base_url": "https://mem0.example"}}})
 
     assert config["memory"]["backend_config"] == {"base_url": "https://mem0.example"}

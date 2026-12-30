@@ -172,6 +172,7 @@ export function useHarnessSearchFeature() {
   return {
     enabled: settings?.harnessSearch === true,
     maxK: settings?.harnessSearchMaxK ?? 1,
+    profile: settings?.harnessSearchProfile ?? ("reference" as const),
     isLoading,
   };
 }

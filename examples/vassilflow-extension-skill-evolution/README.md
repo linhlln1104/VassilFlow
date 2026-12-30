@@ -1,11 +1,11 @@
 # Skill self-evolution example — evidence-gated revisions
 
 An opt-in Python plugin that demonstrates the roadmap deliverable from
-[#7884](https://github.com/linhlln1104/VassilFlow/issues/7884) ("Skills,
+#7884 ("Skills,
 extensions, and reproducible agents"): a **proposed change**, the **regression
 case it fixes**, the **old and new results**, and a **rollback to a known-good
 version** — driven entirely through the host `SkillMutationService` contract
-merged in [#5645](https://github.com/linhlln1104/VassilFlow/pull/5645).
+merged in #5645.
 
 It uses extension API 0.2.11 with no host code changes. The host owns storage,
 security scanning, revision identity and authorization; this package owns only
@@ -153,11 +153,11 @@ double-commit is rejected.
 - **This is an example, not a production engine.** The evaluator is a
   deterministic static checker; it has no live-model runs, metrics, or signal
   collection.
-- [#6954](https://github.com/linhlln1104/VassilFlow/discussions/6954) proposes a
+- #6954 proposes a
   distributable evolution plugin package with its own snapshot/versioning
   design; this example stops at the merged #5645 contract and should be
   revisited against that RFC if it lands.
-- [#7066](https://github.com/linhlln1104/VassilFlow/issues/7066) (eval-gated
+- #7066 (eval-gated
   evolution) owns the broader signal → attribution → candidate → verification
   loop; the minimal evaluator here is deliberately smaller than that scope.
 - The `skill_manage` direct-write path is unchanged. This plugin is additive

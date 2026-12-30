@@ -15,6 +15,7 @@ const settings = {
   dataPolicy: "local_only" as const,
   harnessSearch: false,
   harnessSearchMaxK: 1,
+  harnessSearchProfile: "reference" as const,
   modelRouting: true,
   autoDelegate: false,
   parallelSubtasks: 3,

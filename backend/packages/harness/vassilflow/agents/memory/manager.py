@@ -104,7 +104,7 @@ class MemoryCallbacks:
     ) -> None:
         """Post-LLM-call hook for host-owned observation. Default: no-op.
 
-        This callback keeps the vendorable DeerMem backend independent from
+        This callback keeps the vendorable VassilMem backend independent from
         VassilFlow's extension API. It is invoked for both provider success and
         failure, and backend callers isolate exceptions raised by an
         implementation.
@@ -136,7 +136,7 @@ class MemoryManager(BaseModel):
 
     A pydantic ``BaseModel`` (not a bare ``ABC``) so the contract gains field
     validation + serialization for free and shares the pydantic v2 type system
-    with backend configs (e.g. ``DeerMemConfig``). Subclasses still MUST
+    with backend configs (e.g. ``VassilMemConfig``). Subclasses still MUST
     implement the ``@abstractmethod``s -- pydantic's ``ModelMetaclass`` derives
     from ``ABCMeta``, so unimplemented abstractmethods raise ``TypeError`` at
     instantiation (memory is persistent state; a backend missing ``add`` /
@@ -151,7 +151,7 @@ class MemoryManager(BaseModel):
     code changes:
 
     - :meth:`get_context` returns plain injection text; the *format* is the
-      implementation's own choice and is NOT part of the contract (DeerMem
+      implementation's own choice and is NOT part of the contract (VassilMem
       does load + ``format_memory_for_injection``; another backend may do
       its own search + formatting).
     - :meth:`add` / :meth:`add_nowait` take raw conversation messages; any
@@ -170,7 +170,7 @@ class MemoryManager(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     # Backend-private config (factory passes it through). Backends that need to
-    # parse it (DeerMem -> DeerMemConfig) do so in model_post_init / from_config.
+    # parse it (VassilMem -> VassilMemConfig) do so in model_post_init / from_config.
     # None is coerced to {} so zero-config ``Backend(backend_config=None)`` stays
     # valid (BaseModel would otherwise reject None for a dict field).
     backend_config: dict[str, Any] = Field(default_factory=dict)
@@ -241,8 +241,8 @@ class MemoryManager(BaseModel):
         """Cross-field invariants every backend must satisfy at instantiation.
 
         Fires on the factory path AND when a backend is constructed directly
-        (bypassing the factory), since it lives on the base model. DeerMem-private
-        invariants (e.g. storage_path is a directory) stay on ``DeerMemConfig``.
+        (bypassing the factory), since it lives on the base model. VassilMem-private
+        invariants (e.g. storage_path is a directory) stay on ``VassilMemConfig``.
 
         ``supports_search`` (ClassVar flag) must match whether ``search()`` is
         actually overridden, so the declarative flag can't drift from the
@@ -303,7 +303,7 @@ class MemoryManager(BaseModel):
         """Return injection-ready memory text for the given bucket.
 
         ``query`` is an optional current-turn query hint. Backends that
-        support query-aware ranking (DeerMem with
+        support query-aware ranking (VassilMem with
         ``retrieval_relevance_enabled``) may rank injected facts against it;
         other backends ignore it. ``None`` must preserve legacy behavior.
 
@@ -316,8 +316,8 @@ class MemoryManager(BaseModel):
         ``<memory>`` block, so implementations must HTML-escape ``<``, ``>`` and
         ``&`` in any stored/remote value they render (e.g.
         ``html.escape(value, quote=False)``); otherwise a value like
-        ``</memory>`` closes the block. DeerMem does this in
-        ``deermem/core/prompt.py`` (see #4097); the bundled remote backends do it
+        ``</memory>`` closes the block. VassilMem does this in
+        ``vassilmem/core/prompt.py`` (see #4097); the bundled remote backends do it
         in their own formatters.
 
         Backends configured to tolerate read failures return an empty string.
@@ -413,7 +413,7 @@ class MemoryManager(BaseModel):
         """Cancel buffered memory-extraction work for a scope.
 
         Backends without a debounce queue have nothing to cancel and inherit
-        the default ``0``. DeerMem drops matching pending contexts so a deleted
+        the default ``0``. VassilMem drops matching pending contexts so a deleted
         or cleared agent cannot be resurrected by a late timer fire.
 
         Scope (must stay symmetric with ``clear_memory`` / storage buckets):
@@ -512,7 +512,7 @@ class MemoryManager(BaseModel):
           * ``False`` -- warming was attempted and failed (host falls back).
           * ``None``  -- this backend has nothing to warm (the default). The
             host logs a "skipping" message instead of the misleading "warmed
-            successfully", so a non-DeerMem backend doesn't claim a tiktoken
+            successfully", so a non-VassilMem backend doesn't claim a tiktoken
             cache it never touched.
 
         Backends with heavy one-time init override and return ``True``/``False``.
@@ -716,7 +716,7 @@ def _resolve_manager_class(manager_class: str, *, allow_discovery: bool = True) 
 
     A value that resolves to neither is a config error: raise rather than
     silently fall back to a different storage backend. Memory is persistent
-    state, so silently substituting DeerMem when an explicit ``manager_class``
+    state, so silently substituting VassilMem when an explicit ``manager_class``
     fails to resolve (typo / import error / missing attr) would route writes to
     the wrong store -- a silent data-integrity footgun. Fail loud (the manager
     is resolved eagerly at startup so it can be warmed) so the operator fixes
@@ -773,9 +773,9 @@ def backend_requires_passive_writes_in_tool_mode(manager_class: str) -> bool:
 # These callables are the host's defaults for the slots a backend may consume
 # (tracing, hidden-message filtering, trace-context binding, a host default
 # LLM). The portable backend package never names a vassilflow concept; the host
-# supplies them HERE (host code outside ``backends/deermem/``). The factory
+# supplies them HERE (host code outside ``backends/vassilmem/``). The factory
 # passes them to ``cls.from_config(..., **host_hooks)``; each backend's
-# ``from_config`` consumes the ones it needs (DeerMem does; noop ignores them).
+# ``from_config`` consumes the ones it needs (VassilMem does; noop ignores them).
 # An explicit value in ``backend_config`` (set programmatically) takes
 # precedence and is left untouched (from_config's merge skips present keys).
 #
@@ -831,7 +831,7 @@ class LangfuseMemoryCallbacks(MemoryCallbacks):
         duration_ms: float,
         model_name: str | None,
     ) -> None:
-        """Forward a DeerMem provider result using the captured snapshot."""
+        """Forward a VassilMem provider result using the captured snapshot."""
         extensions = self._extensions
         if not extensions.has_system_model_observers:
             return
@@ -868,7 +868,7 @@ class LangfuseMemoryCallbacks(MemoryCallbacks):
             )
         except Exception:
             # Only the bridge's own failures are non-fatal. A teardown signal
-            # must propagate, matching the boundary the DeerMem-side call
+            # must propagate, matching the boundary the VassilMem-side call
             # site documents and tests.
             logger.warning(
                 "Extension observation of the memory model call failed (non-fatal)",
@@ -877,7 +877,7 @@ class LangfuseMemoryCallbacks(MemoryCallbacks):
 
 
 def _host_default_should_keep_hidden_message(additional_kwargs: Any) -> bool:
-    """vassilflow default for DeerMem's ``should_keep_hidden_message`` slot.
+    """vassilflow default for VassilMem's ``should_keep_hidden_message`` slot.
 
     Keep a ``hide_from_ui`` message only when it carries a human-input
     clarification response, so the user's clarification is captured into
@@ -891,13 +891,13 @@ def _host_default_should_keep_hidden_message(additional_kwargs: Any) -> bool:
 
 
 def _host_default_llm() -> Any:
-    """vassilflow default for DeerMem's ``host_llm`` slot (zero-config extraction).
+    """vassilflow default for VassilMem's ``host_llm`` slot (zero-config extraction).
 
     Builds the host's default chat model (``create_chat_model(name=None)`` ->
     app default, ``attach_tracing=True`` so memory LLM calls surface in langfuse
     via the callbacks' ``on_memory_llm_call`` metadata merge), mirroring pre-abstraction
     ``model_name: null``. Returns ``None`` if no model is available (no models
-    configured) so DeerMem no-ops extraction with a clear error rather than
+    configured) so VassilMem no-ops extraction with a clear error rather than
     crashing startup.
     """
     try:
@@ -905,12 +905,12 @@ def _host_default_llm() -> Any:
 
         return create_chat_model(name=None)
     except Exception:  # noqa: BLE001 - no default model is a config state, not a crash
-        logger.warning("Could not build host default model for DeerMem memory extraction; memory extraction will be disabled", exc_info=True)
+        logger.warning("Could not build host default model for VassilMem memory extraction; memory extraction will be disabled", exc_info=True)
         return None
 
 
 def _host_default_extraction_callback(payload: Any) -> None:
-    """vassilflow default for DeerMem's ``extraction_callback`` slot.
+    """vassilflow default for VassilMem's ``extraction_callback`` slot.
 
     Logs post-extraction metrics (token usage, facts passing/rejected by the
     confidence filter, gate rejection rate) for ops observability, and flags a
@@ -918,7 +918,7 @@ def _host_default_extraction_callback(payload: Any) -> None:
     (>60%) so a prompt/threshold regression is visible without inspecting every
     trace. A Langfuse-aware callback can replace this to emit a dedicated
     extraction span; the metrics keys are stable for that handoff. Exceptions
-    are never raised (the DeerMem side already wraps the call).
+    are never raised (the VassilMem side already wraps the call).
     """
     if not isinstance(payload, dict):
         return
@@ -1132,8 +1132,8 @@ def _refresh_judge_for_reloaded_config(manager: MemoryManager) -> None:
     logger.info("Memory judge refreshed after a memory judging-config change")
 
 
-def resolve_deermem_storage_path(backend_config: Mapping[str, Any]) -> str:
-    """Return the absolute DeerMem data root the host injects for ``backend_config``.
+def resolve_vassilmem_storage_path(backend_config: Mapping[str, Any]) -> str:
+    """Return the absolute VassilMem data root the host injects for ``backend_config``.
 
     Zero-config UX: an empty ``storage_path`` is vassilflow's state dir (absolute,
     CWD-independent), so memory lands at ``{runtime_home}/users/{user_id}/memory.json``
@@ -1186,7 +1186,7 @@ def conversation_may_enter_memory(manager: MemoryManager, context: Any) -> bool:
 def _apply_model_data_policy(backend_config: dict[str, Any]) -> dict[str, Any]:
     """Keep a memory backend's own model inside ``model_policy.data_policy``.
 
-    A backend ``model`` block (DeerMem builds it with ``init_chat_model``, not
+    A backend ``model`` block (VassilMem builds it with ``init_chat_model``, not
     through ``create_chat_model``) declares ``locality`` like a configured
     model; the key is removed before the backend sees the block. Under
     ``local_only`` a block that is not declared local is dropped and the
@@ -1244,7 +1244,7 @@ def _get_memory_manager() -> MemoryManager:
     # the update queue fires on a Timer thread, and gateway/agent threads all
     # reach here. Double-checked locking ensures only one instance is built even
     # on first-call contention -- essential since backends now own stateful
-    # dependencies (DeerMem owns its storage/queue/updater; others may open
+    # dependencies (VassilMem owns its storage/queue/updater; others may open
     # connections) constructed here in __init__.
     with _manager_lock:
         if _memory_manager is not None:
@@ -1259,9 +1259,9 @@ def _get_memory_manager() -> MemoryManager:
         cls = _resolve_manager_class(manager_class)
         _memory_model_local = _memory_model_is_local(cfg.backend_config or {})
         backend_config = _apply_model_data_policy(dict(cfg.backend_config or {}))
-        backend_config["storage_path"] = resolve_deermem_storage_path(backend_config)
-        # storage_path-is-a-file guard lives on DeerMemConfig.model_validator
-        # now (DeerMem-private semantics; fires even when the factory bypassed).
+        backend_config["storage_path"] = resolve_vassilmem_storage_path(backend_config)
+        # storage_path-is-a-file guard lives on VassilMemConfig.model_validator
+        # now (VassilMem-private semantics; fires even when the factory bypassed).
         # Host hook providers: the factory supplies these as kwargs; each
         # backend's from_config decides which to consume (the factory stays
         # backend-agnostic -- it no longer knows which hooks a backend needs).
