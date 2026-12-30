@@ -30,7 +30,7 @@ test("keyboard commands and Escape work without a search provider", async ({
   );
   await page.goto("/workspace/chats/new");
   await expect(
-    page.getByRole("textbox", { name: "How can I assist you today?" }),
+    page.getByRole("textbox", { name: "Describe what you need…" }),
   ).toBeVisible({ timeout: 15_000 });
   await expect(
     page.getByRole("button", { name: /^Search/ }).first(),
@@ -90,7 +90,7 @@ test("filters, stale requests, safe snippets and custom agent links", async ({
   });
   await page.goto("/workspace/chats/new");
   await expect(
-    page.getByRole("textbox", { name: "How can I assist you today?" }),
+    page.getByRole("textbox", { name: "Describe what you need…" }),
   ).toBeVisible({ timeout: 15_000 });
   await page
     .getByRole("button", { name: /^Search/ })
@@ -135,7 +135,7 @@ test("empty and error states retry without losing the query", async ({
   );
   await page.goto("/workspace/chats/new");
   await expect(
-    page.getByRole("textbox", { name: "How can I assist you today?" }),
+    page.getByRole("textbox", { name: "Describe what you need…" }),
   ).toBeVisible({ timeout: 15_000 });
   await page
     .getByRole("button", { name: /^Search/ })
@@ -170,7 +170,7 @@ test("Chinese composition does not dispatch partial searches or select a command
   });
   await page.goto("/workspace/chats/new");
   await expect(
-    page.getByRole("textbox", { name: "How can I assist you today?" }),
+    page.getByRole("textbox", { name: "Describe what you need…" }),
   ).toBeVisible({ timeout: 15_000 });
   await page
     .getByRole("button", { name: /^Search/ })
@@ -207,7 +207,7 @@ test("search fits a narrow viewport", async ({ page }) => {
   );
   await page.goto("/workspace/chats/new");
   await expect(
-    page.getByRole("textbox", { name: "How can I assist you today?" }),
+    page.getByRole("textbox", { name: "Describe what you need…" }),
   ).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
   await page

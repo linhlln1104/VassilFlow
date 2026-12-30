@@ -163,7 +163,7 @@ for (const scenario of [
     try {
       await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
       await expect.poll(() => streams.has(RUN_A)).toBe(true);
-      const textarea = page.getByPlaceholder(/how can i assist you/i);
+      const textarea = page.getByPlaceholder(/describe what you need/i);
       const send = page.getByRole("button", { name: "Send update" });
       await textarea.fill(INPUT_TEXT);
       if (screenshot) {

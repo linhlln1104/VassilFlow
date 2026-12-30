@@ -23,8 +23,8 @@ export function Footer({ className }: FooterProps) {
         <div>
           <p className="text-lg font-semibold text-white">{APP_BRAND_NAME}</p>
           <p className="mt-3 max-w-2xl text-sm leading-7 text-white/58">
-            Open-source superagent harness for traceable long-horizon runs,
-            policy-aware tools, durable memory, and workspace artifacts.
+            Hand over the work. Keep the final say. Open source, on your own
+            machine, with the model you choose.
           </p>
         </div>
         <div className="flex flex-wrap gap-4 text-sm text-white/62">

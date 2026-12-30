@@ -35,7 +35,7 @@ for (const { status, body, message } of [
 
     await page.goto("/workspace/chats/new");
     const composer = page.getByRole("textbox", {
-      name: /how can i assist you/i,
+      name: /describe what you need/i,
     });
     await composer.fill("Send a message");
     await composer.press("Enter");

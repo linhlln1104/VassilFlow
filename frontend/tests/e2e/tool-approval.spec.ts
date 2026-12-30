@@ -39,7 +39,7 @@ test("approval mode is independent of reasoning and is sent with the run", async
     page.getByRole("button", { name: "Tool permissions", exact: true }),
   ).toHaveText("Auto");
   await page
-    .getByPlaceholder(/how can i assist you/i)
+    .getByPlaceholder(/describe what you need/i)
     .fill("Inspect the project");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect

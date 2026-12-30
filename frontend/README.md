@@ -1,6 +1,6 @@
 # VassilFlow Frontend
 
-VassilFlow keeps the original minimal, easy-to-use web interface direction while moving the product surface toward a modern super agent harness.
+The web interface of VassilFlow: hand work to agents, follow each step, try the result, and decide what is kept.
 
 For a fresh clone or full-stack setup, start with the repository-level guide:
 [../docs/SETUP.md](../docs/SETUP.md). This README is for frontend-only work.

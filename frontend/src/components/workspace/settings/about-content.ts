@@ -6,20 +6,20 @@ import { APP_VERSION } from "@/version";
 
 export const aboutMarkdown = `# [About VassilFlow ${APP_VERSION}](https://github.com/linhlln1104/VassilFlow)
 
-> **VassilFlow Harness for Long-Horizon Agent Runs**
+> **Hand over the work. Keep the final say.**
 
-**VassilFlow** is a Super Agent Harness for long-horizon agent execution. It gives agents stable runtime support for sessions, runs, traces, tools, policy, approvals, memory, verification, and completion evidence.
+**VassilFlow** is an open-source workspace for AI agents. Tell it the result you want: agents work out the steps, do them with their own files and tools, and show you what they did. It runs on your own machine, with the model you choose.
 
 ---
 
 ## Core Features
 
-* **Skills & Tools**: Built-in and extensible skills make the agent runtime adaptable.
-* **Sub-Agents**: Sub-agents divide complex work into focused execution paths.
-* **Sandbox & File System**: Code and file operations run through controlled sandbox boundaries.
-* **Context Engineering**: Isolated context and summarization keep long tasks manageable.
-* **Long-Term Memory**: User profile, top-of-mind context, and conversation history can be carried forward.
-* **VassilFlow Boundary Contracts**: Product-level contracts define sessions, runs, trace steps, policy decisions, approvals, and completion evidence.
+* **Skills and tools**: Teach agents how you work, and connect the tools they need.
+* **Sub-agents**: Split a long task into parts and join the results.
+* **Isolated workspaces**: Every chat has its own files, and commands run in a sandbox.
+* **Long conversations**: Older messages are summarized, so the agent keeps the thread.
+* **Memory**: What you told it before can carry over to the next chat.
+* **Your control**: See each step, ask for approval before risky tools run, and check the token usage.
 
 ---
 

@@ -190,7 +190,7 @@ Configure connections and grants using each repository's deployment instructions
 then restart Gateway. WeKnora and LightRAG retrieval providers are installed
 separately when needed.
 
-Skills are what make VassilFlow do *almost anything*.
+Skills teach VassilFlow how you work.
 
 A standard Agent Skill is a structured capability module — a Markdown file that defines a workflow, best practices, and references to supporting resources. VassilFlow ships with built-in skills for research, report generation, slide creation, web pages, image and video generation, and more. But the real power is extensibility: add your own skills, replace the built-in ones, or combine them into compound workflows.
 

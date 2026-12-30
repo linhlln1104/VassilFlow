@@ -64,7 +64,7 @@ for (const [name, feature] of [
       if (r.url().endsWith("/voice-input/transcribe")) uploads++;
     });
     await page.goto("/workspace/chats/new");
-    const input = page.getByPlaceholder(/how can i assist you/i);
+    const input = page.getByPlaceholder(/describe what you need/i);
     await input.fill("Draft");
     await input.press("Control+m");
     await expect(page.getByTestId("voice-input-button")).toHaveCount(0);
@@ -79,7 +79,7 @@ test("feature request failure hides the microphone", async ({ page }) => {
     route.fulfill({ status: 503, json: {} }),
   );
   await page.goto("/workspace/chats/new");
-  await expect(page.getByPlaceholder(/how can i assist you/i)).toBeVisible();
+  await expect(page.getByPlaceholder(/describe what you need/i)).toBeVisible();
   await expect(page.getByTestId("voice-input-button")).toHaveCount(0);
 });
 
@@ -108,7 +108,7 @@ test("records beside Send, uploads real audio once, then polishes the transcript
     });
   });
   await page.goto("/workspace/chats/new");
-  const input = page.getByPlaceholder(/how can i assist you/i);
+  const input = page.getByPlaceholder(/describe what you need/i);
   await input.fill("Task:");
   await expect(page.getByTestId("voice-input-button")).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath("voice-input-entry.png") });
@@ -158,7 +158,7 @@ test("cancel releases the microphone and preserves the draft without upload", as
     if (r.url().endsWith("/voice-input/transcribe")) uploads++;
   });
   await page.goto("/workspace/chats/new");
-  const input = page.getByPlaceholder(/how can i assist you/i);
+  const input = page.getByPlaceholder(/describe what you need/i);
   await input.fill("Keep my draft");
   await startRecording(page);
   await input.press("Escape");
@@ -178,7 +178,7 @@ test("transcription failure preserves the draft and allows retry", async ({
     route.fulfill({ status: 502, json: { detail: "unavailable" } }),
   );
   await page.goto("/workspace/chats/new");
-  const input = page.getByPlaceholder(/how can i assist you/i);
+  const input = page.getByPlaceholder(/describe what you need/i);
   await input.fill("Original");
   await startRecording(page);
   await input.press("Control+m");
@@ -206,7 +206,7 @@ for (const action of ["edit", "navigate"] as const) {
         .catch(() => undefined);
     });
     await page.goto("/workspace/chats/new");
-    const input = page.getByPlaceholder(/how can i assist you/i);
+    const input = page.getByPlaceholder(/describe what you need/i);
     await input.fill("Draft");
     await startRecording(page);
     await input.press("Enter");
@@ -239,7 +239,7 @@ test("recording stops automatically at the configured duration", async ({
   );
   await page.goto("/workspace/chats/new");
   await startRecording(page);
-  await expect(page.getByPlaceholder(/how can i assist you/i)).toHaveValue(
+  await expect(page.getByPlaceholder(/describe what you need/i)).toHaveValue(
     "Automatic stop",
   );
 });

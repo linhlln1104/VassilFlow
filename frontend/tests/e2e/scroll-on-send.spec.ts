@@ -181,7 +181,7 @@ test.describe("Scroll on send", () => {
         )
         .toBeLessThanOrEqual(1);
 
-      const textarea = page.getByPlaceholder(/how can i assist you/i);
+      const textarea = page.getByPlaceholder(/describe what you need/i);
       await expect(textarea).toBeVisible({ timeout: 15_000 });
       await textarea.fill(SENT_TEXT);
       await textarea.press("Enter");
@@ -286,7 +286,7 @@ test.describe("Scroll on send", () => {
         )
         .toBeLessThanOrEqual(1);
 
-      const textarea = page.getByPlaceholder(/how can i assist you/i);
+      const textarea = page.getByPlaceholder(/describe what you need/i);
       await expect(textarea).toBeVisible({ timeout: 15_000 });
       await textarea.fill(SENT_TEXT);
       await textarea.press("Enter");
@@ -356,7 +356,7 @@ test.describe("Scroll on send", () => {
       );
       expect(initialOverflow).toBeLessThanOrEqual(1);
 
-      const textarea = page.getByPlaceholder(/how can i assist you/i);
+      const textarea = page.getByPlaceholder(/describe what you need/i);
       await expect(textarea).toBeVisible({ timeout: 15_000 });
       await textarea.fill(SENT_TEXT);
       await textarea.press("Enter");
@@ -431,7 +431,7 @@ test.describe("Scroll on send", () => {
         )
         .toBeLessThanOrEqual(1);
 
-      const textarea = page.getByPlaceholder(/how can i assist you/i);
+      const textarea = page.getByPlaceholder(/describe what you need/i);
       await expect(textarea).toBeVisible({ timeout: 15_000 });
       await textarea.fill(SENT_TEXT);
       await textarea.press("Enter");

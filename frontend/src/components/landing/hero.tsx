@@ -80,7 +80,7 @@ export function Hero({ className }: { className?: string }) {
         <div className="max-w-3xl pt-8 lg:pt-0">
           <div className="mb-5 inline-flex items-center gap-2 rounded-sm border border-cyan-200/20 bg-cyan-200/8 px-3 py-2 text-sm font-medium text-cyan-100">
             <WorkflowIcon className="size-4" />
-            Independent SuperAgent Harness
+            Open-source agent workspace
           </div>
 
           <h1 className="text-5xl font-semibold text-white md:text-7xl">
@@ -88,8 +88,8 @@ export function Hero({ className }: { className?: string }) {
           </h1>
 
           <p className="mt-6 max-w-2xl text-lg leading-8 text-white/72 md:text-xl">
-            {APP_BRAND_DESCRIPTION} Coordinate skills, subagents, memory, tools,
-            and sandboxed execution through a VassilFlow-native runtime.
+            {APP_BRAND_DESCRIPTION} Runs on your own machine, with the model you
+            choose.
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">

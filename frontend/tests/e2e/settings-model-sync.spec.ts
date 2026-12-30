@@ -194,7 +194,7 @@ for (const agent of [false, true]) {
           }),
         ).toBeVisible();
         await page
-          .getByPlaceholder(/how can i assist you/i)
+          .getByPlaceholder(/describe what you need/i)
           .fill("Check this task");
         expect(await submitAndReadContext(page)).toMatchObject({
           model_name: removeModel ? "account-model" : "thread-model",
@@ -369,7 +369,7 @@ async function openAgentChat(
       page.getByText("Research agent", { exact: true }),
     ).toBeVisible();
     if (agentModel === null) {
-      const input = page.getByPlaceholder(/how can i assist you/i);
+      const input = page.getByPlaceholder(/describe what you need/i);
       await input.fill("Check this task");
       await expect(
         page.getByRole("button", { name: "Send", exact: true }),
@@ -383,7 +383,7 @@ async function openAgentChat(
     await (await modelsLoaded).finished();
     // The composer stays locked until the agent is known, so no other model
     // can be used for the first run.
-    const input = page.getByPlaceholder(/how can i assist you/i);
+    const input = page.getByPlaceholder(/describe what you need/i);
     await expect(input).toBeDisabled();
     await expect(
       page.getByRole("button", { name: "Choose a model", exact: true }),
@@ -425,7 +425,7 @@ test("custom agent uses its default for the first run when models load first", a
   page,
 }) => {
   const { patches } = await openAgentChat(page, "models");
-  await expect(page.getByPlaceholder(/how can i assist you/i)).toHaveValue(
+  await expect(page.getByPlaceholder(/describe what you need/i)).toHaveValue(
     "Check this task",
   );
   expect(await submitAndReadContext(page)).toMatchObject({
@@ -439,7 +439,7 @@ test("custom agent without a default waits for the model catalog before sending"
   page,
 }) => {
   const { patches } = await openAgentChat(page, "agent", { agentModel: null });
-  await expect(page.getByPlaceholder(/how can i assist you/i)).toHaveValue(
+  await expect(page.getByPlaceholder(/describe what you need/i)).toHaveValue(
     "Check this task",
   );
   expect(await submitAndReadContext(page)).toMatchObject({
@@ -455,7 +455,9 @@ test("custom agent uses the account model after a thread model retires", async (
   const { patches } = await openAgentChat(page, "models", {
     hasRetiredThreadModel: true,
   });
-  await page.getByPlaceholder(/how can i assist you/i).fill("Check this task");
+  await page
+    .getByPlaceholder(/describe what you need/i)
+    .fill("Check this task");
   expect(await submitAndReadContext(page)).toMatchObject({
     agent_name: "researcher",
     model_name: "account-model",
@@ -476,7 +478,7 @@ test("regular chat uses the account model after a thread model retires", async (
     page.getByRole("button", { name: "Account Model", exact: true }),
   ).toBeVisible();
   await page
-    .getByPlaceholder(/how can i assist you/i)
+    .getByPlaceholder(/describe what you need/i)
     .fill("Continue the chat");
   expect(await submitAndReadContext(page)).toMatchObject({
     model_name: "account-model",
@@ -530,7 +532,7 @@ for (const source of ["account", "browser", "browser selection"] as const) {
       }),
     ).toBeVisible();
     await page
-      .getByPlaceholder(/how can i assist you/i)
+      .getByPlaceholder(/describe what you need/i)
       .fill("Check this task");
     expect(await submitAndReadContext(page)).toMatchObject({
       agent_name: "researcher",
@@ -570,7 +572,7 @@ for (const browserOnly of [false, true]) {
     ).toBeVisible();
     // The sidebar can open an existing thread before the gallery's catalog
     // arrives. The previous chat's model must never be submitted here.
-    const input = page.getByPlaceholder(/how can i assist you/i);
+    const input = page.getByPlaceholder(/describe what you need/i);
     try {
       await page
         .locator(`[data-sidebar='sidebar'] a[href='${agentPath}']`)
@@ -642,7 +644,7 @@ for (const returning of [false, true]) {
       ).toBeVisible();
     }
     await page
-      .getByPlaceholder(/how can i assist you/i)
+      .getByPlaceholder(/describe what you need/i)
       .fill("Continue the chat");
     const context = await submitAndReadContext(page);
     expect(context).toMatchObject({
@@ -687,7 +689,7 @@ test("agent effort survives a different model in a regular chat", async ({
   await sidebar.locator(`a[href='${agentPath}']`).click();
   await expect(agentModel).toBeVisible();
   await page
-    .getByPlaceholder(/how can i assist you/i)
+    .getByPlaceholder(/describe what you need/i)
     .fill("Continue research");
   await expect
     .soft(page.getByRole("button", { name: "Reasoning Effort: High" }))
@@ -729,7 +731,7 @@ for (const catalog of ["empty", "unavailable"] as const) {
       // The banner appears only after the model query exhausts its retry.
       await expect(page.getByText(/Models couldn't be loaded/)).toBeVisible();
     }
-    const input = page.getByPlaceholder(/how can i assist you/i);
+    const input = page.getByPlaceholder(/describe what you need/i);
     await page.route("**/api/threads/*/compact", (route) =>
       route.fulfill({ json: { compacted: true } }),
     );

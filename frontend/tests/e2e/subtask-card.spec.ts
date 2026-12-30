@@ -290,7 +290,7 @@ test.describe("Subtask card", () => {
 
     try {
       await page.goto("/workspace/chats/new");
-      const textarea = page.getByPlaceholder(/how can i assist you/i);
+      const textarea = page.getByPlaceholder(/describe what you need/i);
       await expect(textarea).toBeVisible({ timeout: 15_000 });
       await textarea.fill("Run a subtask with a long title");
       await textarea.press("Enter");
@@ -320,7 +320,7 @@ test.describe("Subtask card", () => {
 
     try {
       await page.goto("/workspace/chats/new");
-      const textarea = page.getByPlaceholder(/how can i assist you/i);
+      const textarea = page.getByPlaceholder(/describe what you need/i);
       await expect(textarea).toBeVisible({ timeout: 15_000 });
       await textarea.fill("Run a subtask with a long status");
       await textarea.press("Enter");

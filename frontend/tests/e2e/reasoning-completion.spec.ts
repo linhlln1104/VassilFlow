@@ -33,7 +33,7 @@ test("completed live reasoning collapses and keeps its label without changing co
   });
 
   await page.goto("/workspace/chats/new");
-  const textarea = page.getByPlaceholder(/how can i assist you/i);
+  const textarea = page.getByPlaceholder(/describe what you need/i);
   await expect(textarea).toBeVisible();
   await textarea.fill("Explain briefly");
   await textarea.press("Enter");

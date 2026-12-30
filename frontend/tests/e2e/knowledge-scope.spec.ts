@@ -105,7 +105,7 @@ test.describe("custom-agent knowledge scope", () => {
     await expect(trigger).not.toHaveClass(/bg-primary\/10/);
 
     await page
-      .getByPlaceholder(/how can i assist you/i)
+      .getByPlaceholder(/describe what you need/i)
       .fill("Find the policy");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => streamBody).toBeDefined();
@@ -181,7 +181,9 @@ test.describe("custom-agent knowledge scope", () => {
 
     await page.goto("/workspace/chats/new");
 
-    await expect(page.getByPlaceholder(/how can i assist you/i)).toBeVisible();
+    await expect(
+      page.getByPlaceholder(/describe what you need/i),
+    ).toBeVisible();
     const trigger = page.getByTestId("knowledge-scope-trigger");
     await expect(trigger).toHaveText("");
     await expect(trigger).toHaveAttribute("aria-pressed", "true");
@@ -194,7 +196,7 @@ test.describe("custom-agent knowledge scope", () => {
     await page.getByRole("button", { name: "Apply" }).click();
 
     await page
-      .getByPlaceholder(/how can i assist you/i)
+      .getByPlaceholder(/describe what you need/i)
       .fill("Find the policy");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => streamBody).toBeDefined();
@@ -235,7 +237,9 @@ test.describe("custom-agent knowledge scope", () => {
 
     await page.goto("/workspace/chats/new");
 
-    await expect(page.getByPlaceholder(/how can i assist you/i)).toBeVisible();
+    await expect(
+      page.getByPlaceholder(/describe what you need/i),
+    ).toBeVisible();
     await expect(page.getByTestId("knowledge-scope-trigger")).toHaveCount(0);
     expect(catalogRequests).toBe(0);
   });

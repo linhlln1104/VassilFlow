@@ -116,7 +116,7 @@ function goalBar(page: Page) {
 }
 
 function composer(page: Page) {
-  return page.getByPlaceholder(/how can i assist you/i);
+  return page.getByPlaceholder(/describe what you need/i);
 }
 
 /** A question card the agent left open (`ask_clarification`). */

@@ -84,7 +84,7 @@ function getHeaderCopy(locale: LandingLocale, docsLang: LandingDocsLang) {
     {
       id: "product",
       label: isZh ? "产品" : "Product",
-      eyebrow: isZh ? "核心架构" : "SUPERAGENT HARNESS",
+      eyebrow: isZh ? "核心架构" : "AGENT WORKSPACE",
       items: [
         {
           title: isZh ? "在线演示" : "Live Demo",

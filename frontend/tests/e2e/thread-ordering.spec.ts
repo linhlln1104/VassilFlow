@@ -380,7 +380,7 @@ test.describe("Thread message ordering", () => {
       timeout: 15_000,
     });
 
-    const textarea = page.getByPlaceholder(/how can i assist you/i);
+    const textarea = page.getByPlaceholder(/describe what you need/i);
     await textarea.fill("final-turn question");
     await textarea.press("Enter");
 

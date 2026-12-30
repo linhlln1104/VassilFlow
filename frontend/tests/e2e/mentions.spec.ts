@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockLangGraphAPI, MOCK_THREAD_ID } from "./utils/mock-api";
 
 const composer = (page: Page) =>
-  page.getByRole("textbox", { name: /how can i assist you/i });
+  page.getByRole("textbox", { name: /describe what you need/i });
 const nextRun = (page: Page) =>
   page.waitForRequest(
     (r) => r.method() === "POST" && r.url().includes("/runs/stream"),

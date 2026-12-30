@@ -1,8 +1,8 @@
 # [About VassilFlow](https://github.com/linhlln1104/VassilFlow)
 
-> **VassilFlow Harness for Long-Horizon Agent Runs**
+> **Hand over the work. Keep the final say.**
 
-**VassilFlow** is a Super Agent Harness for long-horizon agent execution. It gives agents stable runtime support for sessions, runs, traces, tools, policy, approvals, memory, verification, and completion evidence.
+**VassilFlow** is an open-source workspace for AI agents. Tell it the result you want: agents work out the steps, do them with their own files and tools, and show you what they did. It runs on your own machine, with the model you choose.
 
 ---
 

@@ -80,6 +80,7 @@ export type MockProject = {
   instructions?: string;
   presentation?: Record<string, unknown>;
   status?: "active" | "archived";
+  checks?: { environment: string | null; entry: string | null };
   created_at?: string;
   updated_at?: string;
 };
@@ -144,6 +145,7 @@ export type MockAPIOptions = {
   projectsConfig?: {
     instructions_max_bytes?: number;
     trash_retention_days?: number;
+    check_environments?: { name: string; description: string }[];
   };
   projectDocuments?: MockProjectDocument[];
   trashDocuments?: MockTrashDocument[];
@@ -1623,6 +1625,7 @@ export function mockLangGraphAPI(
           options?.projectsConfig?.instructions_max_bytes ?? 8192,
         trash_retention_days:
           options?.projectsConfig?.trash_retention_days ?? 30,
+        check_environments: options?.projectsConfig?.check_environments ?? [],
       }),
     );
   });
@@ -2161,6 +2164,15 @@ export function mockLangGraphAPI(
     }
     return route.fallback();
   });
+
+  // The side panel's list of runs that changed files.
+  void page.route("**/api/threads/*/workspace-changes*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ runs: [], has_more: false }),
+    }),
+  );
 
   // Workspace changes — the run-scoped badge query. Unmocked it 401s against
   // the absent gateway and the fetcher redirects the page to /login.

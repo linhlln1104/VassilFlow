@@ -1,7 +1,7 @@
 # VassilFlow backend
 
 
-VassilFlow is a LangGraph-based AI super agent with sandbox execution, persistent memory, and extensible tool integration. The backend enables AI agents to execute code, browse the web, manage files, delegate tasks to subagents, and retain context across conversations - all in isolated, per-thread environments.
+The engine behind VassilFlow, built on LangGraph. It lets agents execute code, browse the web, manage files, delegate tasks to subagents, and retain context across conversations - all in isolated, per-thread environments.
 
 VassilFlow provides a reusable agent harness and a FastAPI Gateway with an embedded LangGraph runtime. Use the source base to build new agents with shared tools, skills, memory, sandbox access, delegation, persistence, and streaming. The base ships the default lead agent and personal-agent support, with no built-in product agents or Office renderer.
 
@@ -119,7 +119,7 @@ the same item or undo a pause/cancellation observed after their initial read.
 ### Memory System
 
 If the local retrieval index is busy, read-only, or temporarily unavailable,
-DeerMem falls back to substring search without deleting it. Automatic index
+VassilMem falls back to substring search without deleting it. Automatic index
 recreation is reserved for SQLite-confirmed corruption or a non-database file.
 
 LLM-powered persistent context retention across conversations:

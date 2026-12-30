@@ -1,7 +1,7 @@
 export const APP_BRAND_NAME = "VassilFlow";
 export const APP_BRAND_INITIALS = "VF";
 export const APP_BRAND_DESCRIPTION =
-  "A Super Agent Harness for long-horizon research, coding, and creation.";
+  "Hand over the work. Keep the final say. An open-source workspace for AI agents that plan, build and show every step.";
 
 export const APP_REPOSITORY_OWNER = "linhlln1104";
 export const APP_REPOSITORY_NAME = "VassilFlow";

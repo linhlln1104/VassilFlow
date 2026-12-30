@@ -64,7 +64,9 @@ for (const destination of ["agent-thread", "normal-chat"] as const) {
       return route.fallback();
     });
     await page.goto("/workspace/agents/reviewer/chats/new");
-    const input = page.getByRole("textbox", { name: /how can i assist you/i });
+    const input = page.getByRole("textbox", {
+      name: /describe what you need/i,
+    });
     await input.fill("From now on use Model B");
     await input.press("Enter");
     const createRequest = await intercepted;
@@ -128,7 +130,7 @@ test("a completed Custom Agent model change still saves without a run", async ({
       runs.push(request.url());
   });
   await page.goto("/workspace/agents/reviewer/chats/new");
-  const input = page.getByRole("textbox", { name: /how can i assist you/i });
+  const input = page.getByRole("textbox", { name: /describe what you need/i });
   await input.fill("From now on use Model B");
   await input.press("Enter");
   await expect(

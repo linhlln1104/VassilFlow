@@ -374,7 +374,7 @@ for (const content of [answer, ""]) {
       const start = new Date("2026-01-01T00:00:00Z");
       await page.clock.setFixedTime(start);
       await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
-      const input = page.getByPlaceholder(/how can i assist you/i);
+      const input = page.getByPlaceholder(/describe what you need/i);
       await input.fill("Hello");
       await input.press("Enter");
       await expect(

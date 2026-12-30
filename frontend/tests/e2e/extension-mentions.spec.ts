@@ -71,7 +71,7 @@ test("plugin candidates coexist with skills, survive draft reload and submit str
     return route.fulfill({ status: 404, headers });
   });
   await page.goto("/workspace/chats/new");
-  const input = page.getByRole("textbox", { name: /how can i assist you/i });
+  const input = page.getByRole("textbox", { name: /describe what you need/i });
   await input.fill("Ask @");
   await expect(
     page.getByRole("option", { name: "research Research a topic" }),

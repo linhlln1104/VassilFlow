@@ -13,7 +13,7 @@ test("the first project file reference keeps subsequent typing after the chip ac
     ],
   });
   await page.goto("/workspace/chats/new?project=proj-1");
-  const input = page.getByRole("textbox", { name: /how can i assist you/i });
+  const input = page.getByRole("textbox", { name: /describe what you need/i });
   await input.fill("Read @report");
   await page.getByRole("option", { name: "report.pdf", exact: true }).click();
   await expect(page.getByTestId("project-attachment-chip")).toContainText(
