@@ -1,192 +1,263 @@
+<div align="center">
+
+<img src="frontend/public/images/vassilflow-mark.svg" alt="" width="88" height="88" />
+
 # VassilFlow
 
-[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
-[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](Makefile)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+### Hand over the work. Keep the final say.
 
-VassilFlow is an open-source **super agent harness** that orchestrates **sub-agents**, **memory**, and **sandboxes** to do almost anything — powered by **extensible skills**.
+An open-source workspace where AI agents plan, build and check each other's work.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
+[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](frontend/package.json)
+[![LangGraph](https://img.shields.io/badge/Built%20on-LangGraph-1C3C3C)](https://github.com/langchain-ai/langgraph)
+
+[Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Documentation](#documentation) · [Contributing](#contributing)
+
+<a href="docs/images/demo/vassilflow-demo.mp4">
+  <img src="docs/images/demo/vassilflow-demo.gif" alt="A chat request becomes a proposal, a team of agents builds it in parts, and the finished booking app runs beside the chat" width="100%" />
+</a>
+
+<sub>A real session, with waiting time shortened. <a href="docs/images/demo/vassilflow-demo.mp4">Watch the full video</a>.</sub>
+
+</div>
+
+Brief VassilFlow the way you would brief a colleague. Agents turn the request
+into a plan, build the parts side by side, review each other, and hand you a
+result that you can open and try. You see every step and decide what is kept.
+
+It runs on your own machine, with the model provider you choose. Use it as an
+application, through its API, or as a Python client.
+
+## Features
+
+### Brief a team
+
+Say what you need in a chat. You get a proposal first, and the team starts when
+you approve it. A lead splits the work, agents build the parts in parallel, and a
+reviewer sends back what is not good enough. The outcome reaches your files after
+you accept it.
+
+![The work board with subtasks waiting, in progress and in review](docs/images/demo/work-board.png)
+
+### Try it, point, and ask for changes
+
+**Try it** runs the program next to the conversation. Point at a place on the
+page, say what should change, and the agent fixes it. The side panel shows the
+files, every step, and the exact lines that each request changed.
+
+![The booking app running beside the chat after an edit](docs/images/demo/try-it.png)
+
+### What the agents work with
+
+| Part | What it does |
+| --- | --- |
+| **Agents and teams** | Give each agent its own instructions, model, skills and tools, then group agents into teams with a lead and a reviewer. |
+| **Skills and tools** | 22 bundled skills for research, data analysis, documents and design. Add your own, or connect MCP servers. |
+| **Sub-agents** | The lead agent delegates parts of a long task and joins the results. |
+| **Memory and context** | Long-term memory per user, session goals, and compaction for long conversations. |
+| **Isolated workspaces** | Every chat has its own files. Run commands in local, container or cloud sandboxes. |
+| **Improve a request** | Run a request several times, learn from the runs, and compare the best result with the plain one. Follows [Harness²](https://github.com/google-research/harness2) from Google Research. |
+| **Schedules and channels** | Run tasks on a schedule, or talk to your agents from Slack, Telegram, Discord, Feishu, DingTalk and more. |
+| **Control** | Tool approvals, token usage per run and per model, tracing, and an interface in English, Vietnamese and Chinese. |
 
 > [!NOTE]
-> Runtime configuration uses `VASSILFLOW_*` environment variables, `.vassilflow` state directories, and `vassilflow.db` by default.
+> The work board, **Try it**, **Improve a request**, schedules and approvals are off by
+> default. [Turn on optional features](#turn-on-optional-features) shows how to
+> enable them.
 
----
+## Quick start
 
-## One-Line Agent Setup
+You need Python 3.12+, Node.js 22+, [pnpm](https://pnpm.io),
+[uv](https://docs.astral.sh/uv/) and nginx for a local setup, or Docker. You also
+need an API key for a model provider, or a local model with an OpenAI-compatible
+API.
 
-If you use Claude Code, Codex, Cursor, Windsurf, or another coding agent, you can hand it the setup instructions in one sentence:
+```bash
+git clone https://github.com/linhlln1104/VassilFlow.git
+cd VassilFlow
+make setup          # interactive wizard: writes config.yaml and .env
+```
+
+Then choose one way to run it.
+
+**Docker (recommended)**
+
+```bash
+make docker-init    # pull the sandbox image, once
+make docker-start
+```
+
+**Local development**
+
+```bash
+make check          # verify the required tools
+make install
+make dev
+```
+
+Open <http://localhost:2026> and create the administrator account.
+
+If something does not start, run `make doctor`: it reports missing settings and
+placeholder API keys. [Running the Application](docs/guide/deployment.md) covers
+production, upgrades and sizing.
+
+<details>
+<summary><b>Let a coding agent set it up</b></summary>
+
+Give this to Claude Code, Codex, Cursor or another coding agent:
 
 ```text
 Help me bootstrap this VassilFlow checkout for local development. Follow the setup flow in README.md, use Docker if available, and stop with the exact keys or config values I still need to fill.
 ```
 
-That prompt is intended for coding agents. It tells the agent to clone the repo if needed, choose Docker when available, and stop with the exact next command plus any missing config the user still needs to provide.
+[Install.md](Install.md) holds the same steps written for agents.
 
-## Quick Start
+</details>
 
-```bash
-git clone https://github.com/linhlln1104/VassilFlow.git
-cd VassilFlow
-make setup          # interactive wizard: writes config.yaml and .env (about 2 minutes)
+### Choose a model
+
+VassilFlow works with OpenAI-compatible APIs and has dedicated support for
+several providers; see [Configuration](docs/guide/configuration.md). Agent work
+goes best with strong tool calling and a context of 100k tokens or more.
+
+### Turn on optional features
+
+Set these in `config.yaml` and restart the Gateway:
+
+```yaml
+work_board:
+  enabled: true        # proposals, teams, reviews and the board
+harness_search:
+  enabled: true        # "Improve this request"
+hitl_approval:
+  enabled: true        # ask before risky tools run
 ```
 
-Then start VassilFlow with Docker (recommended) or run it locally:
+**Try it** also needs a container image that you name yourself. See
+[Running a program from a chat](backend/docs/CONFIGURATION.md#running-a-program-from-a-chat).
 
-```bash
-# Docker
-make docker-init    # pull the sandbox image (once, or when the image updates)
-make docker-start   # start services
+## Architecture
+
+```mermaid
+flowchart LR
+    U["Browser"] --> N["Nginx :2026"]
+    C["Slack, Telegram,<br/>Discord, Feishu…"] --> G
+    N --> F["Frontend :3000<br/>Next.js"]
+    N --> G["Gateway :8001<br/>FastAPI + agent runtime"]
+    P["Python client<br/>Terminal UI"] --> H
+    G --> H["Harness<br/>LangGraph"]
+    H --> M["Model providers"]
+    H --> S["Sandboxes"]
+    H --> T["Skills, MCP tools,<br/>extensions"]
+    H --> D[("SQLite or<br/>PostgreSQL")]
 ```
 
-```bash
-# Local development
-make check          # verifies Node.js 22+, pnpm, uv, nginx
-make install
-make dev
-```
+| Path | Content |
+| --- | --- |
+| `backend/packages/harness/` | The agent framework, package `vassilflow-harness` |
+| `backend/packages/core/` | `vassilflow-core`: a small RAG and agent library for other projects |
+| `backend/packages/extension-api/` | The public contract for extensions |
+| `backend/app/` | The Gateway API and the chat channels |
+| `frontend/` | The web interface |
+| `skills/public/` | The bundled skills |
+| `examples/` | Installable extensions |
+| `docker/`, `deploy/helm/` | Compose files and the Helm chart |
 
-The local commands use the pnpm version pinned in `frontend/package.json`. If a
-different global pnpm is on `PATH`, they use Corepack when available; otherwise
-they report the version mismatch before installing frontend dependencies.
+The [architecture overview](docs/ARCHITECTURE.md) explains how a run moves through
+these parts.
 
-Run `make doctor` after setting model credentials. It reports obvious placeholder
-API keys as incomplete configuration; replace them with real keys before testing
-model calls.
+## Build on it
 
-Open http://localhost:2026.
+- **Extensions** add tools, middleware, API routes and pages without changing the
+  core. Browse the [published extensions](examples/README.md#published-extensions)
+  or read the [extension contracts](backend/docs/EXTENSION_CONTRACTS.md).
+- **The Python client** runs the same agents inside your own program, without the
+  Gateway. See [API Access and Python Client](docs/guide/api-and-client.md).
+- **`vassilflow-core`** and the [RAG/agent template](templates/rag-agent/README.md)
+  are a lighter start for a domain project. The template has an offline demo that
+  needs no model key. Read the
+  [foundation guide](backend/docs/FOUNDATION.md), the
+  [package README](backend/packages/core/README.md) and the
+  [hardening contracts](backend/docs/HARDENING.md).
 
-- All configuration options, providers and manual setup: [Configuration](docs/guide/configuration.md)
-- Docker details, sizing, upgrades, startup modes and production deployment: [Running the Application](docs/guide/deployment.md)
-- Upgrading a custom Redis checkpoint cache prefix: [Redis checkpoint history cache upgrade](docs/guide/deployment.md#redis-checkpoint-history-cache-upgrade)
-- Running on a server or exposing it beyond localhost: read the [Security Notice](docs/guide/security.md) first
+## Documentation
 
-## VassilFlow as a Super Agent Harness
-
-VassilFlow is built as a super agent harness: a runtime that gives long-horizon agents the infrastructure to actually get work done. It combines sub-agents, memory, sandbox-aware execution, skills, file operations, model routing, streaming, tracing, and user-scoped runtime state.
-
-The goal is to make VassilFlow useful as both an application and a programmable foundation. You can run it as a full web product, drive it through the Gateway API, or embed the Python client in your own agent systems without depending on another product's names or runtime paths.
-
-VassilFlow 2.0 is batteries included and extensible. Built on LangGraph and LangChain, it ships with the pieces an agent needs out of the box: a filesystem, memory, skills, sandbox-aware execution, and the ability to plan and spawn sub-agents for complex, multi-step tasks.
-
-Use it as-is. Or tear it apart and make it yours.
-
-## Reusable RAG and Agent Foundation
-
-Read the [foundation and domain adaptation guide](backend/docs/FOUNDATION.md)
-for the source structure, shared responsibilities and a complete HR policy RAG example.
-
-For smaller projects across different domains, start with
-[`vassilflow-core`](backend/packages/core/README.md) and copy the
-[RAG/agent project template](templates/rag-agent/README.md). The independent
-`vassilflow_core` Python namespace provides agent composition, bounded subagent
-delegation and cited RAG with an explicitly supplied model and retriever.
-OpenAI and Anthropic providers are optional extras; domain prompts, tools, data
-and application interfaces remain in each project.
-
-The template includes a persistent SQLite FTS5 **lexical** retriever and an
-offline demo that exercises ingestion, RAG and delegation without model keys.
-It can be installed from a built core wheel; publication to a package index is
-not required. See the linked guides for installation and domain customization.
-
-The full application below remains available with its existing dependencies.
-Gateway, UI, channels, memory and sandbox features remain in the full stack.
-Maintainers can validate a wheel and copied template outside the checkout with
-[`scripts/check_core_distribution.py`](scripts/check_core_distribution.py),
-using a disposable environment containing only `vassilflow-core[test]` and its
-dependencies. The check installs the template into that environment.
-
-See [hardening contracts](backend/docs/HARDENING.md) for delegation deadlines,
-citations, application consistency, authentication and client-cache behavior.
-
-## Reusable Agent Extensions
-
-VassilFlow ships the general agent runtime and personal Agent support, with no
-built-in product Agents. Reuse the model, tools, skills, middleware, memory,
-sandbox, and streaming components when building a specialized agent.
-
-Server-owned capability adapters, Action provenance, thread lifecycle events,
-and operational repository contracts remain available for domain extensions.
-A product can register its own tools and workflows without adding domain logic
-to the generic runtime. See the [architecture guide](backend/docs/EXTENSION_CONTRACTS.md).
-
-## Guides
-
-Each guide is the full reference for its topic. Open the one you need.
+**Start here**
 
 | Topic | Guide |
 | --- | --- |
-| Models, providers, `config.yaml`, environment variables | [Configuration](docs/guide/configuration.md) |
-| DeepSeek web search, thinking mode and citation excerpts | [DeepSeek Web Search](backend/docs/CONFIGURATION.md#deepseek-web-search) |
-| DDG web search source filters | [DuckDuckGo source filters](backend/docs/CONFIGURATION.md#duckduckgo-source-filters) |
-| Docker, local development, upgrades, production deployment | [Running the Application](docs/guide/deployment.md) |
-| Workspace file tools, isolated shell providers, uploads and outputs | [Sandbox](docs/guide/sandbox.md) |
-| boxd machines, bounded output copies and cleanup retries | [boxd sandbox provider](backend/packages/harness/vassilflow/community/boxd_sandbox/README.md) |
-| BytePlus veFaaS cloud sandboxes, SigV4 control plane and optional TOS mounts | [veFaaS sandbox provider](backend/packages/harness/vassilflow/community/vefaas_sandbox/README.md) |
-| Skills, built-in tools, script workflows, Claude Code integration | [Skills & Tools](docs/guide/skills-and-tools.md) |
-| MCP servers and model-specific image handling | [MCP Server](docs/guide/mcp.md), [Image results](backend/docs/MCP_SERVER.md#image-results-and-model-capabilities) |
-| Sub-agents, task delegation and optional SQLite checkpoint history | [Sub-Agents](docs/guide/subagents.md), [Inspect one thread's child history](docs/guide/subagents.md#inspect-one-threads-child-history), [Tool restrictions](docs/guide/subagents.md#tool-restrictions) |
-| Published extensions and installation | [Extension directory](examples/README.md#published-extensions) |
-| Agent teams, SQLite/PostgreSQL persistence and shutdown behavior | [Agent teams extension](examples/vassilflow-extension-agent-teams/README.md) |
-| Long-term memory | [Long-Term Memory](docs/guide/memory.md) |
-| OpenViking memory backend and OpenViking SuperAgent runtime | [OpenViking Integration](docs/OPENVIKING.md) |
-| Session goals, context compaction, todo counters, task notes, evidence-based decisions | [Context, Goals and Agent Decisions](docs/guide/context.md) |
-| Private knowledge retrieval (RAGFlow) | [Private Knowledge Retrieval](docs/guide/knowledge-retrieval.md) |
-| Agentic browser control | [Agentic Browser Control](docs/guide/browser-control.md) |
+| Models, providers, `config.yaml`, environment variables | [Configuration](docs/guide/configuration.md), [every option](backend/docs/CONFIGURATION.md) |
+| Docker, local development, upgrades, production | [Running the Application](docs/guide/deployment.md), [Redis checkpoint history cache upgrade](docs/guide/deployment.md#redis-checkpoint-history-cache-upgrade) |
+| Deployment risks, admin model, recommendations | [Security Notice](docs/guide/security.md) |
+| Side panel, agents, token usage, chat archive | [Workspace UI](docs/guide/workspace.md) |
+
+**Agents and work**
+
+| Topic | Guide |
+| --- | --- |
+| Work items, teams, reviews and acceptance | [Work board](backend/docs/WORK_BOARD.md) |
+| Improve a request with several runs | [Harness search](backend/docs/HARNESS_SEARCH.md) |
+| Checks on the result of a run | [Run verification](backend/docs/RUN_VERIFICATION.md) |
+| Delegation, child history, tool restrictions | [Sub-Agents](docs/guide/subagents.md), [Inspect one thread's child history](docs/guide/subagents.md#inspect-one-threads-child-history), [Tool restrictions](docs/guide/subagents.md#tool-restrictions) |
+| Agents that coordinate as a team in one run | [Agent teams extension](examples/vassilflow-extension-agent-teams/README.md) |
+| Goals, context compaction, task notes | [Context, Goals and Agent Decisions](docs/guide/context.md) |
+| Long-term memory | [Long-Term Memory](docs/guide/memory.md), [OpenViking](docs/OPENVIKING.md) |
 | Projects, instructions, document shelf | [Projects](docs/guide/projects.md) |
 | Scheduled tasks | [Scheduled Tasks](docs/guide/scheduled-tasks.md) |
-| Feishu, Slack, Telegram, Discord, DingTalk and other IM channels | [IM Channels](docs/guide/im-channels.md) |
-| GitHub webhooks and tool setup | [GitHub Event-Driven Agents](backend/docs/GITHUB_AGENTS.md) |
-| File attachments, downloads and Office previews | [File Previews](docs/guide/file-previews.md) |
-| Token usage dashboard, workspace, chat archive | [Workspace UI](docs/guide/workspace.md) |
-| Terminal workbench | [Terminal Workbench (TUI)](docs/guide/tui.md) |
-| Personal access tokens, stream actions, embedded Python client | [API Access and Python Client](docs/guide/api-and-client.md) |
-| Trace correlation, LangSmith, Langfuse, Monocle | [Tracing and Observability](docs/guide/observability.md) |
-| Deployment risks, admin model, security recommendations | [Security Notice](docs/guide/security.md) |
 
-Memory extraction uses one worker at a time. Updates received during extraction
-are coalesced into a follow-up batch using the latest debounce deadline; an
-explicit flush makes that batch immediate. Pending extraction remains in memory
-and is not durable across process shutdown.
+**Tools and integrations**
 
-## Recommended Models
+| Topic | Guide |
+| --- | --- |
+| Skills, built-in tools, tool approvals, Claude Code | [Skills & Tools](docs/guide/skills-and-tools.md) |
+| MCP servers and image results | [MCP Server](docs/guide/mcp.md), [Image results](backend/docs/MCP_SERVER.md#image-results-and-model-capabilities) |
+| Extensions | [Extension directory](examples/README.md#published-extensions), [Extension contracts](backend/docs/EXTENSION_CONTRACTS.md) |
+| File tools, isolated shells, uploads and outputs | [Sandbox](docs/guide/sandbox.md), [boxd](backend/packages/harness/vassilflow/community/boxd_sandbox/README.md), [veFaaS](backend/packages/harness/vassilflow/community/vefaas_sandbox/README.md) |
+| Web search options | [DeepSeek](backend/docs/CONFIGURATION.md#deepseek-web-search), [DuckDuckGo filters](backend/docs/CONFIGURATION.md#duckduckgo-source-filters) |
+| Browser control | [Agentic Browser Control](docs/guide/browser-control.md) |
+| Private knowledge (RAGFlow) | [Private Knowledge Retrieval](docs/guide/knowledge-retrieval.md) |
+| Slack, Telegram, Discord, Feishu, DingTalk and others | [IM Channels](docs/guide/im-channels.md) |
+| GitHub webhooks | [GitHub Event-Driven Agents](backend/docs/GITHUB_AGENTS.md) |
+| Attachments, downloads and Office previews | [File Previews](docs/guide/file-previews.md) |
 
-VassilFlow is model-agnostic — it works with any LLM that implements the OpenAI-compatible API. That said, it performs best with models that support:
+**Development and operations**
 
-- **Long context windows** (100k+ tokens) for deep research and multi-step tasks
-- **Reasoning capabilities** for adaptive planning and complex decomposition
-- **Multimodal inputs** for image understanding and video comprehension
-- **Strong tool-use** for reliable function calling and structured outputs
+| Topic | Guide |
+| --- | --- |
+| How the services fit together | [Architecture](docs/ARCHITECTURE.md), [Backend](backend/README.md) |
+| Access tokens, streaming API, Python client | [API Access and Python Client](docs/guide/api-and-client.md) |
+| Terminal interface | [Terminal Workbench](docs/guide/tui.md) |
+| LangSmith, Langfuse, Monocle, trace IDs | [Tracing and Observability](docs/guide/observability.md) |
+| Shared conversations | [Conversation Sharing](docs/guide/sharing.md) |
+| Release notes | [Changelog](CHANGELOG.md) |
 
-## More Documentation
+## Security
 
-- [Install.md](Install.md) - Setup instructions written for coding agents
-- [Configuration Reference](backend/docs/CONFIGURATION.md) - Every `config.yaml` option
-- [Backend Architecture](backend/README.md) - Backend architecture and API reference
-- [Conversation Sharing](docs/guide/sharing.md) - Expiring snapshots, file links and previews, and workspace copies
-- [Architecture Overview](docs/ARCHITECTURE.md) - How the services fit together
-- [Contributing Guide](CONTRIBUTING.md) - Development environment, workflow and tests
-- [Changelog](CHANGELOG.md) - Release notes
-
-## ⚠️ Security Notice
-
-VassilFlow can execute commands and read and write files. It is designed to run in a local trusted environment, and a Gateway admin account is equivalent to code execution on the host. Before you deploy it on a server or expose it to a network, read the full [Security Notice](docs/guide/security.md) and [SECURITY.md](SECURITY.md).
-
-Runtime tool approval is disabled by default. The Gateway warns at startup when it is disabled. See [Skills & Tools](docs/guide/skills-and-tools.md) for configuration.
+VassilFlow can run commands and change files. It is made for a trusted local
+environment: the services listen on your own machine by default, and a Gateway
+administrator can run code on the host. Read the
+[Security Notice](docs/guide/security.md) before you deploy it on a server.
+Report a vulnerability as [SECURITY.md](SECURITY.md) describes.
 
 ## Contributing
 
-We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, workflow, and guidelines.
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the
+development setup, the tests and the workflow. New features usually start as an
+extension: open an
+[extension proposal](https://github.com/linhlln1104/VassilFlow/issues/new?template=extension-proposal.yml)
+first.
 
 ## License
 
-This project is open source and available under the [MIT License](LICENSE).
+VassilFlow is available under the [MIT License](LICENSE). Bundled components keep
+their own notices next to their code.
 
 ## Acknowledgments
 
-VassilFlow builds on the broader open-source community. We are grateful to the projects and contributors whose efforts make this harness possible.
-
-We would like to extend our sincere appreciation to the following projects:
-
-- **[LangChain](https://github.com/langchain-ai/langchain)**: Their exceptional framework powers our LLM interactions and chains, enabling seamless integration and functionality.
-- **[LangGraph](https://github.com/langchain-ai/langgraph)**: Their innovative approach to multi-agent orchestration has been instrumental in enabling VassilFlow's sophisticated workflows.
-
-These projects exemplify the transformative power of open-source collaboration, and we are proud to build upon their foundations.
+VassilFlow stands on
+[LangGraph](https://github.com/langchain-ai/langgraph) and
+[LangChain](https://github.com/langchain-ai/langchain) for the agent runtime, and
+[Harness²](https://github.com/google-research/harness2) by Google Research for
+**Improve a request**. Thank you to everyone behind them.
