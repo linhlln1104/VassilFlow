@@ -50,6 +50,10 @@ INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14"
 # including the 4-0 aliases and dated model IDs. Haiku 4.5 and Opus 4.6
 # accept the beta header but do not interleave in manual thinking mode.
 _MANUAL_INTERLEAVED_MODEL = re.compile(r"claude-(?:sonnet-4(?:-[056])?|opus-4(?:-[015])?)(?:-\d{8})?")
+# From these versions on, a thinking block is only valid behind the exact history that
+# produced it, and a changed history is an HTTP 400 unless the request asks to drop the block.
+_CONVERSATION_BOUND_MODEL = re.compile(r"claude-(?:(?:fable|mythos)-5-[1-9]|(?:opus|sonnet|haiku)-5-[5-9])(?:-\d{8})?")
+THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
 # Billing header required by Anthropic API for OAuth token access.
 # Must be the first system prompt block. Format mirrors Claude Code CLI.
@@ -137,7 +141,37 @@ class GuardedChatAnthropic(ChatAnthropic):
         tools = payload.get("tools")
         if isinstance(tools, list):
             payload["tools"] = _sanitize_anthropic_tools(tools)
+        self._drop_unbound_thinking(payload)
         return payload
+
+    def _drop_unbound_thinking(self, payload: dict) -> None:
+        """Let the API leave out thinking blocks whose history has changed since.
+
+        The runtime rewrites earlier messages between runs: reminders move, old
+        tool results are shortened, a long thread is summarized. The model then
+        answers without that old reasoning instead of the run failing.
+        """
+        thinking = payload.get("thinking") or {"type": "adaptive"}  # the default of these models
+        headers = payload.get("extra_headers") or {}
+        own = [key for key in headers if key.lower() == "anthropic-beta"]
+        if not _CONVERSATION_BOUND_MODEL.fullmatch(str(payload.get("model", self.model))) or thinking.get("type") != "adaptive" or not all(isinstance(headers[key], str) for key in own):
+            return
+        payload["thinking"] = {"block_binding": {"prefix_mismatch_behavior": "drop_block"}, **thinking}
+
+        def with_beta(betas: list[str]) -> list[str]:
+            return betas if THINKING_BINDING_BETA in betas else [*betas, THINKING_BINDING_BETA]
+
+        def split(value: str) -> list[str]:
+            return [beta.strip() for beta in value.split(",") if beta.strip()]
+
+        # The SDK sends one of these: the request's own header, else ``betas``, else the client's default header.
+        if own:
+            payload["extra_headers"] = {**headers, **{key: ",".join(with_beta(split(headers[key]))) for key in own}}
+            return
+        betas = payload.get("betas")
+        if betas is None:
+            betas = [beta for key, value in (self.default_headers or {}).items() if key.lower() == "anthropic-beta" and isinstance(value, str) for beta in split(value)]
+        payload["betas"] = with_beta(list(betas))
 
 
 class ClaudeChatModel(GuardedChatAnthropic):

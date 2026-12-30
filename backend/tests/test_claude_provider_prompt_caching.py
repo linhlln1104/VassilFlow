@@ -455,7 +455,7 @@ def test_thinking_tool_followup_uses_valid_cache_breakpoints(block_type, invocat
 @pytest.mark.parametrize(
     ("model_name", "thinking_enabled", "expected_thinking"),
     [
-        ("claude-sonnet-5-5", True, None),
+        ("claude-sonnet-5-5", True, {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}),
         ("claude-opus-4-5", True, {"type": "enabled", "budget_tokens": 4096}),
         ("claude-opus-4-5", False, {"type": "disabled"}),
     ],
@@ -464,7 +464,7 @@ def test_wizard_anthropic_preset_marks_cache_without_adding_a_thinking_budget(mo
     """The setup-wizard Anthropic preset must cache a plain API-key request.
 
     Sonnet 5.5 rejects ``budget_tokens`` and ``thinking`` disabled, so an
-    enabled thinking flag must still leave ``thinking`` off that request.
+    enabled thinking flag must still send its default, adaptive thinking.
     Opus keeps the wizard's explicit 4096 budget (80% of its 16000
     ``max_tokens`` would be 12800) and a disabled request stays
     ``{"type": "disabled"}``.

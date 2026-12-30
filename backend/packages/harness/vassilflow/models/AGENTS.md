@@ -25,11 +25,9 @@ transport and check the payload.
 - **A declared `reasoning.effort.path` is the only way effort is serialized.** A
   leftover `reasoning_effort` key on such a profile is rejected, because two
   serializations of one setting can disagree on the wire.
-- **Thinking templates add or override keys and never remove one.** The disable
-  path treats a null template value as absent, so the native and vLLM fallbacks
-  still apply.
-- **`aliases` is presentation metadata.** It is stripped before provider kwargs
-  are built. An explicit user model choice is authorized as given and is not
+- **Thinking templates add or override keys and never remove one.** A null value
+  counts as absent when disabling, so the native and vLLM fallbacks still apply.
+- **`aliases` is presentation metadata**, stripped before provider kwargs. An explicit user model choice is authorized as given and is not
   replaced by the default when it is denied.
 - **A missing provider module raises an install hint.**
 - **Each event loop has its own HTTP connections** (`loop_local_client.py`),
@@ -39,9 +37,9 @@ transport and check the payload.
 
 - **Admission is first-in, first-out across model instances, threads and event
   loops.** Taking a free permit and joining the wait queue are one decision under
-  one lock. If they are split, a new caller overtakes an older one.
-- **The wait cap is an upper bound.** It must not become a minimum poll interval,
-  which would limit throughput.
+  one lock, so that no new caller overtakes an older one.
+- **The wait cap is an upper bound**, never a minimum poll interval, which would
+  limit throughput.
 - **A local `AdmissionError` is never retried**, whatever its message says.
 - **A paced model retries in one layer only.** With request admission, the Claude
   and Codex wrappers and the SDK make a single attempt, and middleware retries
@@ -65,10 +63,10 @@ transport and check the payload.
   indexes it. Every OpenAI-compatible adapter keeps `OpenAIEmptyChoicesMixin`.
 - **A completed response with null or empty usage keeps its text.**
 - **A completed Codex refusal stays visible and marked as a refusal.** Keep nonblank parts in order, set `additional_kwargs["refusal"]` and `finish_reason="refusal"`, ignore blank or malformed parts.
-- **A terminal stream error returns no partial output.** The caller must not take
-  a truncated answer for a finished one.
-- **Cancelling a Codex async call closes its HTTP stream.** Async generation owns
-  an HTTPX async stream, not an executor-backed sync request. Load TLS trust
+- **A terminal stream error returns no partial output**, so no caller takes a
+  truncated answer for a finished one.
+- **Cancelling a Codex async call closes its HTTP stream**, an HTTPX async
+  stream, not an executor-backed request. Load TLS trust
   off-loop, keep retry sleeps cancellable, and drain the client close across
   repeated cancellation.
 - **MindIE requests `stream=False` and simulates streaming**, and its XML tool
@@ -76,16 +74,17 @@ transport and check the payload.
 - **Claude prompt caching copies before it marks.** The request payload shares
   blocks and tool dicts with the caller, and a `cache_control` marker written in
   place is checkpointed with the thread. Strip stored markers on every request,
-  with caching on or off.
+  cached or not.
 - **`thinking` and `redacted_thinking` blocks take no cache marker.** Anthropic
-  rejects one there. Keep their content, signature and order, so a later
-  breakpoint still covers them.
+  rejects one there. Keep their content, signature and order.
+- **Claude 5.5 and later bind a thinking block to its exact history.** The runtime
+  rewrites earlier messages, so requests ask the API to drop such blocks instead
+  of answering HTTP 400.
 - **Claude OAuth betas lead any request `betas` and any `anthropic-beta` in
   `extra_headers`.** They sit in the client's default header, but request
   `betas` replace that header and `extra_headers` replace both, and Anthropic
-  rejects the Bearer token without `oauth-2025-04-20`. Build a new list and a
-  new header dict, because the payload can hold the model's own `betas` and
-  `model_kwargs`.
+  rejects the Bearer token without them. Build a new list and header dict,
+  because the payload can hold the model's own.
 
 ## Credentials
 

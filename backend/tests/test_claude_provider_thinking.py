@@ -7,7 +7,7 @@ import anthropic
 import httpx
 import pytest
 
-from vassilflow.models.claude_provider import ClaudeChatModel
+from vassilflow.models.claude_provider import THINKING_BINDING_BETA, ClaudeChatModel
 
 INTERLEAVED_BETA = "interleaved-thinking-2025-05-14"
 TOOLS = [{"name": "lookup", "description": "Look up a value", "input_schema": {"type": "object", "properties": {}}}]
@@ -247,3 +247,35 @@ def test_manual_budget_opt_out_is_unchanged():
     model = _make_model(thinking={"type": "enabled", "budget_tokens": 409}, max_tokens=512, auto_thinking_budget=False)
     payload = model._get_request_payload("hello")
     assert payload["thinking"]["budget_tokens"] == 409
+
+
+@pytest.mark.parametrize("model_name", ["claude-sonnet-5-6", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-5-6-20261101"])
+def test_newer_models_drop_thinking_of_a_changed_history(model_name):
+    model = _make_model(model=model_name, betas=["other-beta"])
+    payload = model._get_request_payload("hello")
+    assert payload["thinking"] == {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+    assert payload["betas"] == ["other-beta", THINKING_BINDING_BETA] and model.betas == ["other-beta"]
+
+
+def test_dropping_thinking_keeps_the_configured_values():
+    asked = {"type": "adaptive", "display": "summarized", "block_binding": {"prefix_mismatch_behavior": "error"}}
+    assert _make_model(model="claude-sonnet-5-6", thinking=asked)._get_request_payload("hello")["thinking"] == asked
+    # The SDK sends the request's own header, else betas, else the default header; the beta joins the one in use.
+    named = _make_model(model="claude-sonnet-5-6", default_headers={"Anthropic-Beta": "a, b"})
+    assert named._get_request_payload("hello")["betas"] == ["a", "b", THINKING_BINDING_BETA]
+    payload = named._get_request_payload("hello", extra_headers={"anthropic-beta": "c"})
+    assert payload["extra_headers"] == {"anthropic-beta": f"c,{THINKING_BINDING_BETA}"} and not payload.get("betas")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "request_kwargs"),
+    [
+        ({"model": "claude-sonnet-4-6"}, {}),
+        ({"model": "claude-opus-5"}, {}),
+        ({"model": "claude-sonnet-5-5", "thinking": {"type": "between_tools"}}, {}),
+        ({"model": "claude-sonnet-5-6"}, {"extra_headers": {"anthropic-beta": anthropic.Omit()}}),
+    ],
+)
+def test_other_requests_do_not_ask_to_drop_thinking(kwargs, request_kwargs):
+    payload = _make_model(**kwargs)._get_request_payload("hello", **request_kwargs)
+    assert "block_binding" not in (payload.get("thinking") or {}) and not payload.get("betas")
