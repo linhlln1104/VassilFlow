@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { UsageDashboard } from "@/components/workspace/usage/usage-dashboard";
 import {
+  WorkspaceBody,
   WorkspaceContainer,
   WorkspaceHeader,
 } from "@/components/workspace/workspace-container";
@@ -17,9 +18,9 @@ export default function UsagePage() {
   return (
     <WorkspaceContainer>
       <WorkspaceHeader />
-      <main className="min-h-0 flex-1 overflow-y-auto">
+      <WorkspaceBody className="overflow-y-auto">
         <UsageDashboard />
-      </main>
+      </WorkspaceBody>
     </WorkspaceContainer>
   );
 }

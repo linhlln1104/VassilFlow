@@ -3,6 +3,20 @@ export type ProjectStatus = "active" | "archived";
 /** `local_only`: chats of the project call only models declared local. */
 export type ProjectDataPolicy = "any" | "local_only";
 
+/** Running the project's code: its tests, and opening its pages. */
+export type ProjectChecks = {
+  /** Name of a server environment; null switches the runs off. */
+  environment: string | null;
+  /** `module:app` or `static`; null lets the server find it. */
+  entry: string | null;
+};
+
+/** An environment without a network that the operator offers. */
+export type CheckEnvironment = {
+  name: string;
+  description: string;
+};
+
 export type ProjectPresentation = {
   icon?: string;
   color?: string;
@@ -16,6 +30,8 @@ export type Project = {
   status: ProjectStatus;
   /** Absent on an older Gateway, which has no project policy. */
   data_policy?: ProjectDataPolicy;
+  /** Absent on an older Gateway, which cannot run a project. */
+  checks?: ProjectChecks;
   created_at: string;
   updated_at: string;
 };
@@ -32,6 +48,7 @@ export type ProjectPatchInput = {
   expected_instructions?: string;
   presentation?: ProjectPresentation;
   data_policy?: ProjectDataPolicy;
+  checks?: { environment: string | null; entry?: string | null };
 };
 
 /**

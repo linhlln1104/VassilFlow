@@ -21,6 +21,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { formatArtifactBytes } from "@/components/workspace/artifacts/artifact-file-preview";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+} from "@/components/workspace/workspace-page";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   PROJECTS_CONFIG_DEFAULT,
@@ -70,21 +74,24 @@ export function TrashView() {
   const emptyTrash = useEmptyTrash();
 
   return (
-    <div className="mx-auto flex w-full max-w-(--container-width-md) flex-col gap-6 p-6 pt-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">{t.trash.title}</h1>
-        {documents.length > 0 && (
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={() => setEmptyConfirmOpen(true)}
-            data-testid="trash-empty-button"
-          >
-            <Trash2 className="size-4" />
-            {t.trash.emptyTrash}
-          </Button>
-        )}
-      </div>
+    <WorkspacePage>
+      <WorkspacePageHeading
+        title={t.trash.title}
+        description={t.trash.description(retentionDays)}
+        actions={
+          documents.length > 0 && (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => setEmptyConfirmOpen(true)}
+              data-testid="trash-empty-button"
+            >
+              <Trash2 className="size-4" />
+              {t.trash.emptyTrash}
+            </Button>
+          )
+        }
+      />
 
       {trashQuery.isError ? (
         <div role="alert" className="p-4 text-center text-sm">
@@ -204,7 +211,7 @@ export function TrashView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </WorkspacePage>
   );
 }
 

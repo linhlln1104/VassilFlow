@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, rs } from "@rstest/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -16,8 +22,10 @@ import { INFINITE_THREADS_QUERY_KEY_PREFIX } from "@/core/threads/hooks";
 import type { AgentThread } from "@/core/threads/types";
 import { THREAD_PROJECT_METADATA_KEY } from "@/core/threads/utils";
 
+const { push } = rs.hoisted(() => ({ push: rs.fn() }));
+
 rs.mock("next/navigation", () => ({
-  useRouter: () => ({ push: rs.fn(), replace: rs.fn(), refresh: rs.fn() }),
+  useRouter: () => ({ push, replace: rs.fn(), refresh: rs.fn() }),
   usePathname: () => "/workspace",
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({}),
@@ -123,6 +131,26 @@ afterEach(() => {
   updateLocalSettings("projectsDisplayMode", "flat");
   rs.restoreAllMocks();
   cleanup();
+});
+
+it("opens a project after creating it, also when the list shows no projects", async () => {
+  updateLocalSettings("projectsDisplayMode", "flat");
+  rs.stubGlobal(
+    "fetch",
+    rs.fn(() =>
+      Promise.resolve(Response.json(makeProject("new", "Shop", "active"))),
+    ),
+  );
+  renderGroupedSection();
+  fireEvent.click(screen.getByTestId("projects-new-project-button"));
+  fireEvent.change(await screen.findByRole("textbox"), {
+    target: { value: "Shop" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() =>
+    expect(push).toHaveBeenCalledWith("/workspace/projects/new"),
+  );
+  rs.unstubAllGlobals();
 });
 
 describe("ProjectsSection grouped-mode nested menus", () => {

@@ -10,9 +10,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { useParams, usePathname, useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -20,14 +19,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -38,7 +29,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { useI18n } from "@/core/i18n/hooks";
-import { useCreateProject, useProjects, type Project } from "@/core/projects";
+import { useProjects, type Project } from "@/core/projects";
 import { useLocalSettings } from "@/core/settings";
 import { isStaticWebsiteOnly } from "@/core/static-mode";
 import { useInfiniteThreads } from "@/core/threads/hooks";
@@ -47,8 +38,8 @@ import { buildThreadListModel } from "@/core/threads/thread-list-model";
 import type { AgentThread } from "@/core/threads/types";
 import { pathOfThread, projectIdOfThread } from "@/core/threads/utils";
 import { env } from "@/env";
-import { isIMEComposing } from "@/lib/ime";
 
+import { CreateProjectDialog } from "./projects/create-project-dialog";
 import { ThreadSidebarItem } from "./recent-chat-list";
 
 function projectPath(projectId: string): string {
@@ -232,35 +223,10 @@ function GroupedProjectList() {
 
 export function ProjectsSection() {
   const { t } = useI18n();
+  const router = useRouter();
   const [settings, setSettings] = useLocalSettings();
   const groupByProject = settings.projectsDisplayMode === "grouped";
-  const { mutate: createProject, isPending: isCreating } = useCreateProject();
-
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [createName, setCreateName] = useState("");
-
-  const handleCreateSubmit = useCallback(() => {
-    const name = createName.trim();
-    if (!name || isCreating) {
-      return;
-    }
-    createProject(
-      { name },
-      {
-        onSuccess: () => {
-          setCreateDialogOpen(false);
-          setCreateName("");
-        },
-        onError: (error) => {
-          toast.error(
-            error instanceof Error && error.message
-              ? error.message
-              : t.projects.createFailed,
-          );
-        },
-      },
-    );
-  }, [createProject, createName, isCreating, t.projects.createFailed]);
 
   // Static-demo mode has no Gateway and no projects: hide the whole section
   // (New project button, grouped toggle, and groups are all dead actions).
@@ -329,41 +295,14 @@ export function ProjectsSection() {
         </SidebarGroupContent>
       )}
 
-      {/* New project dialog */}
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle>{t.projects.newProject}</DialogTitle>
-          </DialogHeader>
-          <div className="py-4">
-            <Input
-              value={createName}
-              onChange={(e) => setCreateName(e.target.value)}
-              placeholder={t.projects.namePlaceholder}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !isIMEComposing(e)) {
-                  e.preventDefault();
-                  handleCreateSubmit();
-                }
-              }}
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setCreateDialogOpen(false)}
-            >
-              {t.common.cancel}
-            </Button>
-            <Button
-              onClick={handleCreateSubmit}
-              disabled={!createName.trim() || isCreating}
-            >
-              {t.projects.create}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CreateProjectDialog
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        // The flat list shows no projects, so a new one would seem lost.
+        onCreated={(project) =>
+          router.push(`/workspace/projects/${encodeURIComponent(project.id)}`)
+        }
+      />
     </SidebarGroup>
   );
 }

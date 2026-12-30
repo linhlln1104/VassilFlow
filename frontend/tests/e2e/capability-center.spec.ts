@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { openAgentForm } from "./utils/agent-form";
 import { mockLangGraphAPI } from "./utils/mock-api";
 
 const skills = [
@@ -528,22 +529,18 @@ test("agent selection saves explicit plugin IDs and an empty skill list", async 
       selection = route.request().postDataJSON() as Record<string, unknown>;
     return route.fulfill({ json: { name: "analyst", ...selection } });
   });
-  await page.goto("/workspace/agents");
-  await page
-    .getByRole("button", { name: "Agent settings", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog");
-  await dialog
+  const form = await openAgentForm(page, "analyst");
+  await form
     .locator("summary")
     .filter({ hasText: "Plugins and skills" })
     .click();
-  const plugins = dialog.getByRole("group", {
+  const plugins = form.getByRole("group", {
     name: "MCP plugins",
     exact: true,
   });
   await plugins.getByLabel("Use all enabled", { exact: true }).uncheck();
   await plugins.getByLabel("Team GitHub", { exact: true }).check();
-  await dialog
+  await form
     .getByRole("group", {
       name: "Skills (including integration skills)",
       exact: true,
@@ -551,16 +548,14 @@ test("agent selection saves explicit plugin IDs and an empty skill list", async 
     .getByLabel("Use all enabled", { exact: true })
     .uncheck();
   await screenshot(page, "agent-capability-selection-en.png");
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toHaveCount(0);
   expect(selection).toMatchObject({
     mcp_plugins: ["stable-github"],
     skills: [],
   });
-  await page
-    .getByRole("button", { name: "Agent settings", exact: true })
-    .click();
-  await dialog
+  await openAgentForm(page, "analyst");
+  await form
     .locator("summary")
     .filter({ hasText: "Plugins and skills" })
     .click();
@@ -590,17 +585,13 @@ test("renaming an Agent preserves concurrently updated plugin and skill selectio
     }
     return route.fulfill({ json: saved });
   });
-  await page.goto("/workspace/agents");
-  await page
-    .getByRole("button", { name: "Agent settings", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByLabel("Display name")).toHaveValue("Analyst");
-  // Another editor saves capability selections after this dialog has opened.
+  const form = await openAgentForm(page, "analyst");
+  await expect(form.getByLabel("Display name")).toHaveValue("Analyst");
+  // Another editor saves capability selections after this form has opened.
   saved = { ...saved, mcp_plugins: ["new-plugin"], skills: ["new-skill"] };
-  await dialog.getByLabel("Display name").fill("Renamed analyst");
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await form.getByLabel("Display name").fill("Renamed analyst");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toHaveCount(0);
   expect(request).not.toHaveProperty("mcp_plugins");
   expect(request).not.toHaveProperty("skills");
   expect(saved).toMatchObject({

@@ -2,13 +2,13 @@
 
 import { useEffect } from "react";
 
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { TrashView } from "@/components/workspace/trash/trash-view";
 import {
   WorkspaceBody,
   WorkspaceContainer,
   WorkspaceHeader,
 } from "@/components/workspace/workspace-container";
+import { WorkspacePageScroll } from "@/components/workspace/workspace-page";
 import { useI18n } from "@/core/i18n/hooks";
 import { isStaticWebsiteOnly } from "@/core/static-mode";
 
@@ -33,9 +33,9 @@ export default function TrashPage() {
     <WorkspaceContainer>
       <WorkspaceHeader />
       <WorkspaceBody>
-        <ScrollArea className="size-full">
+        <WorkspacePageScroll>
           <TrashView />
-        </ScrollArea>
+        </WorkspacePageScroll>
       </WorkspaceBody>
     </WorkspaceContainer>
   );

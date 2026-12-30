@@ -7,7 +7,15 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { WorkspaceSidebarTrigger } from "@/components/workspace/workspace-sidebar-trigger";
+import {
+  WorkspaceBody,
+  WorkspaceContainer,
+  WorkspaceHeader,
+} from "@/components/workspace/workspace-container";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+} from "@/components/workspace/workspace-page";
 import { useI18n } from "@/core/i18n/hooks";
 
 const PluginGallery = dynamic(() =>
@@ -76,30 +84,42 @@ export function CapabilityCenter() {
     router.replace(`${pathname}?tab=${value}`, { scroll: false });
   }
   return (
-    <div className="bg-background flex h-full min-h-0 flex-col">
-      <div className="text-muted-foreground flex h-14 shrink-0 items-center gap-3 border-b px-4 text-xs md:px-8">
-        <WorkspaceSidebarTrigger className="md:hidden" />
-        <span>{t.breadcrumb.workspace}</span>
-        <span className="opacity-40">/</span>
-        <span className="text-foreground">{t.capabilities.title}</span>
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-7xl px-5 py-8 md:px-10 md:py-10">
-          <header className="mb-8 flex flex-wrap items-end justify-between gap-5">
-            <div>
-              <h1 className="text-[28px] font-semibold tracking-tight">
-                {t.capabilities.title}
-              </h1>
-              <p className="text-muted-foreground mt-2 text-sm leading-6">
-                {t.capabilities.description}
-              </p>
-            </div>
+    <WorkspaceContainer>
+      <WorkspaceHeader />
+      <WorkspaceBody className="overflow-y-auto">
+        <WorkspacePage>
+          <WorkspacePageHeading
+            title={t.capabilities.title}
+            description={t.capabilities.description}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Tabs
+              ref={tabsRef}
+              value={tab}
+              onValueChange={changeTab}
+              className="max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              <TabsList>
+                <TabsTrigger value="plugins">
+                  <BlocksIcon />
+                  {t.capabilities.toolsAndIntegrations}
+                </TabsTrigger>
+                <TabsTrigger value="skills">
+                  <SparklesIcon />
+                  {t.capabilities.skills}
+                </TabsTrigger>
+                <TabsTrigger value="extensions">
+                  <PuzzleIcon />
+                  {t.extensions.title}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
             {showSearch && (
-              <div className="relative w-full md:w-80">
-                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4" />
+              <div className="relative w-full sm:w-80">
+                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 size-4" />
                 <Input
                   disabled={!hydrated}
-                  className="bg-muted/30 h-10 rounded-xl pl-9 shadow-none"
+                  className="pl-9"
                   aria-label={
                     tab === "extensions"
                       ? t.extensions.search
@@ -119,31 +139,7 @@ export function CapabilityCenter() {
                 />
               </div>
             )}
-          </header>
-          <Tabs
-            ref={tabsRef}
-            value={tab}
-            onValueChange={changeTab}
-            className="mb-7 overflow-x-auto border-b pb-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            <TabsList variant="line" className="h-12 gap-7">
-              <TabsTrigger value="plugins" className="gap-2 px-1 pb-4 text-sm">
-                <BlocksIcon className="size-4" />
-                {t.capabilities.toolsAndIntegrations}
-              </TabsTrigger>
-              <TabsTrigger value="skills" className="gap-2 px-1 pb-4 text-sm">
-                <SparklesIcon className="size-4" />
-                {t.capabilities.skills}
-              </TabsTrigger>
-              <TabsTrigger
-                value="extensions"
-                className="gap-2 px-1 pb-4 text-sm"
-              >
-                <PuzzleIcon className="size-4" />
-                {t.extensions.title}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+          </div>
           {tab === "extensions" ? (
             <ExtensionGallery query={query} />
           ) : tab !== "skills" ? (
@@ -151,8 +147,8 @@ export function CapabilityCenter() {
           ) : (
             <SkillGallery query={query} />
           )}
-        </div>
-      </div>
-    </div>
+        </WorkspacePage>
+      </WorkspaceBody>
+    </WorkspaceContainer>
   );
 }

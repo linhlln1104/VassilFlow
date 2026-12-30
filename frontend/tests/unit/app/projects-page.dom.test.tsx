@@ -24,12 +24,17 @@ const mocks = rs.hoisted(() => ({
         presentation: Record<string, unknown>;
         status: "active" | "archived";
         data_policy?: "any" | "local_only";
+        checks?: { environment: string | null; entry: string | null };
         created_at: string;
         updated_at: string;
       }
     | undefined,
   projectsConfig: undefined as
-    | { instructions_max_bytes: number; trash_retention_days: number }
+    | {
+        instructions_max_bytes: number;
+        trash_retention_days: number;
+        check_environments?: { name: string; description: string }[];
+      }
     | undefined,
   fetch: rs.fn(),
   useProject: rs.fn(),
@@ -39,6 +44,7 @@ const mocks = rs.hoisted(() => ({
   patchSuccess: false,
   memoryPending: false,
   projectError: null as Error | null,
+  search: "",
 }));
 
 rs.mock("@/core/projects/memory", () => ({
@@ -47,6 +53,7 @@ rs.mock("@/core/projects/memory", () => ({
 
 rs.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-1" }),
+  useSearchParams: () => new URLSearchParams(mocks.search),
   usePathname: () => "/workspace/projects/proj-1",
   useRouter: () => ({ push: rs.fn(), replace: rs.fn(), refresh: rs.fn() }),
 }));
@@ -134,6 +141,7 @@ function openInstructionsTab() {
 beforeEach(() => {
   mocks.memoryPending = false;
   mocks.projectError = null;
+  mocks.search = "";
   mocks.project = makeProject("");
   mocks.projectsConfig = undefined;
   mocks.patchPending = false;
@@ -177,6 +185,168 @@ describe("ProjectPage model policy", () => {
   it("offers no switch when the server does not report a policy", () => {
     openSettings();
     expect(screen.queryByRole("switch")).toBeNull();
+  });
+});
+
+describe("ProjectPage running results", () => {
+  const environments = [
+    { name: "Python", description: "pytest and FastAPI" },
+    { name: "Python with NumPy", description: "" },
+  ];
+  type Checks = { environment: string | null; entry: string | null };
+  const off: Checks = { environment: null, entry: null };
+
+  const openSettings = (checks?: Checks, listed = environments) => {
+    // The link of a work item opens the settings at once.
+    mocks.search = "tab=settings";
+    mocks.project = { ...makeProject(""), checks };
+    mocks.projectsConfig = {
+      instructions_max_bytes: 8192,
+      trash_retention_days: 30,
+      check_environments: listed,
+    };
+    return render(<ProjectPage />, { wrapper: Wrapper });
+  };
+  const toggle = () => screen.queryByRole("switch", { name: "Run results" });
+  const entry = () =>
+    screen.getByRole<HTMLInputElement>("textbox", { name: "How it starts" });
+  const saveEntry = () =>
+    screen.getByRole<HTMLButtonElement>("button", {
+      name: "Save: How it starts",
+    });
+  const lastChecks = () =>
+    mocks.patchMutate.mock.lastCall?.[0].input as unknown;
+
+  it("shows nothing without an environment or on an older Gateway", () => {
+    openSettings(undefined);
+    expect(toggle()).toBeNull();
+    cleanup();
+    openSettings(off, []);
+    expect(toggle()).toBeNull();
+    cleanup();
+    openSettings(off);
+    expect(toggle()).toBeTruthy();
+    cleanup();
+    mocks.projectsConfig = {
+      instructions_max_bytes: 8192,
+      trash_retention_days: 30,
+    };
+    render(<ProjectPage />, { wrapper: Wrapper });
+    expect(toggle()).toBeNull();
+  });
+
+  it("switches on with the first environment, picks another one and switches off", async () => {
+    const { rerender } = openSettings(off);
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(toggle()!);
+    expect(lastChecks()).toEqual({
+      checks: { environment: "Python", entry: null },
+    });
+
+    mocks.project = {
+      ...makeProject(""),
+      checks: { environment: "Python", entry: "app.main:app" },
+    };
+    rerender(<ProjectPage />);
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("pytest and FastAPI")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Environment" }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Python with NumPy" }),
+    );
+    expect(lastChecks()).toEqual({
+      checks: { environment: "Python with NumPy", entry: "app.main:app" },
+    });
+    fireEvent.click(toggle()!);
+    expect(lastChecks()).toEqual({ checks: { environment: null } });
+  });
+
+  it("counts an environment that is gone as off", () => {
+    openSettings({ environment: "Old", entry: "static" });
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("alert").textContent).toContain("“Old”");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(toggle()!);
+    expect(lastChecks()).toEqual({
+      checks: { environment: "Python", entry: "static" },
+    });
+    cleanup();
+
+    openSettings({ environment: "Old", entry: null }, []);
+    expect(screen.getByRole("alert").textContent).toContain("“Old”");
+    expect(toggle()?.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("sends the entry only on save and shows the server's words next to it", async () => {
+    mocks.usePatchProject.mockImplementation(usePatchProject);
+    const client = new QueryClient();
+    const bodies: unknown[] = [];
+    mocks.fetch.mockImplementation(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      return bodies.length === 1
+        ? Response.json(
+            { detail: [{ msg: "Value error, Expected module:app" }] },
+            { status: 422 },
+          )
+        : Response.json(makeProject(""));
+    });
+    const Providers = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>
+        <Wrapper>{children}</Wrapper>
+      </QueryClientProvider>
+    );
+    mocks.search = "tab=settings";
+    mocks.project = {
+      ...makeProject(""),
+      checks: { environment: "Python", entry: null },
+    };
+    mocks.projectsConfig = {
+      instructions_max_bytes: 8192,
+      trash_retention_days: 30,
+      check_environments: environments,
+    };
+    const { rerender } = render(<ProjectPage />, { wrapper: Providers });
+    expect(entry().value).toBe("");
+    expect(saveEntry().disabled).toBe(true);
+    fireEvent.change(entry(), { target: { value: "main.py" } });
+    expect(bodies).toEqual([]);
+    fireEvent.click(saveEntry());
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Couldn't change how results are run: Expected module:app",
+    );
+    expect(entry().getAttribute("aria-describedby")).toContain(alert.id);
+    expect(entry().value).toBe("main.py");
+
+    fireEvent.change(entry(), { target: { value: " app.main:app " } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(saveEntry().disabled).toBe(false));
+    fireEvent.click(saveEntry());
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies).toEqual([
+      { checks: { environment: "Python", entry: "main.py" } },
+      { checks: { environment: "Python", entry: "app.main:app" } },
+    ]);
+
+    mocks.project = {
+      ...makeProject(""),
+      checks: { environment: "Python", entry: "app.main:app" },
+    };
+    rerender(<ProjectPage />);
+    await waitFor(() => expect(entry().value).toBe("app.main:app"));
+    // Empty is automatic again.
+    fireEvent.change(entry(), { target: { value: "" } });
+    await waitFor(() => expect(saveEntry().disabled).toBe(false));
+    fireEvent.click(saveEntry());
+    await waitFor(() =>
+      expect(bodies.at(-1)).toEqual({
+        checks: { environment: "Python", entry: null },
+      }),
+    );
+    client.clear();
   });
 });
 

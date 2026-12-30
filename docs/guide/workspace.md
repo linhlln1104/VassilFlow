@@ -8,6 +8,11 @@ selects Chinese, `vi*` selects Vietnamese, and anything else selects English.
 The documentation and blog exist in English and Chinese only, so the Vietnamese
 interface links to the English docs.
 
+This setting does not choose the language of the answers. The agent answers in
+the language of your latest message, or in the one you ask for. It uses the
+interface language only when your messages show no language, for example when a
+chat starts with a file and no text.
+
 ## Token usage dashboard
 
 Open **Token usage** in the workspace sidebar (`/workspace/usage`) to review
@@ -45,11 +50,7 @@ page also closes the mobile drawer and preserves the destination page's focus.
 Dismissing the drawer returns keyboard focus to the control that opened it.
 On narrow screens the chat header uses the sidebar's existing toggle when
 the icon bar is visible. Chat actions wrap so you can reach **Export** and
-**Show artifacts** alongside the token count.
-The Agents gallery header wraps to the available width so its import and create
-actions remain visible beside the compact sidebar on narrow screens.
-When custom agent management is disabled, you can still browse available
-agents. An empty catalog explains why you cannot create or import one.
+the [side panel](#side-panel) alongside the token count.
 
 After branching from a completed reply, you can edit the last inherited
 prompt and choose **Update and rerun** immediately. This replaces the turn
@@ -94,6 +95,46 @@ cannot identify it. Choosing a new template cancels the current polish request.
 the workspace language. Use **Undo polish** to restore the original text.
 If the model adds, removes, duplicates or changes a protected reference,
 the composer keeps your original draft.
+
+### Side panel
+
+The button at the top right of a chat opens a panel beside it. The panel holds
+several tabs, and each chat remembers its own. **+** adds a tab. The buttons on
+the right give the panel the whole window, open the tab in a window of its own,
+or close the panel. On a narrow screen the panel covers the chat. Files that
+the agent opens itself share one tab, whose name is in italics, and wait in the
+background while you look at another tab.
+
+| Tab | Content |
+| --- | --- |
+| **Changes** | The lines that the newest request changed. The list at the top selects an earlier request or all of them. |
+| **Try it** | A program or page of this chat, running, for you to use. |
+| **Files** | The files in the chat's `workspace` and `outputs` folders. |
+| **Activity** | Each step of the agent with its command, its edit and what came back. |
+
+Side chats, the agent's browser, step details and background workers open as
+tabs too. When a request changed files, a card below the answer lists them and
+leads to **Changes** and **Try it**.
+
+To ask for a change, click the number of a line in **Changes**, or use the
+pointer button in **Try it** and click the place on the page. Write what
+should change and choose **Add to chat**. You can collect several remarks before
+you send the message.
+
+**Try it** starts a copy of the program on the server, without a network and
+with an empty database. You see its page as a picture and can click, type,
+scroll and copy text. What you enter is gone when the run ends. When the agent
+changes the files later, the tab says so and offers the newest version. The
+bar also has the address, phone width, what the program printed, and stop. Press
+F6 to leave the page with the keyboard. The run ends when you close its tab, or
+after 15 minutes without use.
+
+It runs Python ASGI programs (FastAPI, Starlette, Litestar, Quart) and plain HTML
+pages. Programs that need Node.js, a network or a library that the environment
+lacks do not start. WebSockets, server-sent events, uploads and downloads do not
+work in the page, and fonts from the internet are replaced. An administrator sets
+it up under
+[`project_checks`](../../backend/docs/CONFIGURATION.md#running-a-program-from-a-chat).
 
 ### Run status in the sidebar
 
@@ -143,6 +184,33 @@ If a background worker’s authorization expires, select **Renew authorization**
 in its panel or full conversation to resume sending messages and replying to
 requests.
 
+## Agents
+
+**Agents** lists every agent in one table, with its teams, model, current work
+and runs. Filter by words, team, model or state. **To check** marks an agent
+without a description, with a model that is no longer configured, or whose last
+three runs all failed. The menu of a row edits, copies, pins, exports or deletes
+the agent. Built-in agents can only be viewed, pinned and used.
+
+**New Agent** opens a form: name, short description, instructions, model and
+team. The description matters most, because a team lead and the chat agent read
+it to choose who gets a task. You can start from a role, or write one sentence
+and press **Fill in**: one model call fills the fields, and nothing is saved
+until you create the agent. The identifier is made from the name and cannot
+change later. **Identical copies** creates several agents of the same kind that
+work side by side; **Copy** in a row menu does the same for an agent you have.
+**Create by chat** opens the guided conversation instead.
+
+Tick several agents to change their model, add them to a team, export or delete
+them together. Agents that could not be changed are listed with the reason.
+
+Deleting an agent removes its instructions and everything it remembers; its
+chats stay. An agent with unfinished work, or one that leads a team or reviews
+for it, is kept: finish the work or give that role to another agent first.
+
+When custom agent management is disabled, you can still browse available
+agents. An empty list explains why you cannot create or import one.
+
 ## Work items
 
 When the operator turns on the [work board](../../backend/docs/WORK_BOARD.md),
@@ -171,11 +239,23 @@ When a part gets stuck, its card says why, what is solved and what is still open
 Write what the agent should do and it goes on with everything it has, or press
 **Take as it is**: the part is used with its open points, and the rest goes on.
 
-**Work** in the sidebar shows all items as a board. The parts of an open item are
-smaller cards that move through the columns on their own; **Show subtasks** hides
-them. The parts of a finished item open with the button under its card. Everything that needs you is in the column **Waiting for you** and in
-**Inbox**: proposals, results, questions and errors. Deleting an item also
-deletes its agents' sessions; the chat stays.
+**Work** in the sidebar shows all items as a board. The unfinished parts of an
+open item are smaller cards that move through the columns on their own; **Display >
+Show subtasks** hides them. The finished parts open with the button under the
+item's card. Everything that needs you is in the column **Waiting for you** and in
+**Inbox**: proposals, results, questions and errors.
+
+The **Inbox** lists first what an agent stands still for. Type the answer below its
+question and press **Send and continue**. A result or a proposal opens on the same
+page; once you have dealt with it, **Next item** leads on. A chat that asked
+something you do not want to answer leaves the list with **Hide from inbox** in
+the menu of its row, and comes back when it asks something new.
+
+To delete an item, open the menu on its card. For several, press **Select**, click
+the cards and press **Delete**. The menu above **Done** and **Cancelled** deletes
+all items that the column shows, so a search or a filter limits it. Deleting an
+item also deletes its subtasks and its agents' sessions with their files, and
+cannot be undone; the chat stays. An item that runs has to be stopped first.
 
 To give work without a chat, type it at the top of the board and press **Assign
 and run**. It starts at once. Choose a chat under **Files from** when the agent

@@ -430,7 +430,7 @@ export function ExtensionGallery({ query = "" }: { query?: string }) {
             <p className="text-muted-foreground text-sm">{dir.installedHint}</p>
           </div>
           {installedVisible.length > 0 ? (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
               {installedVisible.map((entry) => (
                 <InstalledExtensionCard
                   key={entry.id}
@@ -514,7 +514,7 @@ export function ExtensionGallery({ query = "" }: { query?: string }) {
                       {dir.hints[key]}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 gap-x-9 lg:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-x-9 lg:grid-cols-2 2xl:grid-cols-3">
                     {items.map((entry) => (
                       <CatalogExtensionRow
                         key={entry.id}
@@ -557,7 +557,7 @@ export function ExtensionGallery({ query = "" }: { query?: string }) {
             </button>
           )}
           {showExamples && (
-            <div className="grid grid-cols-1 gap-x-9 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-9 lg:grid-cols-2 2xl:grid-cols-3">
               {examplesVisible.map((entry) => (
                 <CatalogExtensionRow
                   key={entry.id}

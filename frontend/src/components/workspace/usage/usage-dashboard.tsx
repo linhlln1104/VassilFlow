@@ -5,6 +5,10 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+} from "@/components/workspace/workspace-page";
 import { useAuth } from "@/core/auth/AuthProvider";
 import { hasPermission, PERMISSIONS } from "@/core/auth/permissions";
 import { useI18n } from "@/core/i18n/hooks";
@@ -62,33 +66,29 @@ export function UsageDashboard() {
     );
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 p-4 pb-12 sm:p-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {text.title}
-          </h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {text.description}
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            void usage.refetch();
-            void outcomes.refetch();
-            void runs.refetch();
-          }}
-        >
-          <RefreshCw
-            className={busy ? "size-4 animate-spin" : "size-4"}
-            aria-hidden="true"
-          />
-          {text.refresh}
-        </Button>
-      </header>
+    <WorkspacePage>
+      <WorkspacePageHeading
+        title={text.title}
+        description={text.description}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              void usage.refetch();
+              void outcomes.refetch();
+              void runs.refetch();
+            }}
+          >
+            <RefreshCw
+              className={busy ? "size-4 animate-spin" : "size-4"}
+              aria-hidden="true"
+            />
+            {text.refresh}
+          </Button>
+        }
+      />
       <p className="text-muted-foreground text-sm">{text.reportingNote}</p>
       <div role="group" aria-label={text.period} className="flex gap-2">
         {([7, 30] as const).map((days) => (
@@ -196,7 +196,7 @@ export function UsageDashboard() {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </WorkspacePage>
   );
 }
 

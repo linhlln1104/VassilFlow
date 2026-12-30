@@ -8,7 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -29,10 +29,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { ProjectChecksSetting } from "@/components/workspace/projects/project-checks-setting";
 import { ProjectDocumentsSection } from "@/components/workspace/projects/project-documents-section";
 import { ProjectMemorySection } from "@/components/workspace/projects/project-memory-section";
 import { ProjectThreadsSection } from "@/components/workspace/projects/project-threads-section";
@@ -41,6 +41,11 @@ import {
   WorkspaceContainer,
   WorkspaceHeader,
 } from "@/components/workspace/workspace-container";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+  WorkspacePageScroll,
+} from "@/components/workspace/workspace-page";
 import { GatewayApiError, UnauthorizedError } from "@/core/api/errors";
 import { useI18n } from "@/core/i18n/hooks";
 import {
@@ -85,7 +90,11 @@ export default function ProjectPage() {
     enabled: project != null,
   });
   const projectThreads = threadsQuery.data?.pages.flatMap((page) => page) ?? [];
-  const [tab, setTab] = useState("chats");
+  // A work item links straight to the settings.
+  const searchParams = useSearchParams();
+  const [tab, setTab] = useState(
+    searchParams.get("tab") === "settings" ? "settings" : "chats",
+  );
 
   useEffect(() => {
     document.title = project?.name
@@ -102,8 +111,8 @@ export default function ProjectPage() {
     <WorkspaceContainer>
       <WorkspaceHeader />
       <WorkspaceBody>
-        <ScrollArea className="size-full">
-          <div className="mx-auto flex w-full max-w-(--container-width-md) flex-col gap-8 p-6 pt-8">
+        <WorkspacePageScroll>
+          <WorkspacePage>
             {projectUnavailable ? (
               <ProjectNotFoundState />
             ) : project == null ? (
@@ -116,7 +125,7 @@ export default function ProjectPage() {
                 <Tabs
                   value={tab}
                   onValueChange={setTab}
-                  className="flex flex-col gap-6"
+                  className="flex flex-col gap-4"
                 >
                   <TabsList aria-label={project.name}>
                     <TabsTrigger value="chats">
@@ -166,8 +175,8 @@ export default function ProjectPage() {
                 </Tabs>
               </>
             )}
-          </div>
-        </ScrollArea>
+          </WorkspacePage>
+        </WorkspacePageScroll>
       </WorkspaceBody>
     </WorkspaceContainer>
   );
@@ -190,22 +199,21 @@ function ProjectNotFoundState() {
 function ProjectHeader({ project }: { project: Project }) {
   const { t } = useI18n();
   return (
-    <header className="flex flex-wrap items-center gap-3">
-      <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold">
-        {project.name}
-      </h1>
-      {project.status === "archived" && (
-        <Badge variant="secondary">{t.projects.archived}</Badge>
-      )}
-      {project.status !== "archived" && (
-        <Button asChild>
-          <Link href={newProjectChatPath(project.id)}>
-            <MessageSquarePlus />
-            {t.projects.newChat}
-          </Link>
-        </Button>
-      )}
-    </header>
+    <WorkspacePageHeading
+      title={project.name}
+      actions={
+        project.status === "archived" ? (
+          <Badge variant="secondary">{t.projects.archived}</Badge>
+        ) : (
+          <Button asChild>
+            <Link href={newProjectChatPath(project.id)}>
+              <MessageSquarePlus />
+              {t.projects.newChat}
+            </Link>
+          </Button>
+        )
+      }
+    />
   );
 }
 
@@ -357,6 +365,7 @@ function ProjectSettingsSection({ project }: { project: Project }) {
           />
         </div>
       )}
+      <ProjectChecksSetting project={project} />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"

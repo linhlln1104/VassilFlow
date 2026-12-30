@@ -16,6 +16,7 @@ import {
   fetchProjectDocumentPreview,
   listProjectDocuments,
   listProjectThreadFiles,
+  patchProject,
   ProjectDocumentContentMissingError,
   promoteThreadFile,
   uploadProjectDocument,
@@ -397,5 +398,22 @@ describe("fetchProjectDocumentPreview", () => {
     await expect(
       fetchProjectDocumentPreview("proj-1", "doc-1"),
     ).rejects.toBeInstanceOf(ProjectDocumentContentMissingError);
+  });
+});
+
+describe("patchProject", () => {
+  it("sends every setting that the caller changes, and only those", async () => {
+    for (const input of [
+      { data_policy: "local_only" as const },
+      { name: "Shop", instructions: "x", expected_instructions: "" },
+      { checks: { environment: "Python", entry: "app.main:app" } },
+      { checks: { environment: null } },
+    ]) {
+      mockedFetch.mockResolvedValueOnce(jsonResponse(200, { id: "p1" }));
+      await patchProject("p1", input);
+      const { url, init } = lastCall();
+      expect(url).toBe("/backend/api/projects/p1");
+      expect(JSON.parse(init.body as string)).toEqual(input);
+    }
   });
 });

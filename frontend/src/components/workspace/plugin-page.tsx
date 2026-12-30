@@ -2,8 +2,17 @@
 
 import Link from "next/link";
 
+import { BreadcrumbItem, BreadcrumbPage } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import { WorkspaceSidebarTrigger } from "@/components/workspace/workspace-sidebar-trigger";
+import {
+  WorkspaceBody,
+  WorkspaceContainer,
+  WorkspaceHeader,
+} from "@/components/workspace/workspace-container";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+} from "@/components/workspace/workspace-page";
 import { useFrontendExtensions } from "@/core/extensions/hooks";
 import { pluginPages, pluginPageTitle } from "@/core/extensions/pages";
 import { useI18n } from "@/core/i18n/hooks";
@@ -27,20 +36,19 @@ export function PluginPage({
     ? pluginPageTitle(page.surface, locale)
     : t.extensions.pageUnavailable;
   return (
-    <div className="bg-background flex h-full min-h-0 flex-col">
-      <div className="text-muted-foreground flex h-14 shrink-0 items-center gap-3 border-b px-4 text-xs md:px-8">
-        <WorkspaceSidebarTrigger className="md:hidden" />
-        <span>{t.breadcrumb.workspace}</span>
-        <span>/</span>
-        <span>{title}</span>
-      </div>
-      <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-6xl space-y-6 px-5 py-8 md:px-10">
+    <WorkspaceContainer>
+      <WorkspaceHeader>
+        <BreadcrumbItem className="min-w-0">
+          <BreadcrumbPage className="truncate">{title}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </WorkspaceHeader>
+      <WorkspaceBody className="overflow-y-auto">
+        <WorkspacePage>
           {query.isPending ? (
             <p role="status">{t.extensions.pageLoading}</p>
           ) : (
             <>
-              <h1 className="text-2xl font-semibold">{title}</h1>
+              <WorkspacePageHeading title={title} />
               {page ? (
                 <PluginSurfaces
                   slot="page"
@@ -65,8 +73,8 @@ export function PluginPage({
               )}
             </>
           )}
-        </div>
-      </main>
-    </div>
+        </WorkspacePage>
+      </WorkspaceBody>
+    </WorkspaceContainer>
   );
 }

@@ -28,6 +28,10 @@ import {
   WorkspaceContainer,
   WorkspaceHeader,
 } from "@/components/workspace/workspace-container";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+} from "@/components/workspace/workspace-page";
 import { useScheduledTasksFeature } from "@/core/features/hooks";
 import { useI18n } from "@/core/i18n/hooks";
 import {
@@ -175,23 +179,21 @@ export default function ScheduledTasksPage() {
     <WorkspaceContainer>
       <WorkspaceHeader />
       <WorkspaceBody>
-        <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-4 py-5 sm:px-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-col gap-1">
-              <h1 className="text-2xl font-semibold">
-                {t.sidebar.scheduledTasks}
-              </h1>
-              <p className="text-muted-foreground text-sm">
-                {toolEnabled ? st.page.description : st.page.descriptionNoChat}
-              </p>
-            </div>
-            {feature.available && (
-              <NewTaskButton
-                createBlocked={createBlocked}
-                onClick={openCreate}
-              />
-            )}
-          </div>
+        <WorkspacePage>
+          <WorkspacePageHeading
+            title={t.sidebar.scheduledTasks}
+            description={
+              toolEnabled ? st.page.description : st.page.descriptionNoChat
+            }
+            actions={
+              feature.available && (
+                <NewTaskButton
+                  createBlocked={createBlocked}
+                  onClick={openCreate}
+                />
+              )
+            }
+          />
 
           <SchedulerStateNotice
             available={feature.available}
@@ -379,7 +381,7 @@ export default function ScheduledTasksPage() {
               )}
             </>
           )}
-        </div>
+        </WorkspacePage>
       </WorkspaceBody>
 
       <TaskFormDialog

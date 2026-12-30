@@ -8,6 +8,7 @@ import { getBackendBaseURL } from "@/core/config";
 
 import type {
   AttachProjectDocumentResult,
+  CheckEnvironment,
   Project,
   ProjectCreateInput,
   ProjectDocument,
@@ -52,6 +53,8 @@ export const PROJECTS_QUERY_KEY = ["projects"] as const;
 export type ProjectsConfig = {
   instructions_max_bytes: number;
   trash_retention_days: number;
+  /** What a project can run in; absent on an older Gateway. */
+  check_environments?: CheckEnvironment[];
 };
 
 /**
@@ -164,12 +167,8 @@ export async function patchProject(
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      name: input.name,
-      instructions: input.instructions,
-      expected_instructions: input.expected_instructions,
-      presentation: input.presentation,
-    }),
+    // The whole input: a list of fields here once lost a new one in silence.
+    body: JSON.stringify(input),
   });
 
   if (!response.ok) {

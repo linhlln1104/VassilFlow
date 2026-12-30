@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ThreadChannelBadge,
@@ -21,6 +20,11 @@ import {
   WorkspaceContainer,
   WorkspaceHeader,
 } from "@/components/workspace/workspace-container";
+import {
+  WorkspacePage,
+  WorkspacePageHeading,
+  WorkspacePageScroll,
+} from "@/components/workspace/workspace-page";
 import { useI18n } from "@/core/i18n/hooks";
 import { useInfiniteThreads } from "@/core/threads/hooks";
 import { threadOriginOf } from "@/core/threads/origin";
@@ -98,30 +102,39 @@ export default function ChatsPage() {
         <Tabs
           value={view}
           onValueChange={setView}
-          className="flex size-full flex-col"
+          className="flex size-full flex-col gap-0"
         >
-          <header className="mx-auto flex w-full max-w-(--container-width-md) shrink-0 flex-col gap-3 pt-8">
-            {!staticWebsite && (
-              <TabsList aria-label={t.pages.chats}>
-                <TabsTrigger value="active">{t.chats.activeChats}</TabsTrigger>
-                <TabsTrigger value="archived">
-                  {t.chats.archivedChats}
-                </TabsTrigger>
-              </TabsList>
-            )}
-            <Input
-              type="search"
-              className="h-12 w-full max-w-(--container-width-md) text-xl"
-              placeholder={t.chats.searchChats}
-              autoFocus
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+          <WorkspacePage className="shrink-0 pb-0">
+            <WorkspacePageHeading
+              title={t.pages.chats}
+              description={t.chats.pageDescription}
             />
-          </header>
+            <div className="flex flex-wrap items-center gap-3">
+              {!staticWebsite && (
+                <TabsList aria-label={t.pages.chats}>
+                  <TabsTrigger value="active">
+                    {t.chats.activeChats}
+                  </TabsTrigger>
+                  <TabsTrigger value="archived">
+                    {t.chats.archivedChats}
+                  </TabsTrigger>
+                </TabsList>
+              )}
+              <Input
+                type="search"
+                className="w-full sm:max-w-sm"
+                aria-label={t.chats.searchChats}
+                placeholder={t.chats.searchChats}
+                autoFocus
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </WorkspacePage>
           <TabsContent value={view} className="min-h-0 flex-1">
             <main className="h-full">
-              <ScrollArea className="size-full py-4">
-                <div className="mx-auto flex size-full max-w-(--container-width-md) flex-col">
+              <WorkspacePageScroll className="py-4">
+                <div className="flex size-full flex-col px-4 sm:px-6">
                   {isError && (
                     <div role="alert" className="p-4 text-center">
                       <p>{t.chats.loadChatsFailed}</p>
@@ -240,7 +253,7 @@ export default function ChatsPage() {
                     </div>
                   )}
                 </div>
-              </ScrollArea>
+              </WorkspacePageScroll>
             </main>
           </TabsContent>
         </Tabs>

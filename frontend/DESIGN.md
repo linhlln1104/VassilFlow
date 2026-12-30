@@ -75,8 +75,13 @@ Rules:
   (10px) for cards and panels, `rounded-xl`+ only for large containers. Keep
   radii consistent within one component.
 - **Spacing**: Tailwind's 4px scale. Page gutters are `px-4` on mobile.
-- **Width**: `.container-md` steps 40/48/64/80rem; workspace panes use
-  `--container-width-{xs,sm,md,lg}`.
+- **Width**: workspace pages take the full width. Build them from
+  `WorkspacePage` and `WorkspacePageHeading`
+  (`src/components/workspace/workspace-page.tsx`) under `WorkspaceHeader`, so
+  that sections line up with the Work board; add grid columns on wide screens
+  instead of a maximum width. Only conversations keep a reading column, from
+  `--container-width-{xs,sm,md,lg}`. Public pages use `.container-md`, which
+  steps 40/48/64/80rem.
 - **Elevation**: borders before shadows. `shadow-xs` on outline buttons,
   `shadow-lg` only on overlays (sheets, dialogs, menus).
 
