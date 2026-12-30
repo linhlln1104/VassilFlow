@@ -1,0 +1,44 @@
+# The Gateway of every arm. No secret is in here: the key comes from the
+# environment. bench.py adds the model, the port's home and the arm's changes.
+config_version: 70
+log_level: warning
+token_usage: {enabled: true}
+recursion_limit: 100
+max_recursion_limit: 1000
+model_policy: {data_policy: any}
+memory: {enabled: false}
+title: {enabled: false}
+suggestions: {enabled: false}
+work_board: {enabled: false}
+hitl_approval: {enabled: false}
+knowledge_base: {enabled: false}
+subagents: {auto_delegate: false}
+# The thresholds of config.example.yaml.
+summarization:
+  enabled: true
+  trigger: [{type: tokens, value: 32000}]
+  keep: {type: messages, value: 10}
+  trim_tokens_to_summarize: 15564
+  rearm_growth_fraction: 0.5
+  window_guard_fraction: 0.85
+sandbox:
+  use: vassilflow.sandbox.local:LocalSandboxProvider
+tool_groups:
+  - name: file:read
+  - name: file:write
+# File tools only: no shell and no web, the same for every arm.
+tools:
+  - {name: ls, group: file:read, use: "vassilflow.sandbox.tools:ls_tool"}
+  - {name: read_file, group: file:read, use: "vassilflow.sandbox.tools:read_file_tool"}
+  - {name: glob, group: file:read, use: "vassilflow.sandbox.tools:glob_tool"}
+  - {name: grep, group: file:read, use: "vassilflow.sandbox.tools:grep_tool"}
+  - {name: write_file, group: file:write, use: "vassilflow.sandbox.tools:write_file_tool"}
+  - {name: str_replace, group: file:write, use: "vassilflow.sandbox.tools:str_replace_tool"}
+harness_search:
+  enabled: true
+  max_k: 5
+  max_parallel: 2
+  rollout_timeout_seconds: 1500
+  max_experiment_seconds: 14400
+  rollout_recursion_limit: 1000
+  session_recursion_limit: 400

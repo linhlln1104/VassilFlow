@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import partial
@@ -25,6 +26,7 @@ from vassilflow.community.ragflow.sources import cited_source_artifact
 from vassilflow.config import get_app_config
 from vassilflow.config.agent_contract import deserialize_agent_runtime_policy
 from vassilflow.extensions import resolve_run_extensions
+from vassilflow.harness_search.overlay import harness_agents
 from vassilflow.knowledge_scope import KNOWLEDGE_SCOPE_RUNTIME_KEY, execution_scope
 from vassilflow.mcp_scope import (
     THREAD_INCARNATION_CONTEXT_KEY,
@@ -32,6 +34,7 @@ from vassilflow.mcp_scope import (
     runtime_thread_incarnation,
 )
 from vassilflow.models.selection import authorize_selected_model
+from vassilflow.runtime.context_keys import HARNESS_OVERLAY_CONTEXT_KEY
 from vassilflow.runtime.user_context import resolve_runtime_user_id
 from vassilflow.sandbox.security import LOCAL_BASH_SUBAGENT_DISABLED_MESSAGE, is_host_bash_allowed
 from vassilflow.sandbox.skill_view import SharedThreadSkillViewSnapshot, resolve_shared_thread_skill_view_snapshot
@@ -111,6 +114,7 @@ def _preflight_delegation_checks(
     context_mode: str,
     runtime_app_config: Any | None,
     allowed_subagents: Any | None,
+    helpers: Mapping[str, dict[str, Any]] | None = None,
 ) -> tuple[SubagentConfig, None] | tuple[None, str]:
     """Read-only preflight (validate-then-mutate).
 
@@ -140,6 +144,12 @@ def _preflight_delegation_checks(
     """
     if context_mode not in {"isolated", "snapshot"}:
         return None, f"Unknown context_mode '{context_mode}'. Use isolated or snapshot."
+
+    if helpers and subagent_type in helpers:
+        # Part of the run's own harness: file tools only, no skills, no children.
+        helper = helpers[subagent_type]
+        denied = ["task", "ask_clarification", "present_files"]
+        return SubagentConfig(name=subagent_type, description=helper["description"], system_prompt=helper["instructions"], tools=list(helper["tools"]), disallowed_tools=denied, skills=[], max_turns=40), None
 
     if subagent_type == "bash":
         host_bash_allowed = is_host_bash_allowed(runtime_app_config) if runtime_app_config is not None else is_host_bash_allowed()
@@ -1126,6 +1136,7 @@ async def task_tool(
         context_mode=context_mode,
         runtime_app_config=runtime_app_config,
         allowed_subagents=allowed_subagents,
+        helpers=harness_agents(parent_context.get(HARNESS_OVERLAY_CONTEXT_KEY)),
     )
     if preflight_error is not None:
         return result_command(

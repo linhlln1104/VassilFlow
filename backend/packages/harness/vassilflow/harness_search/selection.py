@@ -53,11 +53,19 @@ class RunView:
     artifacts: list[str] = field(default_factory=list)
     # Every model token of the run; 0 when the host has no usage for it.
     tokens: int = 0
+    # What the host's own check of the result says; see ``product.assess``.
+    product: str = "none"
+    problems: list[dict[str, str]] = field(default_factory=list)
+    verified: bool = False
+    # The rollout whose result this is, when an equal harness was not run again.
+    reused: str | None = None
+    # Whether the run opened the harness's parts; see ``component_use``.
+    components: list[dict[str, Any]] = field(default_factory=list)
 
     @property
-    def delivered(self) -> bool:
-        """Whether the rollout left a result: files, or an answer in the chat."""
-        return bool(self.changed) or (self.status == "success" and bool(self.final_text.strip()))
+    def valid(self) -> bool:
+        """Whether the host may offer the result. A file change alone never says so."""
+        return self.product == "valid"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

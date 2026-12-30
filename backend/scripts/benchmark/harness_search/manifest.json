@@ -1,0 +1,54 @@
+{
+  "h2q_sha256": "81a3a8aeecee08554b198bd2bad0f47c9684b398d298cf861d633e9b3d15c059",
+  "synthetic": true,
+  "tasks": {
+    "recon": {
+      "set": "development",
+      "digest": "f176546436aac824"
+    },
+    "audit": {
+      "set": "evaluation",
+      "digest": "4901a1deab2d79fd"
+    },
+    "payroll": {
+      "set": "evaluation",
+      "digest": "b820d55b17e63b40"
+    },
+    "tariff": {
+      "set": "development",
+      "digest": "49c493d272c5a780"
+    },
+    "bugfix": {
+      "set": "development",
+      "digest": "abc865c4072416e0"
+    },
+    "rota": {
+      "set": "evaluation",
+      "digest": "5cb5fdf57e806f75"
+    },
+    "incident": {
+      "set": "development",
+      "digest": "dc4004e46ecd4f97"
+    },
+    "config": {
+      "set": "development",
+      "digest": "b8f287376b694598"
+    },
+    "actions": {
+      "set": "development",
+      "digest": "85f9bab0893561d7"
+    },
+    "bom": {
+      "set": "development",
+      "digest": "1a029106bc67ad2b"
+    },
+    "proof": {
+      "set": "evaluation",
+      "digest": "7ecafcf6d533f6b1"
+    },
+    "bills": {
+      "set": "evaluation",
+      "digest": "ff7865ee548fedd0"
+    }
+  }
+}

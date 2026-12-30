@@ -12,7 +12,7 @@ tool, a skill in the skill registry, or a permission.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from typing import Any
 
 from vassilflow.config.paths import VIRTUAL_PATH_PREFIX
@@ -22,6 +22,7 @@ OVERLAY_VERSION = 1
 # Inside the run's uploads folder; the workspace stays the project copy alone,
 # so a rollout's file changes never include the harness itself.
 SKILLS_UPLOAD_SUBDIR = "harness-skills"
+SCRIPTS_UPLOAD_SUBDIR = "harness-scripts"
 _MAX_LABEL = 80
 
 
@@ -29,10 +30,31 @@ def skill_virtual_path(name: str) -> str:
     return f"{VIRTUAL_PATH_PREFIX}/uploads/{SKILLS_UPLOAD_SUBDIR}/{name}/SKILL.md"
 
 
-def build_payload(tree: surface.Tree, *, label: str) -> dict[str, Any]:
-    """Return the JSON payload for one validated tree."""
-    surface.validate(tree)
+def script_upload_path(rel: str) -> str:
+    """Where a script of the harness lies below the run's uploads: with its skill, or in a folder of its own."""
+    if rel.startswith(f"{surface.SKILL_DIR}/"):
+        return f"{SKILLS_UPLOAD_SUBDIR}/{rel.removeprefix(f'{surface.SKILL_DIR}/')}"
+    return f"{SCRIPTS_UPLOAD_SUBDIR}/{rel.removeprefix(f'{surface.SCRIPTS}/')}"
+
+
+def script_virtual_path(rel: str) -> str:
+    return f"{VIRTUAL_PATH_PREFIX}/uploads/{script_upload_path(rel)}"
+
+
+def build_payload(tree: surface.Tree, *, label: str, components: Set[str] = surface.NO_COMPONENTS) -> dict[str, Any]:
+    """Return the JSON payload for one validated tree. ``components`` are those that the deployment allows."""
+    surface.validate(tree, components)
+    extra: dict[str, Any] = {}
+    if surface.SCRIPTS in components:
+        # Every rollout of such an experiment can run code, with a harness or without one.
+        extra["run_code"] = True
+        extra["scripts"] = [{"name": rel, "path": script_virtual_path(rel)} for rel in surface.script_names(tree)]
+    if agents := [surface.agent_spec(tree, name) for name in surface.agent_names(tree)]:
+        extra["agents"] = agents
+    if surface.HOOKS_FILE in tree:
+        extra["hooks"] = tree[surface.HOOKS_FILE]
     return {
+        **extra,
         "version": OVERLAY_VERSION,
         "label": label[:_MAX_LABEL],
         "guidance": tree.get("guidance.md", "").strip(),
@@ -42,7 +64,7 @@ def build_payload(tree: surface.Tree, *, label: str) -> dict[str, Any]:
 
 
 def is_empty(payload: Mapping[str, Any] | None) -> bool:
-    return not payload or not (payload.get("guidance") or payload.get("memory") or payload.get("skills"))
+    return not payload or not any(payload.get(key) for key in ("guidance", "memory", "skills", "scripts", "agents"))
 
 
 def _valid(payload: object) -> bool:
@@ -60,7 +82,33 @@ def _valid(payload: object) -> bool:
             return False
         if skill["path"] != skill_virtual_path(skill["name"]) or not surface.is_allowed(surface.skill_path(skill["name"])):
             return False
-    return True
+    scripts, agents = payload.get("scripts", []), payload.get("agents", [])
+    if not isinstance(scripts, list) or not isinstance(agents, list) or len(scripts) > surface.MAX_SCRIPTS or len(agents) > surface.MAX_AGENTS:
+        return False
+    for script in scripts:
+        if not isinstance(script, Mapping) or surface.component_of(str(script.get("name"))) != surface.SCRIPTS or script.get("path") != script_virtual_path(script["name"]):
+            return False
+    return all(_valid_agent(agent) for agent in agents)
+
+
+def _valid_agent(agent: object) -> bool:
+    if not isinstance(agent, Mapping) or not all(isinstance(agent.get(key), str) for key in ("name", "description", "instructions")):
+        return False
+    tools = agent.get("tools")
+    return surface.component_of(surface.agent_path(agent["name"])) == surface.AGENTS and isinstance(tools, list) and set(tools) <= set(surface.AGENT_TOOLS)
+
+
+def harness_agents(payload: object) -> dict[str, dict[str, Any]]:
+    """The helper agents of a pinned payload by name; none when anything in it is malformed."""
+    if not _valid(payload):
+        return {}
+    assert isinstance(payload, Mapping)
+    return {agent["name"]: dict(agent) for agent in payload.get("agents", [])}
+
+
+def runs_code(payload: object) -> bool:
+    """Whether the host offers this run the offline script runner."""
+    return isinstance(payload, Mapping) and payload.get("run_code") is True
 
 
 def render_section(payload: object) -> str:
@@ -80,5 +128,11 @@ def render_section(payload: object) -> str:
     if payload["skills"]:
         parts += ["", "## Skills", "Read a skill's file with your file tools when its situation applies; it costs nothing until then."]
         parts += [f"- `{skill['name']}` at `{skill['path']}`: {skill['description']}" for skill in payload["skills"]]
+    if payload.get("scripts"):
+        parts += ["", "## Scripts", "Run one with `run_python` at the path given here. It works on a copy of your files, offline."]
+        parts += [f"- `{script['name']}` at `{script['path']}`" for script in payload["scripts"]]
+    if payload.get("agents"):
+        parts += ["", "## Helpers", "Call one with `task` and its name as `subagent_type`. It sees only what you write in the call."]
+        parts += [f"- `{agent['name']}`: {agent['description']}" for agent in payload["agents"]]
     parts.append(f"</{surface.OVERLAY_TAG}>")
     return "\n".join(parts)

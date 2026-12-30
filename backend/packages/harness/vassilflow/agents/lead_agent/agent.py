@@ -58,7 +58,7 @@ from vassilflow.agents.middlewares.token_usage_middleware import CompletedSubage
 from vassilflow.agents.middlewares.tool_declarations import layer_one_outcome, narrow_declared_tools, verify_declared_tool_view
 from vassilflow.agents.middlewares.tool_error_handling_middleware import build_lead_runtime_middlewares
 from vassilflow.agents.middlewares.view_image_middleware import ViewImageMiddleware
-from vassilflow.agents.step_role import READ_STEP, step_role, tools_for_step
+from vassilflow.agents.step_role import READ_STEP, SESSION_STEPS, step_role, tools_for_step
 from vassilflow.agents.task_continuity.tools import append_task_continuity_tools
 from vassilflow.agents.thread_state import get_thread_state_schema, normalize_middleware_state_schemas
 from vassilflow.authz.principal import build_principal_from_context
@@ -76,6 +76,7 @@ from vassilflow.config.subagents_config import (
     effective_total_subagents_per_run,
 )
 from vassilflow.domain_capabilities import capability_middlewares as resolve_capability_middlewares
+from vassilflow.harness_search.overlay import harness_agents
 from vassilflow.mcp.agent_auth import AGENT_AUTH_CONTEXT_KEY, AgentMcpAuthority
 from vassilflow.models import create_chat_model
 from vassilflow.models.fallbacks import resolve_model_fallbacks
@@ -1241,10 +1242,17 @@ def _assemble_lead_agent(
     # The request switch may disable delegation, but it can never widen the
     # server-side custom-agent policy. An explicit empty list is a hard deny.
     subagent_enabled = bool(requested_subagent_enabled and allowed_subagents != [])
-    config.setdefault("configurable", {})["subagent_enabled"] = subagent_enabled
+    # A harness may bring helpers with file tools. Where delegation is off they are
+    # the only ones that ``task`` starts, under the same limits.
+    overlay_payload = runtime_context.get(HARNESS_OVERLAY_CONTEXT_KEY) if isinstance(runtime_context, Mapping) else None
+    only_helpers = not subagent_enabled and allowed_subagents != [] and not is_bootstrap and not cfg.get("is_subagent") and bool(harness_agents(overlay_payload))
+    config.setdefault("configurable", {})["subagent_enabled"] = subagent_enabled or only_helpers
     if isinstance(config.get("context"), dict):
-        config["context"]["subagent_enabled"] = subagent_enabled
-    available_skills = _available_skill_names(agent_config, is_bootstrap)
+        config["context"]["subagent_enabled"] = subagent_enabled or only_helpers
+    # A harness-search session reads what the host laid out for it, and nothing it says is worth remembering.
+    session_step = not is_bootstrap and step_role(runtime_context) in SESSION_STEPS
+    memory_enabled = memory_enabled and not session_step
+    available_skills = set() if session_step else _available_skill_names(agent_config, is_bootstrap)
 
     # Phase 3: enforce skill authorization (Layer 1). Filter the skill
     # allowlist by the provider's "skill" policy so denied skills never
@@ -1384,7 +1392,7 @@ def _assemble_lead_agent(
             "tool_groups": agent_config.tool_groups if agent_config else None,
             "mcp_plugins": getattr(agent_config, "mcp_plugins", None),
             "available_skills": sorted(available_skills) if available_skills is not None else None,
-            "allowed_subagents": list(allowed_subagents) if allowed_subagents is not None else None,
+            "allowed_subagents": [] if only_helpers else list(allowed_subagents) if allowed_subagents is not None else None,
             "memory_enabled": memory_enabled,
         }
     )
@@ -1416,7 +1424,7 @@ def _assemble_lead_agent(
     role = step_role(runtime_context) if not is_bootstrap else None
     # Nobody can answer a lead or a reviewer of the board, or a harness search run.
     # Only the question goes: they stay interactive for tools and approvals.
-    if role == READ_STEP or cfg.get(HARNESS_OVERLAY_CONTEXT_KEY) is not None:
+    if role == READ_STEP or role in SESSION_STEPS or cfg.get(HARNESS_OVERLAY_CONTEXT_KEY) is not None:
         question_policy = RunInteractionPolicy(RunInteractionMode.AUTONOMOUS)
     else:
         question_policy = interaction_policy
@@ -1612,11 +1620,19 @@ def _assemble_lead_agent(
     # A host-started run with a test pin gets the test runner for any agent.
     project_candidates = []
     host_test_run = isinstance(runtime_context, dict) and runtime_context.get(PROJECT_TEST_CONTEXT_KEY)
-    if (not agent_name or host_test_run) and not non_interactive and not wakeup and not cfg.get("is_subagent") and isinstance(runtime_context, dict):
+    if (not agent_name or host_test_run or overlay_payload is not None) and not non_interactive and not wakeup and not cfg.get("is_subagent") and isinstance(runtime_context, dict):
         from vassilflow.sandbox.project_tools import project_tools
 
         project_candidates = project_tools(runtime_context, resolved_user_id, resolved_app_config)
+        if overlay_payload is not None and not session_step:
+            from vassilflow.sandbox.script_tool import script_tools
+
+            project_candidates = [*project_candidates, *script_tools(runtime_context, resolved_app_config)]
         _append_named_tools_without_conflicts(raw_tools, project_candidates, kind="Project sandbox")
+    if only_helpers:
+        from vassilflow.tools.builtins.task_tool import task_tool
+
+        extra_tools.append(task_tool)
     selected_child_model = cfg.get("subagent_model_name")
     if selected_child_model is not None:
         from vassilflow.models.selection import authorize_selected_model, bind_selected_task_model
@@ -1680,6 +1696,17 @@ def _assemble_lead_agent(
         agent_policy=agent_policy,
         capability_middlewares=resolve_capability_middlewares(builtin_agent.capability_adapters) if builtin_agent is not None else None,
     )
+    if session_step:
+        # Its thread is listed under its label, so a model call for a title buys nothing.
+        middlewares = [middleware for middleware in middlewares if not isinstance(middleware, TitleMiddleware)]
+    elif overlay_payload is not None:
+        from vassilflow.agents.middlewares.harness_hooks_middleware import harness_hooks_middleware
+        from vassilflow.sandbox.script_tool import script_image
+
+        if hooks_middleware := harness_hooks_middleware(overlay_payload, image=script_image(runtime_context, resolved_app_config)):
+            # after_model runs in reverse order: behind the guards that end a run, before the title and the token counts.
+            place = next((index for index, middleware in enumerate(middlewares) if isinstance(middleware, (TokenUsageMiddleware, TitleMiddleware))), len(middlewares))
+            middlewares.insert(place, hooks_middleware)
     middlewares, declared_authorized = narrow_declared_tools(
         middlewares,
         outcome=layer_one,

@@ -13,23 +13,35 @@
 # limitations under the License.
 #
 # Modified for VassilFlow from harness2/core/prompts.py: the text is the
-# reference one except that the surface block describes VassilFlow's harness (no
-# scripts, subagents or plugins), the benchmark profile is reduced to the
-# request, and the evidence layout names VassilFlow's files, which include the
-# host's own checks of each run.
+# reference one except that the surface block describes VassilFlow's harness, the
+# benchmark profile is reduced to the request, and the evidence layout names
+# VassilFlow's files, which include the host's own checks of each run. With one
+# base run the text asks for a checkable place instead of a frequency; the
+# reference sentence stays available as the ``google`` wording. ``settle`` and
+# the lens on the kind of work are additions.
 
 """The missions for the proposer, composer, selector and reflection sessions."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Set
+from typing import Literal
 
 from vassilflow.harness_search import surface
 
-VERSION = "vassilflow-harness2-3"
+VERSION = "vassilflow-harness2-4"
+# ``evidence`` is the default; ``google`` keeps the reference's sentence on frequency at k = 1.
+Wording = Literal["evidence", "google"]
+REJECTED = "# YOUR PREVIOUS ATTEMPT WAS REJECTED"
 CONTEXT_DIR = "/mnt/user-data/workspace/context"
 DELIVERABLE = "deliverable"
 DOMAIN = "project"
+
+
+def version(wording: Wording = "evidence") -> str:
+    """The id of the prompt set, for the record of an experiment."""
+    return VERSION if wording == "evidence" else f"{VERSION}-{wording}"
 
 
 def _tidy(text: str) -> str:
@@ -149,6 +161,67 @@ nothing you write in this reply changes the harness.
 
 Then reply with ONE `<notes>` block and nothing else: for each change, the moment in a
 trajectory that motivated it. The notes are read by a person, not applied by a machine."""
+
+_NOTHING_ELSE = """\
+Nothing else is editable. This agent's harness cannot carry scripts, subagents, plugins, tools or
+permissions: any other file you create is off the editable surface and rejects the proposal."""
+
+_PARTS = {
+    surface.SCRIPTS: (
+        "`scripts/<name>.py`, `skills/<name>/scripts/<file>.py`",
+        "| `scripts/<name>.py`, `skills/<name>/scripts/<file>.py` | a program the agent runs instead of working by hand | ON DEMAND -- the agent runs it with `run_python` |",
+        f"""\
+SCRIPTS. A calculation, a join, a conversion or a check that must come out the same every time
+belongs in a script, not in prose: arithmetic done in the agent's head is the least reliable part
+of a run. A script reads the files it is given as arguments, prints its result, and exits non-zero
+when a check fails. It runs offline on a COPY of the agent's files, so what it writes is lost:
+print the result, or use the tool's option that saves the printed text. Python's standard library
+only. Name each script by its path in `guidance.md`, in a skill or in `{surface.HOOKS_FILE}`, with its
+arguments; an unnamed one rejects the proposal. You cannot run anything in this session, so keep it
+short and have it fail loudly on input it does not expect. At most {surface.MAX_SCRIPTS} scripts.""",
+    ),
+    surface.AGENTS: (
+        "`agents/<name>/AGENT.md`",
+        "| `agents/<name>/AGENT.md` | a helper with a context of its own | ON DEMAND -- the agent calls it with `task` |",
+        f"""\
+HELPERS. A helper reads much and returns little: a long document searched for one kind of fact, or
+an independent second look at a finished file. Its frontmatter has `name:`, a one-line
+`description:` and `tools:`, a list out of {", ".join(surface.AGENT_TOOLS)}. It gets no
+more than that, sees only what the agent writes in the call, and costs a whole extra context.
+Name it in `guidance.md` with the situation it is for. At most {surface.MAX_AGENTS} helpers.""",
+    ),
+    surface.HOOKS: (
+        f"`{surface.HOOKS_FILE}`",
+        f"| `{surface.HOOKS_FILE}` | reminders and checks that the host performs | only when one applies |",
+        """\
+HOOKS. The host reads `hooks.json` and does only this:
+  {"after_tool": [{"tool": "write_file", "path": "outputs/*.csv", "remind": "<text>"}],
+   "before_finish": [{"file": "outputs/report.csv", "remind": "<text>"},
+                     {"script": "scripts/check.py", "args": ["outputs/report.csv"], "remind": "<text>"}]}
+`after_tool` adds a reminder to a tool's result, with `failed: true` only when the call failed.
+`before_finish` sends the agent back when the file is missing or the script fails. Nothing else is
+possible. Use it for what the agent forgets at the end, not to repeat guidance.""",
+    ),
+}
+
+
+def editable(components: Set[str] = surface.NO_COMPONENTS) -> str:
+    """The paths a proposal may hold, for a message to its author."""
+    names = ["guidance.md", "memory.md", "skills/<name>/SKILL.md"] + [_PARTS[kind][0].replace("`", "") for kind in surface.COMPONENTS if kind in components]
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _surface(components: Set[str]) -> str:
+    kinds = [kind for kind in surface.COMPONENTS if kind in components]
+    if not kinds:
+        return SURFACE
+    row = "| `skills/<name>/SKILL.md` | a reusable workflow | name+description advertised; the BODY is read ON DEMAND |"
+    missing = [name for kind, name in ((surface.SCRIPTS, "scripts"), (surface.AGENTS, "subagents"), (surface.HOOKS, "hooks")) if kind not in components]
+    closing = f"Nothing else is editable. This agent's harness cannot carry {', '.join([*missing, 'plugins', 'tools'])} or permissions: any other file you create is off the editable surface and rejects the proposal.\n\n" + "\n\n".join(
+        _PARTS[kind][2] for kind in kinds
+    )
+    return SURFACE.replace(row, "\n".join([row, *(_PARTS[kind][1] for kind in kinds)])).replace(_NOTHING_ELSE, closing)
+
 
 GENERALIZE = """\
 # GROUND IT IN THIS WORKSPACE, SHAPE IT FOR THE {DOMAIN_WORD_UPPER}
@@ -277,8 +350,11 @@ def mission(job: str, layout: str) -> str:
     )
 
 
-def propose(task: str, dim: str, *, k: int = 1, index: int = 1, round_t: int | None = None) -> str:
-    """The job for one INV or DOM candidate. ``round_t`` set means sequential recursion, pass t."""
+def propose(task: str, dim: str, *, k: int = 1, index: int = 1, round_t: int | None = None, wording: Wording = "evidence", components: Set[str] = surface.NO_COMPONENTS, lens: str = "") -> str:
+    """The job for one INV or DOM candidate. ``round_t`` set means sequential recursion, pass t.
+
+    ``wording`` changes nothing here; the job for one base run already asks for moments and not for counts.
+    """
     if dim not in ("INV", "DOM"):
         raise ValueError(f"unknown proposal dimension {dim!r}; expected 'INV' or 'DOM'")
     block = (_INV if dim == "INV" else _DOM).format(deliverable=DELIVERABLE, domain=DOMAIN)
@@ -308,18 +384,46 @@ def propose(task: str, dim: str, *, k: int = 1, index: int = 1, round_t: int | N
         "You are adapting an autonomous agent's harness.",
         _work(task),
         block,
+        # What the kind of work needs is a practitioner's knowledge, so only that dimension gets it.
+        lens if dim == "DOM" else "",
         GENERALIZE.format(domain_word=DOMAIN, DOMAIN_WORD_UPPER=DOMAIN.upper()),
         "\n".join(how),
         ANSWER_FREE,
         EVIDENCE_BOUNDARY,
-        SURFACE,
+        _surface(components),
     ]
     return _tidy("\n\n".join(parts))
 
 
-def aggregate(task: str, *, k: int = 1, index: int = 1) -> str:
+def _base_set(k: int, wording: Wording) -> str:
+    """How to read the base runs. One run is no sample, so it supports no statement on frequency."""
+    if k == 1 and wording == "evidence":
+        return (
+            "There is ONE base rollout. It says nothing about how often anything happens: do not call "
+            "a defect frequent, and do not dismiss it as chance either.\n\n"
+            "- Act on a defect when you can point at the concrete place -- the event in the trajectory "
+            "or the spot in the produced file -- AND say how it was checked: against which line of the "
+            "request or of the source. Put that check into the harness, so that the agent repeats it. "
+            "Without both, leave the matter alone.\n"
+        )
+    return (
+        f"The {k} base rollout{'s are' if k > 1 else ' is'} draws from ONE distribution -- "
+        f"read them as a set, not as {k} separate stories.\n\n"
+        f"- A failure that repeats across the base set is a real property of the base harness "
+        f"and the strongest thing you can act on. A defect in 1/{k} is noise, and an edit "
+        f"aimed at it is overfitting to one sample.\n"
+    )
+
+
+def aggregate(task: str, *, k: int = 1, index: int = 1, wording: Wording = "evidence", components: Set[str] = surface.NO_COMPONENTS, lens: str = "") -> str:
     """agg-k: compose ONE final from all base evidence and all 2k candidates."""
     n = 2 * k
+    single = k == 1 and wording == "evidence"
+    evidence_line = (
+        "<the event or the place in a file that decided it, and how it was checked, e.g. 'base1 event 14: the total in outputs/x.csv does not match its rows'>"
+        if single
+        else f"<the trajectory moment or base-set pattern that decided it, with counts where sets are involved, e.g. 'failed in {k}/{k} base rollouts'>"
+    )
     return _tidy(
         "\n\n".join(
             [
@@ -336,12 +440,7 @@ def aggregate(task: str, *, k: int = 1, index: int = 1) -> str:
                 f"The candidates were sampled separately but share the same task, evidence and likely "
                 f"model biases. Agreement is support, not independent proof; contradiction is a reason "
                 f"to inspect the trajectories, not to vote.",
-                f"# HOW TO WEIGH THE EVIDENCE\n\n"
-                f"The {k} base rollout{'s are' if k > 1 else ' is'} draws from ONE distribution -- "
-                f"read them as a set, not as {k} separate stories.\n\n"
-                f"- A failure that repeats across the base set is a real property of the base harness "
-                f"and the strongest thing you can act on. A defect in 1/{k} is noise, and an edit "
-                f"aimed at it is overfitting to one sample.\n"
+                f"# HOW TO WEIGH THE EVIDENCE\n\n{_base_set(k, wording)}"
                 f"- Each candidate has ONE rollout, so a single good or bad outcome is weak evidence "
                 f"either way. An edit earns its place when a SPECIFIC MOMENT in a trajectory shows "
                 f"the mechanism -- 'this looks like good practice' is not evidence; name the moment.\n"
@@ -359,21 +458,20 @@ def aggregate(task: str, *, k: int = 1, index: int = 1) -> str:
                 "- ADOPT ONE WHOLESALE if a single candidate is simply the best state.\n"
                 "- KEEP_BASE.\n\n" + KEEP_BASE,
                 (f"You are one of {k} aggregators composing a final from this same evidence in parallel, and you will not see the others. Do not aim for the consensus answer -- commit to the harness you can defend." if k > 1 else ""),
+                lens,
                 ANSWER_FREE,
                 EVIDENCE_BOUNDARY,
-                SURFACE,
+                _surface(components),
                 "# NOTES FORMAT\n\n"
                 "In your single `<notes>` block, one line per decision, in this exact shape:\n\n"
-                "    kept|revised|dropped -> <which edit> -> <the trajectory moment or base-set "
-                "pattern that decided it, with counts where sets are involved, e.g. 'failed in "
-                f"{k}/{k} base rollouts'>\n\n"
+                f"    kept|revised|dropped -> <which edit> -> {evidence_line}\n\n"
                 "A decision without evidence attached is a decision the next reader cannot audit.",
             ]
         )
     )
 
 
-def compose_round(task: str, *, t: int, k: int) -> str:
+def compose_round(task: str, *, t: int, k: int, wording: Wording = "evidence", components: Set[str] = surface.NO_COMPONENTS, lens: str = "") -> str:
     """seq-k: compose checkpoint C_t from this round's candidates and every earlier round."""
     final = t >= k
     return _tidy(
@@ -396,9 +494,39 @@ def compose_round(task: str, *, t: int, k: int) -> str:
                 "- KEEP_BASE.\n\n" + KEEP_BASE + "\n\nHere `KEEP_BASE` means keep the CURRENT checkpoint in `context/harness/` "
                 "unchanged; it does not restore the original harness. In `<notes>`, identify which "
                 "rounds' edits survive and which were dropped or restored.",
+                lens,
                 ANSWER_FREE,
                 EVIDENCE_BOUNDARY,
-                SURFACE,
+                _surface(components),
+            ]
+        )
+    )
+
+
+def settle(task: str, *, t: int, k: int, bases: int, wording: Wording = "evidence", components: Set[str] = surface.NO_COMPONENTS, lens: str = "") -> str:
+    """focused-k: one session per round that settles what the runs disagree on. Not part of the reference method."""
+    return _tidy(
+        "\n\n".join(
+            [
+                "You are adapting an autonomous agent's harness for one piece of work. The agent will do the work once more with what you leave, and has only the source files and your harness.",
+                _work(task),
+                f"# WHAT YOU HAVE\n\n{bases} independent runs of the unmodified agent, what each produced, and `context/differences.md`: every place where their results differ, worked out by the host by plain comparison."
+                + (f" This is round {t} of {k}: `context/pool/` holds the earlier round{'s' if t > 2 else ''} with the result of the harness you are now editing." if t > 1 else ""),
+                "# YOUR JOB\n\n"
+                "1. SETTLE EVERY DIFFERENCE. Where two results differ, at least one is wrong or the request leaves the point open. Go to `context/source/` and to the request, find what decides it, and work it out yourself. "
+                "Two runs that agree can both be wrong, so agreement settles nothing.\n"
+                "2. LOOK FOR WHAT ALL OF THEM MISSED. Go through the request item by item and check the results against the source where nobody disagreed: "
+                "each named part, each rule with its exceptions, each unit, order and rounding step.\n"
+                "3. WRITE DOWN WHAT YOU SETTLED, as short facts with their place in the source: `in this workspace, invoice 118 has no order line (orders.csv has none)`. A fact you did not verify in the source stays out. "
+                "Where the source leaves a point open, say so and name the reading that the request supports.\n"
+                "4. WRITE THE PROCEDURE ONCE for what the runs did by hand and got differently, and a short final check that the agent performs on its finished files after the last write.\n\n"
+                "Do not write the finished deliverable into the harness: the agent makes it from the source, with your facts as a check. Do not add rules for what the runs already did right.\n\n" + KEEP_BASE,
+                lens,
+                GENERALIZE.format(domain_word=DOMAIN, DOMAIN_WORD_UPPER=DOMAIN.upper()),
+                ANSWER_FREE,
+                EVIDENCE_BOUNDARY,
+                _surface(components),
+                "# NOTES FORMAT\n\nIn your single `<notes>` block, one line per point:\n\n    settled|open|missed -> <the point> -> <the place in the source that decides it>",
             ]
         )
     )
@@ -420,8 +548,8 @@ _CONFORMANCE = (
 )
 
 
-def select(task: str, n: int) -> str:
-    """Blind selection over the composed finals."""
+def select(task: str, n: int, *, differences: bool = False) -> str:
+    """Blind selection. ``differences`` means the host also worked out where the results differ."""
     return _tidy(
         "\n\n".join(
             [
@@ -435,7 +563,9 @@ def select(task: str, n: int) -> str:
                 "        INDEX.md                     the file set, with the host's own checks\n"
                 "        final_reply.md               the answer in the chat\n"
                 "        files/                       every new or changed file, complete\n"
-                "        changes.diff                 the edits to files that existed before\n\n"
+                "        changes.diff                 the edits to files that existed before\n"
+                + ("    context/differences.md           every place where the candidates differ, worked out by plain comparison\n" if differences else "")
+                + "\n"
                 "You are choosing between ARTIFACTS. You are not told how any of them was produced and "
                 "you cannot see the runs that made them, so judge each one on what it is, against the "
                 "request and the source -- never on how impressive or thorough it sounds.",
@@ -462,13 +592,18 @@ def select(task: str, n: int) -> str:
                 "A renderer-truncation marker inserted for this comparison is not a defect in the original "
                 "artifact; judge only what is actually visible.\n\n"
                 "Length and polish are not merits in themselves. A shorter, correct, complete, "
-                "exactly-shaped answer beats a longer one with a gap or an embellishment.",
+                "exactly-shaped answer beats a longer one with a gap or an embellishment."
+                + (
+                    "\n\nGo through `context/differences.md` point by point: for each, work out from the source which candidate is right, and count what each gets wrong. How many candidates agree on a value is no reason to trust it."
+                    if differences
+                    else ""
+                ),
                 ANSWER_FREE_SELECT,
                 EVIDENCE_BOUNDARY_SELECT,
                 "# OUTPUT FORMAT\n\nFirst the reasoning, then the choice as the very last thing:\n\n"
                 "<why>\nAt most 6 lines. Name the criterion that decided it, and the closest runner-up "
                 "with the specific thing that cost it the pick. If you rejected a candidate on "
-                "CONFORMANCE, say which field, column or section.\n</why>\n\n"
+                "CONFORMANCE, say which field, column or section." + (" The requester reads this: write it in the language of the request, in plain words and without the names of the criteria." if differences else "") + "\n</why>\n\n"
                 "```choice\n<the id of the single candidate to submit>\n```",
             ]
         )

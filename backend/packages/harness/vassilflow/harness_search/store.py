@@ -11,9 +11,10 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shutil
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,11 @@ def _read(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return default
+
+
+def setup_of(*, profile: str, mode: str, k: int, model: str | None, tag: str | None = None) -> dict[str, Any]:
+    """What tells the libraries of two ways of running apart. ``tag`` names an arm or a repeat of a benchmark."""
+    return {"profile": profile, "mode": mode, "k": k, "model": model, "tag": tag}
 
 
 class HarnessSearchStore:
@@ -99,6 +105,14 @@ class HarnessSearchStore:
                     out.append(record)
         return sorted(out, key=lambda r: r.get("created_at", ""), reverse=True)
 
+    def delete_experiment(self, user_id: str, experiment_id: str) -> None:
+        """Remove an experiment's record with its copies and results. Its lesson stays in the library."""
+        folder = self.experiment_dir(user_id, experiment_id)
+        with _LOCK:
+            # Without its record nothing lists it, even when a file below is held open for a moment.
+            (folder / "record.json").unlink(missing_ok=True)
+        shutil.rmtree(folder, ignore_errors=True)
+
     def interrupt_unfinished(self, user_id: str) -> list[str]:
         """Mark queued or running experiments of a previous process as interrupted."""
         done = []
@@ -121,8 +135,11 @@ class HarnessSearchStore:
     def _library_path(self, user_id: str) -> Path:
         return self.root(user_id) / "library.json"
 
-    def lessons(self, user_id: str, *, project_id: str | None = None) -> list[dict[str, Any]]:
+    def lessons(self, user_id: str, *, project_id: str | None = None, setup: Mapping[str, Any] | None = None, before: str | None = None) -> list[dict[str, Any]]:
         """The owner's entries, of one project when it is given, oldest first.
+
+        ``setup`` keeps those from an experiment that ran the same way, ``before``
+        those that existed at that time.
 
         Entries with a ``status`` come from the earlier library of harnesses to
         approve and reuse. Some were refused and some hold no lesson, so they
@@ -130,7 +147,13 @@ class HarnessSearchStore:
         """
         with _LOCK:
             entries = _read(self._library_path(user_id), [])
-        return [entry for entry in entries if "status" not in entry and (project_id is None or entry.get("project_id") == project_id)]
+
+        def wanted(entry: Mapping[str, Any]) -> bool:
+            if "status" in entry or (project_id is not None and entry.get("project_id") != project_id):
+                return False
+            return (setup is None or entry.get("setup") == setup) and (before is None or entry.get("created_at", "") <= before)
+
+        return [entry for entry in entries if wanted(entry)]
 
     def add_lesson(
         self,
@@ -144,9 +167,17 @@ class HarnessSearchStore:
         harness: surface.Tree,
         experience: Mapping[str, str],
         policy_projects: Sequence[str] = (),
+        setup: Mapping[str, Any] | None = None,
+        components: Set[str] = surface.NO_COMPONENTS,
+        **evidence: Any,
     ) -> dict[str, Any]:
-        """Store one entry. ``policy_projects`` are the projects whose data policy covers its text."""
-        surface.validate(harness)
+        """Store one entry. ``policy_projects`` are the projects whose data policy covers its text.
+
+        ``setup`` says how the experiment ran (see ``setup_of``) and ``evidence``
+        how the harness was adopted, so that a reader never takes a delivery by
+        rule for an improvement.
+        """
+        surface.validate(harness, components)
         entry = {
             "lesson_id": new_id("hl"),
             "project_id": project_id or NO_PROJECT,
@@ -157,6 +188,8 @@ class HarnessSearchStore:
             "why": why,
             "harness": dict(harness),
             "experience": dict(experience),
+            "setup": dict(setup or {}),
+            **evidence,
             "created_at": now(),
         }
         with _LOCK:

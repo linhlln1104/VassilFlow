@@ -10,8 +10,10 @@ them, as in the reference method: nothing is shortened to fit a prompt.
 
 from __future__ import annotations
 
+import csv
 import difflib
 import hashlib
+import io
 import json
 import logging
 import os
@@ -81,7 +83,7 @@ def snapshot_seed(user_data_dir: Path, dest: Path) -> dict[str, int]:
         # A task may point at a tool output that was stored in the source thread.
         for path in iter_files(root, internal=True):
             rel = path.relative_to(root)
-            if section == "uploads" and rel.parts and rel.parts[0] == overlay.SKILLS_UPLOAD_SUBDIR:
+            if section == "uploads" and rel.parts and rel.parts[0] in (overlay.SKILLS_UPLOAD_SUBDIR, overlay.SCRIPTS_UPLOAD_SUBDIR):
                 continue
             count += 1
             size += path.stat().st_size
@@ -97,7 +99,7 @@ def snapshot_seed(user_data_dir: Path, dest: Path) -> dict[str, int]:
 
 
 def seed_thread(seed_dir: Path, user_data_dir: Path, tree: surface.Tree | None) -> None:
-    """Fill a fresh rollout thread from the freeze and place the harness's skill files."""
+    """Fill a fresh rollout thread from the freeze and place the harness's skill and script files."""
     for section in SEED_SECTIONS:
         src = seed_dir / section
         target = user_data_dir / section
@@ -109,6 +111,8 @@ def seed_thread(seed_dir: Path, user_data_dir: Path, tree: surface.Tree | None) 
             path = user_data_dir / "uploads" / overlay.SKILLS_UPLOAD_SUBDIR / name / "SKILL.md"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(tree[surface.skill_path(name)], encoding="utf-8", newline="\n")
+        for rel in surface.script_names(tree):
+            _write(user_data_dir / "uploads" / overlay.script_upload_path(rel), tree[rel])
 
 
 def _digest(path: Path) -> str:
@@ -373,6 +377,113 @@ def write_deliverable(dest: Path, view: RunView, seed_dir: Path, user_data_dir: 
             shutil.copy2(src, target)
 
 
+# Points of difference that one file lists; more says the results have little in common.
+MAX_DIFFERENCES = 200
+_MAX_CELL = 160
+
+
+def _short(value: str) -> str:
+    value = " ".join(value.split())
+    return value if len(value) <= _MAX_CELL else value[: _MAX_CELL - 1] + "…"
+
+
+def _table(text: str, delimiter: str) -> tuple[list[str], dict[str, list[str]]] | None:
+    """A table's header and its rows by first column, or by the first two; None when neither names a row."""
+    try:
+        rows = [row for row in csv.reader(io.StringIO(text), delimiter=delimiter) if any(cell.strip() for cell in row)]
+    except csv.Error:
+        return None
+    if len(rows) < 2 or len(rows[0]) < 2:
+        return None
+    for width in (1, 2):
+        keyed = {" / ".join(cell.strip() for cell in row[:width]): row for row in rows[1:]}
+        if len(keyed) == len(rows) - 1:
+            return rows[0], keyed
+    return None
+
+
+def _flat(value: Any, path: str = "$") -> dict[str, str]:
+    if isinstance(value, Mapping) and value:
+        return {key: text for name, item in value.items() for key, text in _flat(item, f"{path}.{name}").items()}
+    if isinstance(value, list) and value:
+        return {key: text for index, item in enumerate(value) for key, text in _flat(item, f"{path}[{index}]").items()}
+    return {path: json.dumps(value, ensure_ascii=False)}
+
+
+def _cells(rel: str, text: str) -> dict[str, str] | None:
+    """The file as named values, when its form gives them names."""
+    kind = PurePosixPath(rel).suffix.lower()
+    if kind == ".json":
+        try:
+            return _flat(json.loads(text))
+        except (ValueError, RecursionError):
+            return None
+    if kind not in (".csv", ".tsv") or (table := _table(text, "\t" if kind == ".tsv" else ",")) is None:
+        return None
+    header, rows = table
+    cells = {"columns": ", ".join(header), "row order": ", ".join(rows)}
+    for key, row in rows.items():
+        cells |= {f"row {key}, {header[i] if i < len(header) else f'column {i + 1}'}": cell for i, cell in enumerate(row)}
+    return cells
+
+
+def _compare(rel: str, texts: Mapping[str, str]) -> list[str]:
+    named = {label: _cells(rel, text) for label, text in texts.items()}
+    if all(cells is not None for cells in named.values()):
+        order = list(dict.fromkeys(name for cells in named.values() for name in cells or {}))
+        points = [(name, {label: (cells or {}).get(name) for label, cells in named.items()}) for name in order]
+        points = [(name, values) for name, values in points if len(set(values.values())) > 1]
+        lines = ["- " + name + ": " + "; ".join(f"{label} has {'nothing' if value is None else repr(_short(value))}" for label, value in values.items()) for name, values in points[:MAX_DIFFERENCES]]
+        # The bytes differ and no value does: spacing, line ends or number form.
+        return (lines or ["- the values are the same; only their form in the file differs"]) + ([f"- and {len(points) - MAX_DIFFERENCES} more"] if len(points) > MAX_DIFFERENCES else [])
+    first, *others = texts
+    out: list[str] = []
+    for label in others:
+        if texts[label] == texts[first]:
+            out.append(f"{label} is the same as {first}.")
+            continue
+        lines = _diff(texts[first].splitlines(keepends=True), texts[label].splitlines(keepends=True), rel)
+        diff = "".join(line if line.endswith("\n") else f"{line}\n" for line in lines) if lines is not None else ""
+        diff = diff.replace(f"before/{rel}", f"{first}/{rel}").replace(f"after/{rel}", f"{label}/{rel}")
+        out += ["```diff", diff[:_MAX_DIFF_CHARS].rstrip() + ("\n[... diff cut by the renderer ...]" if len(diff) > _MAX_DIFF_CHARS else ""), "```"] if diff else [f"{label} differs from {first} too much for a diff; read both."]
+    return out
+
+
+def differences_markdown(results: Mapping[str, RolloutEvidence]) -> str:
+    """Where the results differ, by plain comparison: which files, and in them which values or lines. No judgement."""
+    parts = ["# Differences", "", "Worked out by the host. It says where the results differ, never which one is right.", ""]
+    count = 0
+    for rel in sorted({rel for ev in results.values() for rel in ev.view.changed}):
+        paths = {label: ev.user_data_dir / rel for label, ev in results.items()}
+        there = {label: path for label, path in paths.items() if path.is_file()}
+        section: list[str] = []
+        if absent := [label for label in results if label not in there]:
+            section.append(f"- not left by {', '.join(absent)}" + (f"; left by {', '.join(there)}" if there else ""))
+        if len({_digest(path) for path in there.values()}) > 1:
+            texts = {label: "".join(lines) for label, path in there.items() if path.stat().st_size <= MAX_DIFF_BYTES and (lines := _read(path)) is not None}
+            section += _compare(rel, texts) if len(texts) == len(there) else ["- the files differ; they are not text or too large to compare here"]
+        if section:
+            count += 1
+            parts += [f"## {rel}", *section, ""]
+    answers = {label: " ".join(ev.view.final_text.split()) for label, ev in results.items()}
+    if not any(ev.view.changed for ev in results.values()) and len(set(answers.values())) > 1:
+        count += 1
+        parts += ["## The answers in the chat", *_compare("final_reply.md", {label: ev.view.final_text for label, ev in results.items()}), ""]
+    if not count:
+        parts += ["None: the results are the same in every file.", ""]
+    text = "\n".join(parts)
+    return text if len(text) <= _MAX_CHANGES_MD else text[:_MAX_CHANGES_MD] + "\n[... cut by the renderer ...]\n"
+
+
+def library_evidence(entry: Mapping[str, Any]) -> str:
+    """How far an entry's adoption is evidence. Empty for entries from before this was recorded."""
+    if "compared" not in entry:
+        return ""
+    if not entry["compared"]:
+        return "- evidence: NOT COMPARED. This was the only result to deliver, so its adoption shows no improvement."
+    return "- evidence: a session that did not know the origin chose its result among several. One choice on one task, no measured gain."
+
+
 def write_library(dest: Path, entries: Sequence[Mapping[str, Any]]) -> None:
     """The harnesses adopted for earlier requests of the project, whole, with what each taught."""
     rows = [
@@ -386,6 +497,8 @@ def write_library(dest: Path, entries: Sequence[Mapping[str, Any]]) -> None:
         root = dest / "harnesses" / name
         surface.write_tree(entry["harness"], root / "harness")
         lines = [f"# {name}", "", "## The task", str(entry.get("task") or "").strip(), "", f"- adopted: `{entry.get('label')}`", ""]
+        if evidence_line := library_evidence(entry):
+            lines += [evidence_line, ""]
         if entry.get("why"):
             lines += ["## Why this was chosen", str(entry["why"]).strip(), ""]
         if experience.get("edits"):
@@ -408,6 +521,7 @@ def build_context(
     library: Sequence[Mapping[str, Any]] = (),
     base_harness: surface.Tree | None = None,
     adoption: Mapping[str, Any] | None = None,
+    differences: bool = False,
 ) -> str:
     """Write the evidence tree under ``root`` and return the layout text that names only what exists.
 
@@ -433,6 +547,9 @@ def build_context(
     if rollouts:
         layout.append("context/rollouts/                FULL trajectories: " + ", ".join(f"{ev.view.label}.md" for ev in rollouts))
         layout.append("context/deliverables/<label>/    what each rollout produced: INDEX.md first, then final_reply.md, files/, changes.diff")
+    if differences:
+        _write(root / "differences.md", differences_markdown({ev.view.label: ev for ev in [*rollouts, *(ev for _, _, ev in pool)]}))
+        layout.append("context/differences.md           every place where the results differ, by plain comparison -- read it first")
     for label, tree, ev in pool:
         dest = root / "pool" / label
         surface.write_tree(tree, dest / "harness")
@@ -453,13 +570,15 @@ def build_context(
     return "\n".join(layout)
 
 
-def build_selection_context(root: Path, *, task: str, seed_dir: Path, candidates: Mapping[str, RolloutEvidence]) -> None:
+def build_selection_context(root: Path, *, task: str, seed_dir: Path, candidates: Mapping[str, RolloutEvidence], differences: bool = False) -> None:
     """Write the task and the anonymised results; ``candidates`` maps an anonymous id to its rollout."""
     if root.exists():
         shutil.rmtree(root)
     _write(root / "task.md", task)
     for anon, ev in candidates.items():
         write_deliverable(root / "candidates" / anon, ev.view, seed_dir, ev.user_data_dir)
+    if differences:
+        _write(root / "differences.md", differences_markdown(candidates))
 
 
 def copy_source(seed_dir: Path, dest: Path) -> None:

@@ -13,9 +13,9 @@
 # limitations under the License.
 #
 # Modified for VassilFlow from harness2/core/tree.py: one fixed surface of two
-# always-on files and on-demand skills. Scripts, subagents, plugins and hooks
-# are not editable here, because a VassilFlow harness must never gain code or
-# permissions from a proposal.
+# always-on files and on-demand skills, plus scripts, helper agents and hooks
+# where the operator allows them. A plugin has no counterpart: it would be code
+# in the Gateway, so a hook here only picks from actions that the host owns.
 
 """The editable harness tree: read, validate, write and diff.
 
@@ -23,17 +23,28 @@ A tree maps a relative path to its text. The edit contract is the reference
 method's: files a proposal does not touch are inherited, a deleted file removes
 that component, and a proposal that changes nothing is a valid KEEP_BASE.
 
-The surface is deliberately narrower than the reference one. It holds
-instructions only: ``guidance.md`` (procedure and standing rules), ``memory.md``
-(durable facts) and ``skills/<name>/SKILL.md`` (on-demand workflows). Nothing on
-it can run code, call a tool or change what the agent is allowed to do.
+The surface always holds instructions: ``guidance.md`` (procedure, standing
+rules, tool use), ``memory.md`` (durable facts) and ``skills/<name>/SKILL.md``
+(on-demand workflows). Three more kinds exist where the operator switched them
+on, and a proposal that uses one elsewhere is rejected with that reason:
+
+- ``scripts/<name>.py`` and ``skills/<name>/scripts/<file>.py`` run in the
+  offline container only, on a copy of the run's files.
+- ``agents/<name>/AGENT.md`` is a helper with file tools, at most those of the run.
+- ``hooks.json`` picks host-owned reminders and checks (``hooks.py``).
+
+None of them can add a tool, a permission or code to the Gateway.
 """
 
 from __future__ import annotations
 
+import ast
 import difflib
 import re
+from collections.abc import Set
 from pathlib import Path
+
+from vassilflow.harness_search import hooks
 
 Tree = dict[str, str]
 
@@ -42,10 +53,26 @@ ALWAYS_ON_MAX = 6000
 SKILL_DIR = "skills"
 SKILL_MAX = 16000
 MAX_SKILLS = 8
+SCRIPTS = "scripts"
+AGENTS = "agents"
+HOOKS = "hooks"
+# What an operator can add to the instructions; ``frozenset()`` is the default.
+COMPONENTS: tuple[str, ...] = (SCRIPTS, AGENTS, HOOKS)
+NO_COMPONENTS: frozenset[str] = frozenset()
+SCRIPT_MAX = 32_000
+MAX_SCRIPTS = 8
+AGENT_MAX = 8_000
+MAX_AGENTS = 4
+HOOKS_FILE = "hooks.json"
+# A helper agent gets these at most, and only those that its run has.
+AGENT_TOOLS: tuple[str, ...] = ("ls", "read_file", "glob", "grep", "write_file", "str_replace")
 OVERLAY_TAG = "harness_adaptation"
 
 _NAME = r"[a-z0-9][a-z0-9_\-]*"
 _SKILL = re.compile(rf"{SKILL_DIR}/({_NAME})/SKILL\.md")
+_SCRIPT = re.compile(rf"(?:{SCRIPTS}|{SKILL_DIR}/{_NAME}/scripts)/{_NAME}\.py")
+_AGENT = re.compile(rf"{AGENTS}/({_NAME})/AGENT\.md")
+_SCRIPT_REF = re.compile(rf"(?<![\w./\-])((?:{SKILL_DIR}/{_NAME}/)?scripts/{_NAME}\.py)")
 # A component that closes or reopens the overlay tag could end the section the
 # prompt wraps it in and pose as host instructions.
 _TAG = re.compile(rf"<\s*/?\s*{OVERLAY_TAG}\b", re.IGNORECASE)
@@ -63,13 +90,53 @@ def normalize_rel(rel: str) -> str:
     return r.strip("/")
 
 
-def is_allowed(rel: str) -> bool:
-    """Whether this path is on the editable surface. A predicate: it never raises."""
+def component_of(rel: str) -> str | None:
+    """``instructions`` or a name of ``COMPONENTS``; None for a path that no harness has. It never raises."""
     try:
         rel = normalize_rel(rel)
     except ValueError:
-        return False
-    return rel in ALWAYS_ON or bool(_SKILL.fullmatch(rel))
+        return None
+    if rel in ALWAYS_ON or _SKILL.fullmatch(rel):
+        return "instructions"
+    if _SCRIPT.fullmatch(rel):
+        return SCRIPTS
+    if _AGENT.fullmatch(rel):
+        return AGENTS
+    return HOOKS if rel == HOOKS_FILE else None
+
+
+def is_allowed(rel: str, components: Set[str] = NO_COMPONENTS) -> bool:
+    """Whether this path is on the editable surface. A predicate: it never raises."""
+    kind = component_of(rel)
+    return kind == "instructions" or kind in components
+
+
+def script_names(tree: Tree) -> list[str]:
+    return sorted(rel for rel in tree if component_of(rel) == SCRIPTS)
+
+
+def agent_names(tree: Tree) -> list[str]:
+    return sorted({m.group(1) for rel in tree if (m := _AGENT.fullmatch(rel))})
+
+
+def agent_path(name: str) -> str:
+    return f"{AGENTS}/{name}/AGENT.md"
+
+
+def _frontmatter(text: str) -> tuple[dict[str, str], str]:
+    """The ``key: value`` lines of a leading ``---`` block, and the text after it."""
+    match = re.match(r"\s*---\s*\n(.*?)\n---\s*(?:\n|$)(.*)", text, re.DOTALL)
+    if match is None:
+        return {}, text
+    pairs = (line.partition(":") for line in match.group(1).splitlines() if ":" in line)
+    return {key.strip(): value.strip().strip("\"'") for key, _, value in pairs}, match.group(2)
+
+
+def agent_spec(tree: Tree, name: str) -> dict:
+    """``description``, ``tools`` and ``instructions`` of a helper; without ``tools:`` it only reads."""
+    head, body = _frontmatter(tree[agent_path(name)])
+    named = [tool.strip().strip("\"'") for tool in head.get("tools", "").strip("[]").split(",") if tool.strip()]
+    return {"name": name, "description": head.get("description", ""), "tools": named or ["ls", "read_file", "glob", "grep"], "instructions": body.strip()}
 
 
 def skill_names(tree: Tree) -> list[str]:
@@ -80,7 +147,7 @@ def skill_path(name: str) -> str:
     return f"{SKILL_DIR}/{name}/SKILL.md"
 
 
-def read_tree(d: Path | str, *, rejected: list[str] | None = None) -> Tree:
+def read_tree(d: Path | str, *, rejected: list[str] | None = None, components: Set[str] = NO_COMPONENTS) -> Tree:
     """rel -> content for every file on the editable surface.
 
     Pass ``rejected`` to collect paths that exist on disk but are off the surface.
@@ -93,7 +160,7 @@ def read_tree(d: Path | str, *, rejected: list[str] | None = None) -> Tree:
         if not p.is_file() or p.is_symlink():
             continue
         rel = p.relative_to(d).as_posix()
-        if not is_allowed(rel):
+        if not is_allowed(rel, components):
             if rejected is not None:
                 rejected.append(rel)
             continue
@@ -109,7 +176,7 @@ def write_tree(tree: Tree, dest: Path | str) -> Path:
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     for p in sorted(dest.rglob("*"), reverse=True):
-        if p.is_file() and is_allowed(p.relative_to(dest).as_posix()):
+        if p.is_file() and component_of(p.relative_to(dest).as_posix()):
             p.unlink()
     for name in ALWAYS_ON:
         if name not in tree:
@@ -151,12 +218,53 @@ def autotrigger(tree: Tree) -> list[str]:
     return fixed
 
 
-def validate(tree: Tree) -> dict:
+def _extra_problems(tree: Tree, body: str) -> list[str]:
+    errs: list[str] = []
+    scripts = script_names(tree)
+    if len(scripts) > MAX_SCRIPTS:
+        errs.append(f"{len(scripts)} scripts, over the cap of {MAX_SCRIPTS}")
+    text = "\n".join(src for rel, src in tree.items() if component_of(rel) != SCRIPTS)
+    for rel in scripts:
+        if len(tree[rel]) > SCRIPT_MAX:
+            errs.append(f"{rel} is {len(tree[rel])} chars, over the {SCRIPT_MAX} cap")
+        try:
+            ast.parse(tree[rel], filename=rel)
+        except (SyntaxError, ValueError) as exc:
+            errs.append(f"{rel} does not parse: {exc}"[:300])
+        if rel not in text:
+            errs.append(f"{rel} is never named, so nothing will run it; name that path in guidance.md, in a skill or in {HOOKS_FILE}")
+    for rel in sorted(set(_SCRIPT_REF.findall(text)) - set(scripts)):
+        errs.append(f"{rel} is named but not part of the harness; add the file or remove the reference")
+    agents = agent_names(tree)
+    if len(agents) > MAX_AGENTS:
+        errs.append(f"{len(agents)} helper agents, over the cap of {MAX_AGENTS}")
+    for name in agents:
+        path, spec = agent_path(name), agent_spec(tree, name)
+        if len(tree[path]) > AGENT_MAX:
+            errs.append(f"{path} is {len(tree[path])} chars, over the {AGENT_MAX} cap")
+        if not spec["description"] or not spec["instructions"]:
+            errs.append(f"{path} needs a `description:` line in its frontmatter and instructions after it")
+        if unknown := sorted(set(spec["tools"]) - set(AGENT_TOOLS)):
+            errs.append(f"{path} asks for {', '.join(unknown)}; a helper can have {', '.join(AGENT_TOOLS)}")
+        if name not in body:
+            errs.append(f"helper '{name}' is never named in guidance.md or memory.md, so the agent will not call it")
+    if HOOKS_FILE in tree:
+        try:
+            named = {rule.script for rule in hooks.parse(tree[HOOKS_FILE]).before_finish if rule.script}
+        except hooks.HookError as exc:
+            errs.append(f"{HOOKS_FILE}: {exc}")
+        else:
+            errs += [f"{HOOKS_FILE} runs {rel}, which is not part of the harness" for rel in sorted(named - set(scripts))]
+    return errs
+
+
+def validate(tree: Tree, components: Set[str] = NO_COMPONENTS) -> dict:
     """Raise ValueError listing every problem; return a census of the validated tree."""
     errs: list[str] = []
     for rel in tree:
-        if not is_allowed(rel):
-            errs.append(f"{rel} is off the editable surface")
+        if not is_allowed(rel, components):
+            kind = component_of(rel)
+            errs.append(f"{rel} is off the editable surface" + (f": this deployment does not allow {kind} in a harness" if kind else ""))
     body = always_on_text(tree)
     if len(body) > ALWAYS_ON_MAX:
         errs.append(f"always-on text is {len(body)} chars, over the {ALWAYS_ON_MAX} cap; it is paid for on every model call, so move procedure into a skill")
@@ -175,12 +283,13 @@ def validate(tree: Tree) -> dict:
             errs.append(f"{skill_path(name)} needs frontmatter `name: {name}` matching its directory")
         if name not in body:
             errs.append(f"skill '{name}' is never named in guidance.md or memory.md, so the agent will not know to read it; add: " + TRIGGER_LINE.format(name=name, desc="<the situation>"))
+    errs += _extra_problems(tree, body)
     for rel, src in tree.items():
         if _TAG.search(src):
             errs.append(f"{rel} contains a `{OVERLAY_TAG}` tag, which the host reserves")
     if errs:
         raise ValueError(" | ".join(errs))
-    return {"always_on_chars": len(body), "n_files": len(tree), "skills": len(skills)}
+    return {"always_on_chars": len(body), "n_files": len(tree), "skills": len(skills), "scripts": len(script_names(tree)), "agents": len(agent_names(tree)), "hooks": int(HOOKS_FILE in tree)}
 
 
 def diff_summary(before: Tree, after: Tree) -> dict:

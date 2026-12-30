@@ -408,6 +408,9 @@ def test_make_lead_agent_attaches_tracing_callbacks_at_graph_root(monkeypatch):
         ("context", None, set()),
         ("context", "work", {"present_files", "list_uploaded_files"}),
         ("context", "read", {"present_files", "list_uploaded_files", "write_file", "str_replace", "ask_clarification"}),
+        # A harness-search session has file tools only, and the one that chooses or reflects cannot write.
+        ("context", "edit", {"present_files", "list_uploaded_files", "ask_clarification", "web_search"}),
+        ("context", "inspect", {"present_files", "list_uploaded_files", "ask_clarification", "web_search", "write_file", "str_replace"}),
         ("context", "unknown", set()),
         # Only the pinned runtime context counts, never checkpoint-configurable data.
         ("configurable", "read", set()),
@@ -442,6 +445,36 @@ def test_a_step_role_drops_the_tools_the_step_has_no_use_for(monkeypatch, sectio
     assert prompt.call_args.kwargs["interaction_policy"].allows_clarification is ("ask_clarification" not in missing)
     # A step sees skill names and loads what it needs, whatever the chat setting is.
     assert skill_setup.call_args.kwargs["enabled"] is active
+
+
+def test_the_helpers_of_a_harness_are_the_only_subagents_where_delegation_is_off(monkeypatch):
+    import vassilflow.tools as tools_module
+    from vassilflow.harness_search import overlay
+    from vassilflow.runtime.context_keys import HARNESS_OVERLAY_CONTEXT_KEY
+    from vassilflow.tools.builtins.task_tool import _preflight_delegation_checks
+
+    helper = "---\nname: reader\ndescription: Lists facts\ntools: read_file, grep\n---\nRead and list."
+    payload = overlay.build_payload({"guidance.md": "Ask the reader helper.", "agents/reader/AGENT.md": helper}, label="x", components=frozenset({"agents"}))
+    limits = MagicMock(return_value=[])
+    monkeypatch.setattr(tools_module, "get_available_tools", lambda **kwargs: [])
+    monkeypatch.setattr(lead_agent_module, "_load_enabled_available_skills", lambda *args, **kwargs: [])
+    monkeypatch.setattr(lead_agent_module, "build_middlewares", limits)
+    monkeypatch.setattr(lead_agent_module, "append_task_continuity_tools", lambda *args, **kwargs: None)
+    monkeypatch.setattr(lead_agent_module, "apply_prompt_template", MagicMock(return_value="system prompt"))
+    monkeypatch.setattr(lead_agent_module, "create_chat_model", lambda **kwargs: object())
+    monkeypatch.setattr(lead_agent_module, "create_agent", lambda **kwargs: kwargs)
+    monkeypatch.setattr(lead_agent_module, "build_tracing_callbacks", lambda: [])
+    config = {"context": {HARNESS_OVERLAY_CONTEXT_KEY: payload}}
+    result = lead_agent_module._make_lead_agent(config, app_config=_make_app_config([_make_model("safe-model", supports_thinking=False)]))
+    assert [tool.name for tool in result["tools"]].count("task") == 1
+    assert config["metadata"]["allowed_subagents"] == [] and limits.call_args.args[0]["configurable"]["subagent_enabled"] is True
+
+    helpers = overlay.harness_agents(payload)
+    checks = {"context_mode": "isolated", "runtime_app_config": None, "allowed_subagents": []}
+    made, error = _preflight_delegation_checks(subagent_type="reader", helpers=helpers, **checks)
+    assert error is None and made.tools == ["read_file", "grep"] and "task" in made.disallowed_tools and made.skills == []
+    made, error = _preflight_delegation_checks(subagent_type="general-purpose", helpers=helpers, **checks)
+    assert made is None and error
 
 
 def test_internal_make_lead_agent_uses_explicit_app_config(monkeypatch):

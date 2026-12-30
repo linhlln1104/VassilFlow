@@ -1,0 +1,253 @@
+{
+ "arms": {
+  "A": {
+   "results": 15,
+   "score": 58.31,
+   "delivered_rate": 1.0,
+   "pass_rate": 0.06666666666666667,
+   "tokens": 329804.73333333334,
+   "tokens_to_result": 329804.73333333334,
+   "tokens_per_pass": 4947071.0,
+   "calls": 30.0,
+   "runs": 4.933333333333334,
+   "seconds_median": 95.1,
+   "seconds_p95": 685.9,
+   "cost_usd": 0.0124,
+   "roles": {
+    "executor": {
+     "runs": 4.0,
+     "calls": 24.466666666666665,
+     "total_tokens": 287019.86666666664,
+     "input_tokens": 277246.06666666665,
+     "output_tokens": 9773.8,
+     "cache_read_tokens": 255532.33333333334,
+     "cache_write_tokens": 0.0
+    },
+    "select": {
+     "runs": 0.9333333333333333,
+     "calls": 5.533333333333333,
+     "total_tokens": 42784.86666666667,
+     "input_tokens": 41013.53333333333,
+     "output_tokens": 1771.3333333333333,
+     "cache_read_tokens": 23906.666666666668,
+     "cache_write_tokens": 0.0
+    }
+   },
+   "methods": {
+    "selector": 14,
+    "only_valid": 1
+   },
+   "chosen": {
+    "base": 15
+   },
+   "base_mean": 48.89,
+   "best_of_all_runs": 65.53,
+   "ledger_differs": 0,
+   "incomplete": 0,
+   "fallbacks": 0
+  },
+  "B": {
+   "results": 15,
+   "score": 50.38,
+   "delivered_rate": 0.8666666666666667,
+   "pass_rate": 0.26666666666666666,
+   "tokens": 862281.1333333333,
+   "tokens_to_result": 738685.0,
+   "tokens_per_pass": 3233554.25,
+   "calls": 55.46666666666667,
+   "runs": 7.866666666666666,
+   "seconds_median": 172.7,
+   "seconds_p95": 715.8,
+   "cost_usd": 0.0329,
+   "roles": {
+    "compose": {
+     "runs": 1.0,
+     "calls": 8.6,
+     "total_tokens": 195001.6,
+     "input_tokens": 191245.93333333332,
+     "output_tokens": 3755.6666666666665,
+     "cache_read_tokens": 136467.06666666668,
+     "cache_write_tokens": 0.0
+    },
+    "dom": {
+     "runs": 1.0,
+     "calls": 7.266666666666667,
+     "total_tokens": 124839.13333333333,
+     "input_tokens": 122887.6,
+     "output_tokens": 1951.5333333333333,
+     "cache_read_tokens": 107845.26666666666,
+     "cache_write_tokens": 0.0
+    },
+    "executor": {
+     "runs": 4.0,
+     "calls": 26.2,
+     "total_tokens": 298936.8,
+     "input_tokens": 289402.8,
+     "output_tokens": 9534.0,
+     "cache_read_tokens": 248619.66666666666,
+     "cache_write_tokens": 0.0
+    },
+    "inv": {
+     "runs": 1.0,
+     "calls": 7.266666666666667,
+     "total_tokens": 119907.46666666666,
+     "input_tokens": 118256.8,
+     "output_tokens": 1650.6666666666667,
+     "cache_read_tokens": 104749.6,
+     "cache_write_tokens": 0.0
+    },
+    "reflect": {
+     "runs": 0.8666666666666667,
+     "calls": 6.133333333333334,
+     "total_tokens": 123596.13333333333,
+     "input_tokens": 121107.13333333333,
+     "output_tokens": 2489.0,
+     "cache_read_tokens": 80838.86666666667,
+     "cache_write_tokens": 0.0
+    }
+   },
+   "methods": {
+    "trivial": 13,
+    "none": 2
+   },
+   "chosen": {
+    "edited": 13,
+    "None": 2
+   },
+   "base_mean": 43.37,
+   "best_of_all_runs": 66.15,
+   "ledger_differs": 0,
+   "incomplete": 0,
+   "fallbacks": 0
+  },
+  "C": {
+   "results": 15,
+   "score": 61.74,
+   "delivered_rate": 1.0,
+   "pass_rate": 0.2,
+   "tokens": 383497.06666666665,
+   "tokens_to_result": 383497.06666666665,
+   "tokens_per_pass": 1917485.3333333333,
+   "calls": 32.46666666666667,
+   "runs": 4.933333333333334,
+   "seconds_median": 125.6,
+   "seconds_p95": 700.9,
+   "cost_usd": 0.0156,
+   "roles": {
+    "compose": {
+     "runs": 1.0,
+     "calls": 7.6,
+     "total_tokens": 118806.2,
+     "input_tokens": 116583.73333333334,
+     "output_tokens": 2222.4666666666667,
+     "cache_read_tokens": 87479.06666666667,
+     "cache_write_tokens": 0.0
+    },
+    "executor": {
+     "runs": 3.0,
+     "calls": 19.133333333333333,
+     "total_tokens": 221569.0,
+     "input_tokens": 213850.8,
+     "output_tokens": 7718.2,
+     "cache_read_tokens": 191005.6,
+     "cache_write_tokens": 0.0
+    },
+    "select": {
+     "runs": 0.9333333333333333,
+     "calls": 5.733333333333333,
+     "total_tokens": 43121.86666666667,
+     "input_tokens": 41316.066666666666,
+     "output_tokens": 1805.8,
+     "cache_read_tokens": 26761.0,
+     "cache_write_tokens": 0.0
+    }
+   },
+   "methods": {
+    "selector": 14,
+    "only_valid": 1
+   },
+   "chosen": {
+    "base": 11,
+    "edited": 4
+   },
+   "base_mean": 56.32,
+   "best_of_all_runs": 67.73,
+   "ledger_differs": 0,
+   "incomplete": 0,
+   "fallbacks": 0
+  }
+ },
+ "comparisons": {
+  "C-A": {
+   "difference": 3.43,
+   "interval_95": [
+    -3.85,
+    9.95
+   ],
+   "p_better": 0.113,
+   "p_worse": 0.888,
+   "win": 4,
+   "tie": 0,
+   "loss": 1,
+   "by_task": {
+    "audit": -7.7,
+    "proof": 7.0,
+    "payroll": 3.6,
+    "rota": 9.5,
+    "bills": 4.8
+   },
+   "decision": "no difference shown",
+   "token_ratio": 1.163,
+   "token_ratio_to_result": 1.163
+  },
+  "B-A": {
+   "difference": -7.93,
+   "interval_95": [
+    -23.52,
+    6.93
+   ],
+   "p_better": 0.9363,
+   "p_worse": 0.0641,
+   "win": 1,
+   "tie": 1,
+   "loss": 3,
+   "by_task": {
+    "audit": -16.4,
+    "proof": -7.0,
+    "payroll": -32.2,
+    "rota": 0.8,
+    "bills": 15.1
+   },
+   "decision": "no difference shown",
+   "token_ratio": 2.615,
+   "token_ratio_to_result": 2.24
+  },
+  "C-B": {
+   "difference": 11.36,
+   "interval_95": [
+    -2.41,
+    26.68
+   ],
+   "p_better": 0.017,
+   "p_worse": 0.9832,
+   "win": 4,
+   "tie": 0,
+   "loss": 1,
+   "by_task": {
+    "audit": 8.6,
+    "proof": 14.0,
+    "payroll": 35.7,
+    "rota": 8.7,
+    "bills": -10.3
+   },
+   "decision": "better",
+   "token_ratio": 0.445,
+   "token_ratio_to_result": 0.519
+  }
+ },
+ "planned_blocks": 15,
+ "whole_blocks": 15,
+ "left_out": [],
+ "void": [],
+ "all_tokens": 23633744
+}

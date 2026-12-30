@@ -28,7 +28,8 @@ python -m pytest tests -q -k "lead_agent or thread_state or assembly or prompt"
   the same middleware objects.** Observers then describe the graph that runs.
 - **A step role only removes tools** (`step_role.py`). The Gateway pins it for work
   board steps, so a chat on the same thread gets every tool back. Harness search
-  rollouts carry no role, because each is the chat's own agent on a copy. Text
+  sessions can carry `edit` or `inspect`, with a prompt of their own; its rollouts
+  carry none, because each is the chat's own agent on a copy. Text
   that names a removed tool needs a step variant, as `_STEP_FILES` does.
 - **Skill `allowed_tools` in the descriptor is exported metadata.** It never
   filters tools. Omitted, declared empty and non-empty are three states.
@@ -44,7 +45,8 @@ python -m pytest tests -q -k "lead_agent or thread_state or assembly or prompt"
   interpolate an untrusted value into system text; escaping tags does not
   neutralize an instruction written in natural language.
 - **The locale preference is request-only human data.** The static system prompt
-  stays independent of it, and an explicit language request from the user wins.
+  stays independent of it. An explicit language request from the user wins, then the
+  language the user writes in; the locale only decides when neither is there.
 - **`lead_prompt_overlay` is literal operator text.** Do not template-format it or
   source it from the run context.
 

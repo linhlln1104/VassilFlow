@@ -1,0 +1,119 @@
+{
+  "name": "pilot",
+  "title": "Lượt thử nhỏ trên tập phát triển",
+  "set": "development",
+  "tasks": [
+    "recon",
+    "bom"
+  ],
+  "repeats": 1,
+  "seed": 20261225,
+  "arms": {
+    "A": {
+      "title": "Best-of-4: bốn lượt thường, một phiên chọn ẩn danh",
+      "best_of": 4,
+      "request": {
+        "k": 1,
+        "mode": "focused",
+        "profile": "optimized",
+        "reflect": false,
+        "library": "off"
+      }
+    },
+    "C1": {
+      "title": "VassilFlow tối ưu, tập trung, k = 1",
+      "request": {
+        "k": 1,
+        "mode": "focused",
+        "profile": "optimized",
+        "reflect": false,
+        "library": "off"
+      }
+    },
+    "C2": {
+      "title": "VassilFlow tối ưu, tập trung, k = 2",
+      "request": {
+        "k": 2,
+        "mode": "focused",
+        "profile": "optimized",
+        "reflect": false,
+        "library": "off"
+      }
+    },
+    "C3": {
+      "title": "VassilFlow tối ưu, song song, k = 1",
+      "request": {
+        "k": 1,
+        "mode": "parallel",
+        "profile": "optimized",
+        "reflect": false,
+        "library": "off"
+      }
+    }
+  },
+  "comparisons": [
+    [
+      "C1",
+      "A"
+    ],
+    [
+      "C2",
+      "A"
+    ],
+    [
+      "C3",
+      "A"
+    ]
+  ],
+  "context": {
+    "mode_default_fields": [
+      "thinking_enabled",
+      "reasoning_effort"
+    ],
+    "thinking_enabled": true,
+    "is_plan_mode": false,
+    "subagent_enabled": false,
+    "reasoning_effort": "low"
+  },
+  "models": [
+    {
+      "name": "gpt-6-luna",
+      "locality": "remote",
+      "use": "langchain_openai:ChatOpenAI",
+      "model": "gpt-6-luna",
+      "api_key": "$OPENAI_API_KEY",
+      "use_responses_api": true,
+      "output_version": "responses/v1",
+      "request_timeout": 600.0,
+      "max_retries": 2,
+      "context_window": 262144,
+      "supports_vision": true,
+      "reasoning": {
+        "thinking": "required",
+        "effort": {
+          "values": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "default": "medium",
+          "path": "reasoning.effort"
+        }
+      }
+    }
+  ],
+  "limits": {
+    "experiment_tokens": 3000000
+  },
+  "pass_score": 80,
+  "price_per_million": {
+    "input": 0.1,
+    "cache_read": 0.01,
+    "cache_write": 0.125,
+    "output": 0.5,
+    "source": "https://developers.openai.com/api/docs/models/gpt-6-luna, read on 2026-12-25"
+  },
+  "base_port": 59150,
+  "expected_block_tokens": 2200000,
+  "approved_tokens": 5000000
+}
