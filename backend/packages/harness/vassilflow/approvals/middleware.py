@@ -169,7 +169,10 @@ class ToolApprovalMiddleware(AgentMiddleware):
         return plan
 
     def _payload(self, plan: dict, context: dict) -> dict:
-        action = {key: plan[key] for key in ("request_id", "tool_call_id", "tool_name", "args", "fingerprint", "reason")}
+        action = {key: plan[key] for key in ("request_id", "tool_call_id", "tool_name", "args", "fingerprint")}
+        # Without a reviewer's verdict the reason only says that approval is needed, which the card says in the owner's language.
+        if "review" in plan:
+            action["reason"] = plan["reason"]
         action.update(args_summary=plan["args"], args_schema=plan["descriptor"]["schema"], source=plan["descriptor"]["source"], grant_allowed=plan["grant_allowed"])
         decisions = ["approve", "reject", "edit"]
         if plan["grant_allowed"]:

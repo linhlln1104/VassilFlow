@@ -128,6 +128,8 @@ def is_routine_tool(descriptor: dict, tool: Any) -> bool:
         # A proposal runs nothing: the owner approves it on its card.
         "vassilflow.tools.work_items:propose_work",
         "vassilflow.tools.work_items:check_work",
+        # It hands on what the user wrote; what the agents then do has its own approvals.
+        "vassilflow.tools.work_items:tell_work",
     }
     function = getattr(tool, "func", None) or getattr(tool, "coroutine", None)
     if implementation in trusted:
@@ -167,14 +169,15 @@ def _is_host_implementation(implementation: str, function: Any) -> bool:
 
 
 _FILE_EDIT_TOOLS = frozenset({"vassilflow.sandbox.tools:write_file_tool", "vassilflow.sandbox.tools:str_replace_tool"})
-_OFFLINE_TEST_TOOL = "vassilflow.sandbox.project_tools:run_project_tests"
+_OFFLINE_TEST_TOOLS = frozenset({"vassilflow.sandbox.project_tools:run_project_tests", "vassilflow.sandbox.project_page_tool:try_project_page", "vassilflow.sandbox.script_tool:run_python"})
 
 
 def changes_only_the_workspace(descriptor: dict, tool: Any, arguments: Mapping[str, Any]) -> bool:
     """Whether this call can change nothing but the run's own thread files.
 
     The file tools also accept writable host mounts, so the path decides. The
-    test runner works on a throwaway copy. A shell or a remote tool never counts.
+    test runner, the page browser and the script runner work on a throwaway copy; the
+    last saves printed text below workspace or outputs only. A shell or a remote tool never counts.
     """
     if descriptor["source"].get("mcp_server") or descriptor["source"].get("namespace"):
         return False
@@ -183,7 +186,7 @@ def changes_only_the_workspace(descriptor: dict, tool: Any, arguments: Mapping[s
         path = arguments.get("path")
         if not isinstance(path, str) or "\\" in path or not path.startswith(f"{VIRTUAL_PATH_PREFIX}/") or ".." in path.split("/"):
             return False
-    elif implementation != _OFFLINE_TEST_TOOL:
+    elif implementation not in _OFFLINE_TEST_TOOLS:
         return False
     return _is_host_implementation(implementation, getattr(tool, "func", None) or getattr(tool, "coroutine", None))
 

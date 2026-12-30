@@ -19,6 +19,7 @@ from vassilflow.projects.memory import MAX_FACT_LENGTH, MAX_FACTS, get_project_m
 from vassilflow.projects.rules import RULE_PROPOSALS, RULE_VERSIONS, ordinary_project_facts
 from vassilflow.runtime.secret_context import redact_metadata_secrets
 from vassilflow.runtime.user_context import get_effective_user_id
+from vassilflow.sandbox.project_service import validate_entry
 from vassilflow.utils.thread_id import ThreadId
 from vassilflow.utils.time import coerce_iso
 
@@ -29,6 +30,25 @@ ProjectStatus = Literal["active", "archived"]
 ProjectDataPolicy = Literal["any", "local_only"]
 
 
+class ProjectChecks(BaseModel):
+    """The owner's choice for running the project's code. The operator says what an environment is."""
+
+    environment: str | None = Field(default=None, max_length=64, description="Name of one of the operator's `project_checks.environments`; null switches the checks off")
+    entry: str | None = Field(default=None, max_length=180, description="How the program starts, as `module:app` or `static`; null finds it from the code")
+
+    @field_validator("entry")
+    @classmethod
+    def _known_form(cls, value: str | None) -> str | None:
+        if value:
+            validate_entry(value)
+        return value or None
+
+
+class CheckEnvironmentResponse(BaseModel):
+    name: str
+    description: str
+
+
 class ProjectResponse(BaseModel):
     id: str
     name: str
@@ -36,6 +56,7 @@ class ProjectResponse(BaseModel):
     presentation: dict
     status: str
     data_policy: ProjectDataPolicy = Field(default="any", description="'local_only' lets this project's chats use only models declared local; 'any' follows the deployment's model_policy")
+    checks: ProjectChecks = Field(default_factory=ProjectChecks, description="Running the project's code: its environment and entry")
     created_at: str
     updated_at: str
 
@@ -53,6 +74,7 @@ class ProjectPatchRequest(BaseModel):
     expected_instructions: str | None = None
     presentation: dict | None = None
     data_policy: ProjectDataPolicy | None = None
+    checks: ProjectChecks | None = None
 
 
 class ProjectListResponse(BaseModel):
@@ -333,6 +355,7 @@ class ProjectsConfigResponse(BaseModel):
 
     instructions_max_bytes: int
     trash_retention_days: int
+    check_environments: list[CheckEnvironmentResponse] = Field(default_factory=list, description="Environments that a project's owner may switch on; the image IDs stay with the operator")
 
 
 class ProjectThreadResponse(BaseModel):
@@ -366,6 +389,7 @@ def _to_response(row: dict) -> ProjectResponse:
         presentation=row.get("presentation") or {},
         status=row["status"],
         data_policy=row.get("data_policy") or "any",
+        checks=ProjectChecks.model_construct(**(row.get("checks") or {})),
         created_at=row.get("created_at", ""),
         updated_at=row.get("updated_at", ""),
     )
@@ -428,6 +452,7 @@ async def get_projects_config(request: Request, config: AppConfig = Depends(get_
     return ProjectsConfigResponse(
         instructions_max_bytes=config.projects.instructions_max_bytes,
         trash_retention_days=config.projects.trash_retention_days,
+        check_environments=[CheckEnvironmentResponse(name=entry.name, description=entry.description) for entry in config.project_checks.environments],
     )
 
 
@@ -444,8 +469,11 @@ async def get_project(project_id: str, request: Request) -> ProjectResponse:
 @require_permission("projects", "write")
 async def patch_project(project_id: str, body: ProjectPatchRequest, request: Request) -> ProjectResponse:
     await asyncio.to_thread(_validate_instructions_length, body.instructions)
+    checks = None if body.checks is None else body.checks.model_dump(exclude_none=True) if body.checks.environment else {}
+    if checks and (await asyncio.to_thread(get_app_config)).project_checks.image(checks["environment"]) is None:
+        raise HTTPException(status_code=422, detail="This environment is not in the server's project_checks.environments")
     try:
-        row = await get_project_repo(request).patch(project_id, name=body.name, instructions=body.instructions, expected_instructions=body.expected_instructions, presentation=body.presentation, data_policy=body.data_policy)
+        row = await get_project_repo(request).patch(project_id, name=body.name, instructions=body.instructions, expected_instructions=body.expected_instructions, presentation=body.presentation, data_policy=body.data_policy, checks=checks)
     except ProjectInstructionsConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:

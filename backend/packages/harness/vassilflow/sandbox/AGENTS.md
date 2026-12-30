@@ -92,8 +92,7 @@ run; portable string assertions do not replace it.
   search rooted at the virtual prefix therefore treats the whole backing home as
   user data, including a skills root inside it; a search at the home path
   directly keeps the repository filter. `.upload-*.part` files stay hidden in
-  both types. A file named as the search root is read at any size; the 1 MB
-  bound only skips files a directory walk discovers.
+  both types. The 1 MB bound skips only files that a directory walk discovers.
 - Same-path write serialization is scoped to `(sandbox.id, path)`. Two isolated
   sandboxes use the same virtual paths and must not contend.
 

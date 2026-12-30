@@ -1,7 +1,8 @@
 # Service topology details
 
-Keep the dedicated `/api/threads/{thread_id}/browser/stream` and
-`/api/threads/{thread_id}/computer/stream` WebSocket regexes before the generic
+Keep the dedicated `/api/threads/{thread_id}/browser/stream`,
+`/api/threads/{thread_id}/computer/stream` and
+`/api/threads/{thread_id}/preview/stream` WebSocket regexes before the generic
 threads regex in Docker, local and Helm nginx configs. Upgrade headers and the
 600s read timeout are pinned by `backend/tests/test_nginx_browser_websocket.py`.
 Helm uses nginx's default connect/send timeouts for the in-cluster Gateway.

@@ -1268,6 +1268,53 @@ async def test_workspace_changes_route_forwards_include_files_flag():
     assert calls["event_types"] == ["workspace_changes"]
 
 
+@pytest.mark.anyio
+async def test_a_threads_changes_list_names_only_the_runs_that_changed_files(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from _router_auth_helpers import call_unwrapped
+
+    from app.gateway.routers.thread_runs import list_thread_workspace_changes
+    from vassilflow.runtime import RunStatus
+
+    store = MemoryRunEventStore()
+    roots = _roots(tmp_path)
+    before = scan_workspace_roots(roots)
+    (roots[0].host_path / "app.py").write_text("one\n", encoding="utf-8")
+    changes = compare_snapshots(before, scan_workspace_roots(roots)).to_dict()
+    for run_id in ("run-1", "run-3"):
+        await store.put(thread_id="thread-1", run_id=run_id, event_type="workspace_changes", category="workspace", content="", metadata={"workspace_changes": changes})
+    records = [SimpleNamespace(run_id=run_id, status=RunStatus.success, created_at="2026-12-30T00:00:00+00:00") for run_id in ("run-3", "run-2", "run-1")]
+    manager = SimpleNamespace(list_by_thread=AsyncMock(return_value=records))
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(run_event_store=store, run_manager=manager)), state=SimpleNamespace(), cookies={}, headers={}, _vassilflow_test_bypass_auth=True)
+
+    whole = await call_unwrapped(list_thread_workspace_changes, thread_id="thread-1", request=request, limit=20)
+    newest = await call_unwrapped(list_thread_workspace_changes, thread_id="thread-1", request=request, limit=1)
+
+    assert [(run.run_id, run.summary["created"]) for run in whole.runs] == [("run-3", 1), ("run-1", 1)] and not whole.has_more
+    assert [run.run_id for run in newest.runs] == ["run-3"] and newest.has_more
+
+
+def test_list_workspace_files_leaves_out_caches_and_links_and_reports_a_cut(tmp_path):
+    roots = _roots(tmp_path)
+    for name in ("shop/app.py", "shop/dist/page.html", "shop/__pycache__/app.pyc", "shop/node_modules/a.js"):
+        file = roots[0].host_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("x", encoding="utf-8")
+    (roots[1].host_path / "report.md").write_text("four", encoding="utf-8")
+
+    files, truncated = scanner.list_workspace_files(roots, limit=10)
+    assert [(file["path"], file["size"]) for file in files] == [
+        ("/mnt/user-data/workspace/shop/app.py", 1),
+        ("/mnt/user-data/workspace/shop/dist/page.html", 1),
+        ("/mnt/user-data/outputs/report.md", 4),
+    ]
+    assert not truncated
+    cut, truncated = scanner.list_workspace_files(roots, limit=2)
+    assert len(cut) == 2 and truncated
+
+
 def test_normalize_symlink_target_strips_extended_length_drive_prefix(monkeypatch):
     # The strip only applies on Windows hosts, so force the platform here;
     # this test runs on the ubuntu-only CI too.

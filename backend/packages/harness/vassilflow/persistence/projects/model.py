@@ -8,6 +8,9 @@ context; Phase 1 stores and PATCHes it, Phase 2 injects it. There is
 no sharing/agent-config column. ``memory`` stores bounded project facts, the
 automatic-extraction switch and the user-edit fencing revision. ``data_policy``
 is ``local_only`` or None; None follows the deployment's ``model_policy``.
+``checks`` holds the owner's choice for running the project's code
+(``environment``, ``entry``); None is off, and the operator's config decides what
+an environment is.
 
 ``ProjectDocumentRow``: one row per project shelf document. ``stored_relpath``
 is a server-generated content address relative to ``users/{user_id}/projects/``
@@ -42,6 +45,7 @@ class ProjectRow(Base):
     presentation: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="active", index=True)
     data_policy: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    checks: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -278,6 +278,7 @@ async def test_a_private_copy_needs_no_approval_for_file_edits(batch_file, priva
 
 def test_a_private_copy_does_not_cover_other_tools():
     from vassilflow.approvals.policy import changes_only_the_workspace
+    from vassilflow.sandbox.project_page_tool import try_project_page
     from vassilflow.sandbox.project_tools import export_project_zip, run_project_tests
     from vassilflow.sandbox.tools import bash_tool, str_replace_tool, write_file_tool
     from vassilflow.tools.mcp_metadata import tag_mcp_tool
@@ -288,8 +289,8 @@ def test_a_private_copy_does_not_cover_other_tools():
         return path
 
     impostor.func.__module__, impostor.func.__qualname__ = "vassilflow.sandbox.tools", "write_file_tool"
-    covered = [t for t in (write_file_tool, str_replace_tool, run_project_tests, export_project_zip, bash_tool, impostor) if changes_only_the_workspace(tool_descriptor(t), t, {"path": TEST_PATH})]
-    assert covered == [write_file_tool, str_replace_tool, run_project_tests]
+    covered = [t for t in (write_file_tool, str_replace_tool, run_project_tests, try_project_page, export_project_zip, bash_tool, impostor) if changes_only_the_workspace(tool_descriptor(t), t, {"path": TEST_PATH})]
+    assert covered == [write_file_tool, str_replace_tool, run_project_tests, try_project_page]
     remote = write_file_tool.model_copy(update={"metadata": {}})
     tag_mcp_tool(remote, server_name="remote", transport="http")
     assert not changes_only_the_workspace(tool_descriptor(remote), remote, {"path": TEST_PATH})
@@ -721,6 +722,7 @@ async def test_auto_uses_separate_reviewer_and_never_rereviews_on_resume():
     paused = await graph.ainvoke({"messages": [("user", "write original")]}, config)
     assert not calls
     assert reviewer.await_count == 1
+    assert paused["__interrupt__"][0].value["actions"][0]["reason"] == "External change"
     await graph.ainvoke(Command(resume=response(paused, "approve")), config)
     assert calls == ["original"]
     assert reviewer.await_count == 1
@@ -842,7 +844,9 @@ async def test_exact_thread_grant_is_reused_then_revoked():
     context = {"__tool_approval_runtime": bridge, "user_id": "owner", "thread_id": "thread"}
     graph, config, calls = graph_fixture()
     paused = await graph.ainvoke({"messages": [("user", "write original")]}, config, context=context)
-    assert paused["__interrupt__"][0].value["actions"][0]["grant_allowed"]
+    action = paused["__interrupt__"][0].value["actions"][0]
+    # Nobody reviewed it, so there is no reason to show beside the card's own text.
+    assert action["grant_allowed"] and "reason" not in action
     await graph.ainvoke(Command(resume=response(paused, "approve_thread")), config, context=context)
     assert calls == ["original"]
     fresh, config, fresh_calls = graph_fixture()

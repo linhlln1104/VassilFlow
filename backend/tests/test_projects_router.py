@@ -20,6 +20,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.gateway.authz import AuthContext, Permissions
 from app.gateway.routers import projects
+from vassilflow.config.project_checks_config import ProjectChecksConfig
+from vassilflow.config.projects_config import ProjectsConfig
 from vassilflow.persistence.engine import close_engine, get_session_factory, init_engine
 from vassilflow.persistence.projects import ProjectRepository
 from vassilflow.persistence.thread_meta import THREAD_ARCHIVED_METADATA_KEY, THREAD_PROJECT_METADATA_KEY, ThreadMetaRepository
@@ -149,6 +151,26 @@ def test_a_project_can_require_local_models(tmp_path):
         assert client.patch(url, json={"name": "Renamed"}).json()["data_policy"] == "local_only"
         assert client.patch(url, json={"data_policy": "any"}).json()["data_policy"] == "any"
         assert client.patch(url, json={"data_policy": "cloud"}).status_code == 422
+
+
+_CHECKS = ProjectChecksConfig(environments=[{"name": "Python", "description": "pytest", "image_id": "sha256:" + "a" * 64}])
+
+
+def test_an_owner_switches_checks_on_with_an_environment_of_the_operator(tmp_path, monkeypatch):
+    monkeypatch.setattr(projects, "get_app_config", lambda: SimpleNamespace(projects=ProjectsConfig(), project_checks=_CHECKS))
+    app = _build_projects_app(tmp_path)
+    with TestClient(app) as client:
+        project = client.post("/api/projects", json={"name": "Shop"}).json()
+        off, on = {"environment": None, "entry": None}, {"environment": "Python", "entry": "app.main:app"}
+        assert project["checks"] == off
+        url = f"/api/projects/{project['id']}"
+        assert client.patch(url, json={"checks": on}).json()["checks"] == on
+        assert client.patch(url, json={"name": "Renamed"}).json()["checks"] == on
+        for refused in ({"environment": "Other"}, {"environment": "sha256:" + "a" * 64}, {**on, "entry": "app.main:app --reload"}, {**on, "entry": "../x"}):
+            assert client.patch(url, json={"checks": refused}).status_code == 422, refused
+        assert client.patch(url, json={"checks": on}, headers=_as_user("someone-else")).status_code == 404
+        assert client.get(url).json()["checks"] == on
+        assert client.patch(url, json={"checks": {"environment": None}}).json()["checks"] == off
 
 
 def test_get_patch_delete_foreign_project_returns_404(tmp_path):
@@ -447,7 +469,7 @@ def test_instructions_cap_uses_default_when_app_config_unavailable(tmp_path, mon
 def _config_override(app: FastAPI, projects_config: Any) -> None:
     from app.gateway.deps import get_config
 
-    app.dependency_overrides[get_config] = lambda: SimpleNamespace(projects=projects_config)
+    app.dependency_overrides[get_config] = lambda: SimpleNamespace(projects=projects_config, project_checks=_CHECKS)
 
 
 def test_projects_config_returns_configured_values(tmp_path):
@@ -458,7 +480,7 @@ def test_projects_config_returns_configured_values(tmp_path):
     with TestClient(app) as client:
         response = client.get("/api/projects/config", headers=_as_user("user-a"))
         assert response.status_code == 200
-        assert response.json() == {"instructions_max_bytes": 1024, "trash_retention_days": 7}
+        assert response.json() == {"instructions_max_bytes": 1024, "trash_retention_days": 7, "check_environments": [{"name": "Python", "description": "pytest"}]}
 
 
 def test_projects_config_returns_defaults_when_block_absent(tmp_path):
@@ -469,7 +491,7 @@ def test_projects_config_returns_defaults_when_block_absent(tmp_path):
     with TestClient(app) as client:
         response = client.get("/api/projects/config", headers=_as_user("user-a"))
         assert response.status_code == 200
-        assert response.json() == {"instructions_max_bytes": 8192, "trash_retention_days": 30}
+        assert response.json() == {"instructions_max_bytes": 8192, "trash_retention_days": 30, "check_environments": [{"name": "Python", "description": "pytest"}]}
 
 
 def test_projects_config_route_is_not_swallowed_by_the_project_id_route(tmp_path):

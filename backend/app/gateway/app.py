@@ -56,6 +56,7 @@ from app.gateway.routers import (
     personal_mcp,
     plugins,
     project_documents,
+    project_preview,
     project_thread_files,
     projects,
     runs,
@@ -68,6 +69,7 @@ from app.gateway.routers import (
     subagents,
     suggestions,
     thread_activity,
+    thread_files,
     thread_runs,
     threads,
     trash,
@@ -775,7 +777,7 @@ async def _gateway_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("Monocle tracing setup failed; continuing without it")
 
     # Rebuild the derived memory retrieval index in the background. Scoped
-    # searches remain correct while this runs because DeerMem lazily rebuilds
+    # searches remain correct while this runs because VassilMem lazily rebuilds
     # the requested scope when the full warm-up has not completed yet.
     retrieval_warm_task: asyncio.Task[None] | None = None
     try:
@@ -797,7 +799,7 @@ async def _gateway_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Pre-warm tiktoken encoding cache so the first memory-injection request
     # never blocks on the BPE data download (which hits an OpenAI/Azure URL
     # that may be unreachable in restricted networks — see issue #3402).
-    # Warm-up runs via the manager's `warm()` tier-3 hook. DeerMem.warm re-checks
+    # Warm-up runs via the manager's `warm()` tier-3 hook. VassilMem.warm re-checks
     # token_counting=="char" and returns early, so char-mode backends never touch
     # tiktoken (avoids even the 5s probe in network-restricted deployments - see
     # issue #3429). A backend with nothing to warm (e.g. noop) returns None from
@@ -1116,6 +1118,13 @@ async def _gateway_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         set_mcp_task_config_snapshot(None)
 
         await _shutdown_subagent_batch_service(app)
+
+        # A program that a user tries out has a container and a browser.
+        from vassilflow.sandbox.project_preview import previews
+
+        ended = await asyncio.to_thread(previews.close, _SHUTDOWN_HOOK_TIMEOUT_SECONDS)
+        if ended:
+            logger.info("Ended %d program preview(s)", ended)
 
         # Browser sessions have their own bounded teardown. MCP sessions close
         # after the runtime drains runs, since those runs may still call tools.
@@ -1479,6 +1488,8 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
     # Thread cleanup API is mounted at /api/threads/{thread_id}
     app.include_router(search.router)
     app.include_router(threads.router)
+    app.include_router(thread_files.router)
+    app.include_router(project_preview.router)
     app.include_router(shares.router)
 
     # Per-user activity feed (own prefix, so /api/threads/{thread_id} never captures it)

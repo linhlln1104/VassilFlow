@@ -111,6 +111,7 @@ from vassilflow.runtime.context_keys import (
     MCP_BROWSER_USER_CONTEXT_KEY,
     MODEL_ROUTING_CONTEXT_KEY,
     PRIVATE_WORKSPACE_CONTEXT_KEY,
+    PROJECT_CHECKS_CONTEXT_KEY,
     PROJECT_CONTEXT_KEY,
     PROJECT_TEST_CONTEXT_KEY,
     STEP_ROLE_CONTEXT_KEY,
@@ -1314,6 +1315,7 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: frozenset[str] = (
             # at admission from threads_meta; a client-supplied value must
             # never survive in either run-config section.
             PROJECT_CONTEXT_KEY,
+            PROJECT_CHECKS_CONTEXT_KEY,
             PROJECT_TEST_CONTEXT_KEY,
             PRIVATE_WORKSPACE_CONTEXT_KEY,
             STEP_ROLE_CONTEXT_KEY,
@@ -3168,6 +3170,7 @@ async def start_run_reporting_reuse(
             # including on the first occurrence of a reusable conversation.
             allow_missing_thread=scheduled_task_runtime is not None and not require_existing_thread,
         )
+        thread_checks = None
         if project_context is not None:
             from app.gateway.project_rules import pin_project_rules
 
@@ -3196,6 +3199,7 @@ async def start_run_reporting_reuse(
                 scheduled_owner=internal_owner_user if is_internal_caller and admitted_origin == "scheduled" else None,
                 owner_input=admitted_origin == "interactive" and not is_internal_caller and origin is None and not replay_kind,
             )
+            thread_checks = project_context.pop("checks", None)
             config["context"][PROJECT_CONTEXT_KEY] = project_context
         if getattr(request.state, "coordination_execution_id", None):
             config["context"][COORDINATION_WORKER_CONTEXT_KEY] = True
@@ -3207,6 +3211,10 @@ async def start_run_reporting_reuse(
         project_tests = getattr(request.state, "project_test_run", None)
         if project_tests is not None:
             config["context"][PROJECT_TEST_CONTEXT_KEY] = project_tests
+        # A host-started run checks the project it names; any other run, its thread's project.
+        project_checks = getattr(request.state, "project_checks", None) if project_tests is not None else thread_checks
+        if project_checks:
+            config["context"][PROJECT_CHECKS_CONTEXT_KEY] = project_checks
         if getattr(request.state, "private_workspace", False) is True:
             config["context"][PRIVATE_WORKSPACE_CONTEXT_KEY] = True
         role = getattr(request.state, "step_role", None)

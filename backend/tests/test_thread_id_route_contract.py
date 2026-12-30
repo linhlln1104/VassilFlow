@@ -77,6 +77,7 @@ def _collect_thread_id_routes():
         feedback,
         mcp_tasks,
         project_documents,
+        project_preview,
         runs,
         scheduled_tasks,
         search,
@@ -84,9 +85,11 @@ def _collect_thread_id_routes():
         skills,
         subagent_batches,
         suggestions,
+        thread_files,
         thread_runs,
         threads,
         uploads,
+        work_board,
     )
 
     routers = [
@@ -97,6 +100,7 @@ def _collect_thread_id_routes():
         feedback,
         mcp_tasks,
         project_documents,
+        project_preview,
         runs,
         scheduled_tasks,
         search,
@@ -104,9 +108,11 @@ def _collect_thread_id_routes():
         skills,
         subagent_batches,
         suggestions,
+        thread_files,
         thread_runs,
         threads,
         uploads,
+        work_board,
     ]
     cases = []
     for module in routers:
@@ -131,15 +137,17 @@ def test_browser_websocket_rejects_noncanonical_thread_id():
     """The browser stream websocket validates thread_id on upgrade."""
     from starlette.websockets import WebSocketDisconnect
 
-    from app.gateway.routers import browser
+    from app.gateway.routers import browser, project_preview
 
     app = make_authed_test_app()
     app.include_router(browser.router)
+    app.include_router(project_preview.router)
 
     with TestClient(app, raise_server_exceptions=False) as client:
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(f"/api/threads/{BAD_THREAD_ID}/browser/stream"):
-                pass
+        for name in ("browser", "preview"):
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect(f"/api/threads/{BAD_THREAD_ID}/{name}/stream"):
+                    pass
 
 
 def test_computer_websocket_rejects_noncanonical_thread_id():

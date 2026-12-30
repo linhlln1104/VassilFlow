@@ -29,6 +29,10 @@ HARNESS_OVERLAY_CONTEXT_KEY: Final[str] = "__vassilflow_harness_overlay"
 # operator's grant for that owner and project still decides. Pinned and
 # stripped like the overlay.
 PROJECT_TEST_CONTEXT_KEY: Final[str] = "__vassilflow_project_test_run"
+# The run's project may run its code: the choice its owner stored
+# (``environment``, ``entry``). The operator's config says which image that is, so
+# a removed environment stops working at once. Pinned and stripped like the overlay.
+PROJECT_CHECKS_CONTEXT_KEY: Final[str] = "__vassilflow_project_checks"
 # True for a run that a host service (the work board, harness search) started on
 # a private copy of the files. The built-in tools that change only that copy then
 # need no tool approval: starting the item or experiment covered them.

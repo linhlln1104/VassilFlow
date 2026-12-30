@@ -2378,6 +2378,37 @@ async def get_run_workspace_changes(
     )
 
 
+class RunChangesSummary(BaseModel):
+    run_id: str
+    status: str
+    created_at: str = ""
+    summary: dict[str, Any]
+
+
+class ThreadWorkspaceChangesResponse(BaseModel):
+    runs: list[RunChangesSummary] = Field(description="Newest first; runs that changed no file are left out")
+    has_more: bool = Field(description="Older runs exist that were not looked at")
+
+
+@router.get("/{thread_id}/workspace-changes", response_model=ThreadWorkspaceChangesResponse)
+@require_permission("runs", "read", owner_check=True)
+async def list_thread_workspace_changes(thread_id: ThreadId, request: Request, limit: int = Query(default=20, ge=1, le=100)) -> ThreadWorkspaceChangesResponse:
+    """Which of the thread's newest runs changed files, and how much."""
+    user_id = await _run_scope_user_id(request, thread_id)
+    event_store = get_run_event_store(request)
+    records = await get_run_manager(request).list_by_thread(thread_id, user_id=user_id)
+    runs: list[RunChangesSummary] = []
+    for index, record in enumerate(records):
+        changes = await get_workspace_changes_response(event_store, thread_id, record.run_id, include_files=False, user_id=user_id)
+        summary = changes["summary"]
+        if not any(summary.get(kind) for kind in ("created", "modified", "deleted", "symlink_created")):
+            continue
+        runs.append(RunChangesSummary(run_id=record.run_id, status=record.status.value, created_at=record.created_at, summary=summary))
+        if len(runs) == limit:
+            return ThreadWorkspaceChangesResponse(runs=runs, has_more=index + 1 < len(records))
+    return ThreadWorkspaceChangesResponse(runs=runs, has_more=len(records) >= 100)
+
+
 async def _add_batch_item_usage(request: Request, agg: dict[str, Any], thread_id: str, user_id: str | None) -> dict[str, Any]:
     """Add the thread's subagent batch items to a run-based token aggregate.
 

@@ -1,6 +1,9 @@
 import asyncio
+import io
+import json
 import os
 import threading
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -2360,8 +2363,8 @@ def test_non_local_sandbox_allows_writable_paths(monkeypatch, path: str) -> None
     monkeypatch.setattr("vassilflow.sandbox.tools.ensure_thread_directories_exist", lambda rt: None)
 
     assert write_file_tool.func(runtime=runtime, description="write", path=path, content="hello world") == "OK"
-    assert str_replace_tool.func(runtime=runtime, description="replace", path=path, old_str="world", new_str="deer") == "OK"
-    assert written == [(path, "hello world"), (path, "hello deer")]
+    assert str_replace_tool.func(runtime=runtime, description="replace", path=path, old_str="world", new_str="demo") == "OK"
+    assert written == [(path, "hello world"), (path, "hello demo")]
 
 
 @pytest.mark.parametrize(
@@ -2402,8 +2405,6 @@ def test_addressable_sandbox_failure_is_structured(tmp_path, monkeypatch, name, 
 
 @pytest.mark.parametrize("override", [{"is_subagent": True}, {"non_interactive": True}, {"is_bootstrap": True}, {"agent_name": "custom"}, {"channel_name": "github"}, {"thread_id": ""}, {"_hitl_disabled_resume_escape": True}])
 def test_project_tools_require_operator_grant_and_interactive_owner(monkeypatch, override):
-    import json
-
     from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY
     from vassilflow.sandbox import project_tools as project
 
@@ -2426,8 +2427,6 @@ def test_project_tools_require_operator_grant_and_interactive_owner(monkeypatch,
 @pytest.mark.parametrize("override", [{"is_subagent": True}, {"is_bootstrap": True}, {"channel_name": "github"}, {"thread_id": ""}, {"_hitl_disabled_resume_escape": True}])
 def test_a_host_started_run_gets_only_the_test_runner_of_its_pinned_project(monkeypatch, override):
     """Harness search rollouts and work board steps: any agent, tests only, same operator grant."""
-    import json
-
     from vassilflow.config import hitl_approval_config as policy
     from vassilflow.runtime.context_keys import PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
     from vassilflow.sandbox import project_tools as project
@@ -2447,6 +2446,35 @@ def test_a_host_started_run_gets_only_the_test_runner_of_its_pinned_project(monk
         assert project._project_image(ctx, "u1", testing=True) and not project._project_image(ctx, "u1")
 
 
+def test_an_owners_switch_opens_the_test_runner_and_nothing_else(monkeypatch):
+    """The stored choice is a name; the operator's config, as it is now, says which image that is."""
+    from vassilflow.config.project_checks_config import ProjectChecksConfig
+    from vassilflow.runtime.context_keys import PROJECT_CHECKS_CONTEXT_KEY, PROJECT_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
+    from vassilflow.sandbox import project_tools as project
+
+    def config(*names):
+        environments = [{"name": name, "image_id": "sha256:" + "c" * 64} for name in names]
+        return SimpleNamespace(sandbox=SimpleNamespace(use="vassilflow.sandbox.local:LocalSandboxProvider"), project_checks=ProjectChecksConfig(environments=environments))
+
+    monkeypatch.delenv("VASSILFLOW_PROJECT_TEST_RUNNERS", raising=False)
+    monkeypatch.delenv("VASSILFLOW_WINDOWS_PROJECT_OWNER", raising=False)
+    checks = {"environment": "Python", "project_id": "p1"}
+    chat = {"thread_id": "t1", PROJECT_CONTEXT_KEY: {"project_id": "p1"}, PROJECT_CHECKS_CONTEXT_KEY: checks}
+    board = {"thread_id": "t1", PROJECT_TEST_CONTEXT_KEY: "p1", "agent_name": "dev", PROJECT_CHECKS_CONTEXT_KEY: checks}
+    for ctx in (chat, board):
+        assert project.project_tools(ctx, "u1", config("Python")) == [project.run_project_tests]
+        assert project._project_image(ctx, "u1", config("Python"), testing=True) == "sha256:" + "c" * 64
+        # Removed by the operator, switched off, another project's choice, or a child run.
+        assert project.project_tools(ctx, "u1", config("Other")) == []
+        assert project.project_tools({**ctx, PROJECT_CHECKS_CONTEXT_KEY: None}, "u1", config("Python")) == []
+        assert project.project_tools({**ctx, PROJECT_CHECKS_CONTEXT_KEY: {**checks, "project_id": "p2"}}, "u1", config("Python")) == []
+        assert project.project_tools({**ctx, "is_subagent": True}, "u1", config("Python")) == []
+    # A grant in the process environment comes first and keeps its export.
+    monkeypatch.setenv("VASSILFLOW_PROJECT_TEST_RUNNERS", json.dumps([{"user_id": "u1", "project_id": "p1", "image_id": "sha256:" + "b" * 64}]))
+    assert project.project_tools(chat, "u1", config("Python")) == [project.run_project_tests, project.export_project_zip]
+    assert project._project_image(chat, "u1", config("Python"), testing=True) == "sha256:" + "b" * 64
+
+
 def test_the_project_test_runner_queues_for_a_slot_and_honours_cancel(monkeypatch):
     from vassilflow.sandbox import project_runner
 
@@ -2463,8 +2491,693 @@ def test_the_project_test_runner_queues_for_a_slot_and_honours_cancel(monkeypatc
     with pytest.raises(InterruptedError):
         project_runner.run_pytest("image", b"", cancelled)
     monkeypatch.setattr(project_runner, "_SLOT_WAIT", 0)
-    with pytest.raises(TimeoutError):
+    with pytest.raises(project_runner.CapacityError):
         project_runner.run_pytest("image", b"", threading.Event())
+
+
+def test_a_test_report_names_every_test_or_says_why_there_is_none(monkeypatch):
+    from vassilflow.sandbox import project_runner as runner
+    from vassilflow.sandbox.sandbox import CommandOutput
+
+    def report(output, code):
+        monkeypatch.setattr(runner, "_execute", lambda *args: CommandOutput(output, code))
+        return runner.run_test_report("image", b"", threading.Event())
+
+    # A test that prints the mark itself does not replace the report.
+    found = json.dumps([{"a::x": "failed"}, {"a::x": "E 1"}])
+    got = report(f"noise\n{runner._REPORT_MARK}[1]\n1 failed\n{runner._REPORT_MARK}{found}\n", 1)
+    assert (got.exit_code, got.outcomes, got.errors) == (1, {"a::x": "failed"}, {"a::x": "E 1"}) and got.output.endswith("1 failed")
+    with pytest.raises(TimeoutError):
+        report("killed", 137)
+    with pytest.raises(RuntimeError):
+        report("the tests ended the interpreter", 0)
+    # The process that writes the report also ran an agent's code.
+    for bad in ("[" * 100_000, "[1]", "[[], []]", '{"a": 1}'):
+        with pytest.raises(RuntimeError):
+            report(f"\n{runner._REPORT_MARK}{bad}\n", 1)
+    long = report("\n" + runner._REPORT_MARK + json.dumps([{"n" * 9000: "failed"}, {"n" * 9000: "e" * 9000}]), 1)
+    assert [(len(name), len(error)) for name, error in long.errors.items()] == [(300, 1500)]
+    assert runner._RECORD in runner._command("sha256:" + "0" * 64, Path("id"), script=runner._PYTEST_REPORT)[-1].encode().decode("unicode_escape")
+
+
+def test_the_host_finds_the_project_of_each_changed_file(tmp_path):
+    from vassilflow.sandbox.project_checks import project_folders
+
+    home, seed = tmp_path / "home", tmp_path / "seed"
+    for rel in ("workspace/shop/app/a.py", "workspace/shop/tests/test_a.py", "workspace/api/pytest.ini", "workspace/api/x.py", "workspace/page.html", "outputs/flat/test_b.py", "workspace/gone/c.py"):
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / rel).write_text("", encoding="utf-8")
+    (seed / "workspace/gone/tests").mkdir(parents=True)
+    (seed / "workspace/gone/tests/test_c.py").write_text("", encoding="utf-8")
+    assert project_folders(home, ["workspace/shop/app/a.py", "workspace/shop/tests/test_a.py", "workspace/api/x.py", "outputs/flat/test_b.py", "workspace/page.html", "workspace/.git/x", "uploads/y"]) == [
+        "workspace/shop",
+        "workspace/api",
+        "outputs/flat",
+    ]
+    # A change that deleted all tests does not hide the project.
+    assert project_folders(home, ["workspace/gone/c.py"]) == []
+    assert project_folders(home, ["workspace/gone/c.py"], seed) == ["workspace/gone"]
+    # A project may sit right in the workspace.
+    (home / "workspace/tests").mkdir()
+    (home / "workspace/tests/test_all.py").write_text("", encoding="utf-8")
+    assert project_folders(home, ["workspace/page.html"]) == ["workspace"]
+
+
+def test_a_test_folder_with_a_name_of_its_own_belongs_to_the_project_above(tmp_path):
+    from vassilflow.sandbox.project_checks import project_folders
+
+    for name in ("shop/app/a.py", "shop/tests_api/test_a.py", "test-tool/test_tool.py"):
+        (tmp_path / "workspace" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "workspace" / name).write_text("")
+    assert project_folders(tmp_path, ["workspace/shop/tests_api/test_a.py", "workspace/shop/app/a.py", "workspace/test-tool/test_tool.py"]) == ["workspace/shop", "workspace/test-tool"]
+
+
+def test_the_host_blames_a_change_only_for_tests_that_it_broke(tmp_path, monkeypatch):
+    from vassilflow.sandbox import project_checks as checks
+    from vassilflow.sandbox.project_runner import CapacityError, TestReport
+
+    home, seed = tmp_path / "home", tmp_path / "seed"
+    for root, text in ((seed, "old"), (home, "new")):
+        (root / "workspace/shop/tests").mkdir(parents=True)
+        (root / "workspace/shop/tests/test_a.py").write_text(text, encoding="utf-8")
+    before = TestReport(1, "", {"t::ok": "passed", "t::was_bad": "failed", "t::hurt": "passed", "t::gone": "passed", "t::muted": "passed", "u.py::z": "passed"}, {"t::was_bad": "E x"})
+    reports: list = []
+    states: list = [before]
+    ran: list[bool] = []
+
+    def run(image, snapshot, cancelled):
+        old = b"old" in zipfile.ZipFile(io.BytesIO(snapshot)).read("tests/test_a.py")
+        ran.append(old)
+        report = states[-1] if old else reports.pop(0)
+        if isinstance(report, Exception):
+            raise report
+        return report
+
+    monkeypatch.setattr(checks, "run_test_report", run)
+
+    def check(*after, changed=("workspace/shop/tests/test_a.py",)):
+        reports[:] = after
+        checks._REPORTS.clear()
+        return checks.check_tests("image", home=home, seed=seed, changed=changed, cancelled=threading.Event())
+
+    ends = {"t::ok": "passed", "t::was_bad": "failed", "t::muted": "skipped", "t::hurt": "failed", "t::new": "failed", "t::shaky": "failed", "u.py": "failed", "v.py": "failed"}
+    errors = {"t::hurt": "    x()\nE   assert 1 == 2\nE    +  where", "t::new": "E   ValueError", "t::shaky": "E  late", "u.py": "E   SyntaxError", "v.py": "ModuleNotFoundError: No module named 'pandas.io'"}
+    got = check(TestReport(1, "", ends, errors), TestReport(1, "", {**ends, "t::shaky": "passed"}, errors))
+    assert (got["state"], got["folder"], got["passed"], got["failed"]) == ("failed", "shop", 1, 3)
+    assert [entry["test"] for entry in got["broken"]] == ["t::hurt", "t::new", "u.py"] and checks.error_line(got["broken"][0]["error"]) == "assert 1 == 2"
+    # The tests of a file that cannot be read are not gone.
+    assert (got["old_failures"], got["removed"], got["skipped"], got["unstable"]) == (["t::was_bad"], ["t::gone"], ["t::muted"], ["t::shaky"])
+
+    good = TestReport(0, "", {"t::ok": "passed"})
+    assert check(good)["state"] == "passed"
+    assert check(TestReport(1, "", {"v.py": "failed", "t::ok": "passed"}, {"v.py": errors["v.py"]}))["missing"] == ["pandas"]
+    # The project's own module that is missing is the change's fault.
+    # Other libraries say it in their own words. The project's own code can use the same ones.
+    form = """app/main.py:3: in <module>\n{}:97: in check\nE   RuntimeError: Form data requires "python-multipart" to be installed. """
+    for place, library in (("/usr/local/lib/python3.11/site-packages/fastapi/utils.py", "python-multipart"), ("app/printer.py", None)):
+        assert checks._missing_library(form.format(place), tmp_path) == library
+    middleware = "/usr/lib/site-packages/starlette/requests.py:1: in session\nE   AssertionError: SessionMiddleware must be installed to access request.session"
+    assert checks._missing_library(middleware, tmp_path) is None
+    own = TestReport(1, "", {"v.py": "failed"}, {"v.py": "E ModuleNotFoundError: No module named 'tests.helper'"})
+    assert check(own, own)["state"] == "failed"
+    # So is the project's folder, which its tests cannot import from inside it.
+    own = TestReport(2, "", {"v.py": "failed"}, {"v.py": "E ModuleNotFoundError: No module named 'shop'"})
+    assert check(own, own)["state"] == "failed"
+    # Pytest did not even start.
+    stuck = TestReport(4, "usage: bad option")
+    assert [entry["test"] for entry in check(stuck, stuck)["broken"]] == ["(start)"]
+    # A module that the change renamed is the project's own, although only the older state still has it.
+    renamed = TestReport(1, "", {"v.py": "failed"}, {"v.py": "E ModuleNotFoundError: No module named 'billing'"})
+    assert check(renamed)["why"] == "missing_library"
+    (seed / "workspace/shop/billing.py").write_text("", encoding="utf-8")
+    assert check(renamed, renamed)["state"] == "failed"
+    # The container has no network, which is not the change's fault.
+    offline = {"t::ok": "E   httpx.ConnectError: [Errno -3] Temporary failure in name resolution"}
+    got = check(TestReport(1, "", {"t::ok": "failed"}, offline))
+    assert (got["state"], got["why"], got["offline"]) == ("not_run", "outside", ["t::ok"])
+    # An old state that hangs hides nothing of the new one, but nobody knows what was broken before.
+    states.append(TimeoutError())
+    assert check(good)["state"] == "passed"
+    got = check(TestReport(1, "", {"t::ok": "passed", "t::new": "failed"}, {"t::new": "E   ValueError"}))
+    assert (got["state"], got["why"], got["unclear"], got["passed"]) == ("not_run", "before", ["t::new"], 1)
+    states.pop()
+    for error, why in ((TimeoutError(), "timeout"), (CapacityError(), "unavailable"), (OverflowError(), "too_big"), (RuntimeError("x"), "unavailable"), (FileNotFoundError("docker"), "unavailable")):
+        assert check(error) == {"state": "not_run", "why": why}
+    assert check(TestReport(5, ""))["why"] == "no_tests" and check(TestReport(5, ""))["removed"]
+    assert check(changed=("workspace/readme.md",)) == {"state": "not_run", "why": "no_tests"}
+
+    # The state before the change runs once, also for a second step.
+    ran.clear()
+    check(good)
+    (home / "workspace/shop/tests/test_a.py").write_text("newer", encoding="utf-8")
+    reports[:] = [good]
+    checks.check_tests("image", home=home, seed=seed, changed=("workspace/shop/tests/test_a.py",), cancelled=threading.Event())
+    assert ran == [False, True, False]
+
+
+def test_only_the_test_tool_takes_a_whole_area(monkeypatch):
+    from vassilflow.sandbox import project_tools as project
+
+    monkeypatch.setattr(project, "get_thread_data", lambda runtime: _THREAD_DATA)
+    monkeypatch.setattr(project, "validate_local_tool_path", lambda *args, **kwargs: None)
+
+    class PastTheGuard(Exception):
+        pass
+
+    def paths():
+        raise PastTheGuard
+
+    monkeypatch.setattr(project, "get_paths", paths)
+    with pytest.raises(PastTheGuard):
+        project._prepare(None, None, "/mnt/user-data/workspace", export=False, allow_area=True)
+    # Publishing to the desktop and exporting still need a folder of their own.
+    for export in (True, False):
+        with pytest.raises(PermissionError):
+            project._prepare(None, None, "/mnt/user-data/workspace", export=export)
+    with pytest.raises(PermissionError):
+        project._prepare(None, None, "/mnt/user-data/uploads", export=False, allow_area=True)
+
+
+class _FakeProgram:
+    """Stands for the program in its container, behind the proxy."""
+
+    def __init__(self):
+        self.asked: list[tuple] = []
+
+    def request(self, method, target, headers=(), body=b""):
+        from vassilflow.sandbox.project_browser import Response
+
+        self.asked.append((method, target, dict(headers), body))
+        if target == "/down":
+            raise ConnectionError
+        return Response(303, [("Location", "/next"), ("Set-Cookie", "a=1"), ("Set-Cookie", "b=2"), ("Transfer-Encoding", "chunked"), ("Content-Type", "text/html")], b"moved")
+
+
+def test_the_browsers_only_way_out_is_the_program():
+    import socket
+
+    from vassilflow.sandbox import project_browser as browser
+
+    program = _FakeProgram()
+    with browser._proxy(program) as port:
+
+        def ask(request: str) -> bytes:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+                connection.sendall(request.replace("\n", "\r\n").encode())
+                connection.shutdown(socket.SHUT_WR)
+                return b"".join(iter(lambda: connection.recv(4096), b""))
+
+        # Another machine, another port of this one, a tunnel, and a request to the proxy itself.
+        for line in (
+            "GET http://example.com/",
+            "GET http://localhost:2026/",
+            "GET http://127.0.0.1:8000/",
+            "GET http://localhost:8000@example.com/",
+            "GET https://localhost:8000/",
+            "CONNECT example.com:443",
+            "CONNECT localhost:8000",
+            "GET /etc/passwd",
+        ):
+            assert ask(f"{line} HTTP/1.1\nHost: localhost:8000\n\n") == b"", line
+        assert program.asked == []
+        got = ask("POST http://localhost:8000/login?x=1 HTTP/1.1\nHost: localhost:8000\nCookie: a=1\nProxy-Connection: keep-alive\nContent-Length: 2\nConnection: close\n\nhi").decode()
+        assert got.startswith("HTTP/1.1 303") and "Set-Cookie: a=1\r\nSet-Cookie: b=2" in got and "chunked" not in got and got.endswith("moved")
+        method, target, headers, body = program.asked[0]
+        assert (method, target, headers["Cookie"], body) == ("POST", "/login?x=1", "a=1", b"hi")
+        # An answer of the proxy itself would count as one of the program.
+        assert ask("GET http://localhost:8000/down HTTP/1.1\nHost: x\nConnection: close\n\n") == b""
+        assert ask("POST http://localhost:8000/ HTTP/1.1\nHost: x\nContent-Length: 999999999\n\n").startswith(b"HTTP/1.1 413")
+
+
+def test_the_host_believes_nothing_that_a_container_sends():
+    import struct
+
+    from vassilflow.sandbox import project_browser as browser
+
+    def frame(head, body=b""):
+        data = json.dumps(head).encode()
+        return struct.pack(">II", len(data), len(body)) + data + body
+
+    def program(*frames):
+        started = browser._Program(SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(b"".join(frames))))
+        started.start(b"zip", "app:app")
+        return started
+
+    with pytest.raises(browser.ProgramError) as failed:
+        program(frame({"ready": False, "ended": True, "log": "NameError: x"}))
+    assert failed.value.log == "NameError: x"
+    # A program that is only slow has no error to name.
+    with pytest.raises(TimeoutError):
+        program(frame({"ready": False, "ended": False, "log": "INFO: waiting"}))
+    deep = b"[" * 100_000
+    for bad in (b"", struct.pack(">II", 2**31, 0), struct.pack(">II", 2, 2**31) + b"{}", frame(["ready"]), struct.pack(">II", len(deep), 0) + deep):
+        with pytest.raises(ConnectionError):
+            program(bad)
+    # An answer that nobody asked for is dropped, and the end of the container ends every question.
+    with pytest.raises(ConnectionError):
+        program(frame({"ready": True}), frame({"id": 77, "status": 200, "headers": []})).request("GET", "/")
+    with pytest.raises(ConnectionError):
+        program(frame({"ready": True}), frame({"id": {}})).request("GET", "/")
+
+
+def test_a_container_that_never_comes_up_ends_too(monkeypatch):
+    import subprocess
+    import sys
+
+    from vassilflow.sandbox import project_browser as browser
+    from vassilflow.sandbox import project_runner as runner
+
+    stopped = []
+
+    def stop(*args):
+        # A busy Docker. What the run said has to get through all the same.
+        stopped.append(args)
+        raise subprocess.TimeoutExpired("docker", 10)
+
+    monkeypatch.setattr(runner, "_stop", stop)
+    monkeypatch.setattr(browser, "_docker_env", lambda: dict(os.environ))
+    monkeypatch.setattr(browser, "_TIMEOUT", -15)
+    monkeypatch.setattr(browser, "_command", lambda *args, **kwargs: [sys.executable, "-c", "import time; time.sleep(60)"])
+    with pytest.raises(RuntimeError), browser._program("image", b"zip", "app:app", threading.Event()):
+        pass
+    assert len(stopped) == 1
+
+
+def test_no_path_leads_the_browser_away_from_the_program():
+    from vassilflow.sandbox.project_browser import ORIGIN, _address, _inside, _page_of
+
+    for path in ("file:///C:/Windows/win.ini", "/file://server/share/x", "//server/share", "http://127.0.0.1:2026/", "\\\\server\\share", f"{ORIGIN}//server/x", f"{ORIGIN}@example.com/", "javascript:alert(1)", ""):
+        assert _address(path).startswith(f"{ORIGIN}/") and _inside(_address(path)), path
+    assert _address("/orders?status=open&page=2#top") == f"{ORIGIN}/orders?status=open&page=2#top"
+    assert _page_of(_address("/đơn hàng.html")) == "/%C4%91%C6%A1n%20h%C3%A0ng.html" and _address("/a%20b") == f"{ORIGIN}/a%20b"
+    for url in ("file:///C:/Windows/win.ini", "http://localhost:80001/", "http://example.com/"):
+        assert not _inside(url)
+
+
+def test_pages_that_crash_are_opened_and_silence_is_no_answer(monkeypatch):
+    from contextlib import contextmanager
+
+    from vassilflow.sandbox import project_browser as browser
+
+    answers, opened = {}, []
+
+    class Program:
+        ended = False
+
+        def request(self, method, target, headers=(), body=b""):
+            if target not in answers:
+                raise ConnectionError
+            status, kind = answers[target]
+            return browser.Response(status, [("Content-Type", kind)], b"")
+
+        def log(self):
+            return "log"
+
+    class Page:
+        async def close(self):
+            pass
+
+    class Context:
+        async def new_page(self):
+            return Page()
+
+    async def open_page(page, visit, path):
+        opened.append(path)
+        visit.links = [f"{browser.ORIGIN}/linked"]
+        return True
+
+    @contextmanager
+    def program(*args):
+        yield Program()
+
+    @contextmanager
+    def proxy(program):
+        yield 1
+
+    monkeypatch.setattr(browser, "_program", program)
+    monkeypatch.setattr(browser, "_proxy", proxy)
+    monkeypatch.setattr(browser, "_watch", lambda page, visit: None)
+    monkeypatch.setattr(browser, "_open", open_page)
+    monkeypatch.setattr(browser, "_run_browser", lambda channel, port, cancelled, use, started: asyncio.run(use(Context())))
+
+    def visit(pages, **more):
+        opened.clear()
+        return list(browser.open_pages("image", b"", "app:app", pages, limit=6, channel="chrome", cancelled=threading.Event(), **more)[0])
+
+    answers.update({"/": (200, "text/html"), "/api": (200, "application/json"), "/gone": (404, "text/html"), "/orders": (500, "text/plain"), "/more": (200, "text/html; charset=utf-8")})
+    assert visit(["/", "/api", "/gone", "/more", "/orders", "/silent"]) == ["/", "/orders", "/more", "/linked"] == opened
+    assert visit(["/orders"], follow=False) == ["/orders"]
+    assert visit(["/api"]) == []
+    with pytest.raises(TimeoutError):
+        visit(["/silent", "/api"])
+    Program.ended = True
+    with pytest.raises(TimeoutError):
+        visit(["/"])
+
+
+def test_the_page_browser_gets_a_sandbox_and_no_network(monkeypatch):
+    """The switches, as far as a machine without the browser can tell; the live test below looks at the wire."""
+    pytest.importorskip("playwright")
+    import playwright.async_api as api
+
+    from vassilflow.sandbox import project_browser as browser
+
+    asked = {}
+
+    class Fake:
+        def __getattr__(self, name):
+            async def call(*args, **kwargs):
+                asked[name] = kwargs or args
+                return self
+
+            return call
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        chromium = property(lambda self: self)
+
+        def set_default_timeout(self, value):
+            pass
+
+    monkeypatch.setattr(api, "async_playwright", Fake)
+
+    async def use(context):
+        return "used"
+
+    assert browser._run_browser("chrome", 1234, threading.Event(), use) == "used"
+    launch, context = asked["launch"], asked["new_context"]
+    assert launch["chromium_sandbox"] is True and launch["headless"] is True and launch["proxy"] == {"server": "http://127.0.0.1:1234", "bypass": "<-loopback>"}
+    assert {"--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"} <= set(launch["args"])
+    assert context["service_workers"] == "block" and context["accept_downloads"] is False and "RTCPeerConnection" in asked["add_init_script"][0]
+    handlers, visit = {}, browser.Visit()
+    browser._watch(SimpleNamespace(on=lambda name, handler: handlers.update({name: handler})), visit)
+    for name, message in (("ReferenceError", "RTCPeerConnection is not defined"), ("ReferenceError", "total is not defined")):
+        handlers["pageerror"](SimpleNamespace(name=name, message=message))
+    assert visit.errors == ["ReferenceError: total is not defined"] and len(visit.notes) == 1
+    for path, failure in (("/slow", "net::ERR_EMPTY_RESPONSE"), ("/left", "net::ERR_ABORTED")):
+        handlers["requestfailed"](SimpleNamespace(method="GET", url=browser.ORIGIN + path, failure=failure))
+    handlers["requestfailed"](SimpleNamespace(method="GET", url="https://cdn.example/x.js", failure="net::ERR_EMPTY_RESPONSE"))
+    assert visit.lost == ["GET /slow got no answer"]
+
+
+_FASTAPI = "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/')\ndef a(): ...\n@app.get('/orders')\ndef b(): ...\n@app.get('/orders/{key}')\ndef c(): ...\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "changed", "entry", "found"),
+    [
+        ({"shop/app/main.py": _FASTAPI, "shop/tests/test_a.py": ""}, "shop/app/main.py", None, ("workspace/shop", "app.main:app", ("/", "/orders"))),
+        # Without tests the imports tell where the program runs.
+        ({"shop/app/main.py": "from app.db import x\n" + _FASTAPI, "shop/app/db.py": ""}, "shop/app/db.py", None, ("workspace/shop", "app.main:app", ("/", "/orders"))),
+        ({"shop/app/__init__.py": "", "shop/app/main.py": _FASTAPI}, "shop/app/main.py", None, ("workspace/shop", "app.main:app", ("/", "/orders"))),
+        ({"main.py": _FASTAPI}, "main.py", None, ("workspace", "main:app", ("/", "/orders"))),
+        ({"shop/web.py": "from fastapi import FastAPI\ndef create_app():\n    return FastAPI()\n"}, "shop/web.py", None, ("workspace/shop", "web:create_app", ("/",))),
+        # Two programs: only the owner can say which one.
+        ({"shop/one.py": _FASTAPI, "shop/two.py": _FASTAPI}, "shop/one.py", None, None),
+        ({"shop/one.py": _FASTAPI, "shop/two.py": _FASTAPI}, "shop/one.py", "two:app", ("workspace/shop", "two:app", ("/", "/orders"))),
+        ({"shop/back/app/main.py": _FASTAPI, "shop/x.py": ""}, "shop/x.py", "app.main:app", ("workspace/shop/back", "app.main:app", ("/", "/orders"))),
+        ({"site/index.html": "<p>", "site/more/b.html": "<p>"}, "site/more/b.html", None, ("workspace/site", "static", ("/index.html", "/more/b.html"))),
+        # A build makes the page, a template is not one yet, and a gone entry fits nothing.
+        ({"site/index.html": "<p>", "site/package.json": "{}"}, "site/index.html", None, None),
+        ({"site/templates/index.html": "<p>{{ name }}</p>"}, "site/templates/index.html", None, None),
+        ({"shop/main.py": _FASTAPI}, "shop/main.py", "gone:app", None),
+        ({"notes.md": ""}, "notes.md", None, None),
+    ],
+)
+def test_the_host_finds_the_program_of_a_change(tmp_path, files, changed, entry, found):
+    from vassilflow.sandbox.project_checks import find_site
+
+    for name, text in files.items():
+        (tmp_path / "home/workspace" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "home/workspace" / name).write_text(text, encoding="utf-8")
+    site = find_site(tmp_path / "home", tmp_path / "seed", [f"workspace/{changed}"], entry)
+    assert (site and (site.folder, site.entry, site.pages)) == found
+
+
+def test_the_host_blames_a_change_only_for_page_errors_that_it_brought(tmp_path, monkeypatch):
+    from vassilflow.sandbox import project_checks as checks
+    from vassilflow.sandbox.project_browser import BrowserUnavailableError, ProgramError, Visit
+    from vassilflow.sandbox.project_runner import CapacityError
+
+    home, seed = tmp_path / "home", tmp_path / "seed"
+    for root in (home, seed):
+        (root / "workspace/shop").mkdir(parents=True)
+        (root / "workspace/shop/main.py").write_text(_FASTAPI + f"# {root.name}", encoding="utf-8")
+    answers: dict[str, list] = {}
+    logs = ["RuntimeError: no table"]
+
+    asked: list[tuple] = []
+
+    def open_pages(image, snapshot, entry, pages, *, limit, follow, **kwargs):
+        asked.append((tuple(pages), limit, follow))
+        text = zipfile.ZipFile(io.BytesIO(snapshot)).read("main.py").decode()
+        answer = answers["seed" if text.endswith("seed") else "home"].pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, logs[-1]
+
+    monkeypatch.setattr(checks, "open_pages", open_pages)
+    monkeypatch.setattr(checks, "browser_installed", lambda: True)
+
+    def check(home_runs, seed_runs=(), changed=("workspace/shop/main.py",), log=logs[0]):
+        logs.append(log)
+        answers.update(home=list(home_runs), seed=list(seed_runs))
+        got = checks.check_pages("image", home=home, seed=seed, changed=changed, entry=None, browser="chrome", cancelled=threading.Event())
+        assert not answers["home"] and not answers["seed"]
+        return got
+
+    good = {"/": Visit()}
+    bad = {"/": Visit(errors=["ReferenceError: x", "old"], problems=["GET /a returned 500"]), "/b": Visit()}
+    assert check([good]) == {"state": "passed", "opened": ["/"]}
+    got = check([bad, bad], [{"/": Visit(errors=["old"])}])
+    assert (got["state"], got["opened"], [(p["page"], p["text"]) for p in got["problems"]]) == ("failed", ["/", "/b"], [("/", "GET /a returned 500"), ("/", "ReferenceError: x")])
+    assert got["problems"][0]["proof"] == "RuntimeError: no table" and "proof" not in got["problems"][1]
+    assert got["old"] == [{"page": "/", "text": "old"}]
+    # Both later looks go to the pages with errors, whatever the older state links to.
+    assert asked[-3:] == [(("/", "/orders"), 6, True), (("/",), 1, False), (("/",), 1, False)]
+    # An error that shows once only is none.
+    assert check([bad, good], [])["state"] == "passed"
+    # Without a network a page that needs one breaks by itself; what the program answers still counts.
+    online = {"/": Visit(errors=["ReferenceError: Vue"], outside=["https://cdn.example/vue.js"])}
+    got = check([online, online], [good])
+    assert (got["state"], got["why"], got["outside"], got["unsure"]) == ("not_run", "outside", ["https://cdn.example/vue.js"], [{"page": "/", "text": "ReferenceError: Vue"}])
+    both = {"/": Visit(errors=["ReferenceError: Vue"], problems=["GET /app.js returned 404"], outside=["https://cdn.example/vue.js"])}
+    got = check([both, both], [good])
+    assert (got["state"], [p["text"] for p in got["problems"]]) == ("failed", ["GET /app.js returned 404"])
+    log = '  File "/usr/local/lib/python3.11/site-packages/starlette/templating.py", line 9, in x\nImportError: jinja2 must be installed to use Jinja2Templates'
+    crashed = {"/": Visit(problems=["GET / returned 500"])}
+    got = check([crashed, crashed], [good], log=log)
+    assert (got["state"], got["why"], got["detail"], len(got["unsure"])) == ("not_run", "missing_library", "jinja2", 1)
+    for log, why in (("httpx.ConnectError: All connection attempts failed", "outside"), ("ConnectionRefusedError: [Errno 111] Connection refused", "outside")):
+        assert check([crashed, crashed], [good], log=log)["why"] == why
+    # An old state that hangs proves nothing against the new one.
+    assert check([crashed, crashed], [TimeoutError()])["why"] == "before"
+    # An answer that was too slow for the check is no crash, and what follows from it no error of the page.
+    slow = {"/": Visit(errors=["TypeError: rows is undefined"], lost=["GET /api/rows got no answer"])}
+    got = check([slow, slow], [good])
+    assert (got["state"], got["why"], got["detail"]) == ("not_run", "timeout", "GET /api/rows got no answer")
+    # A program without pages has nothing to open.
+    assert check([{}]) is None and check([], changed=("outputs/notes.md",)) is None
+
+    crash = ProgramError("Traceback\nKeyError: 'SMTP_HOST'")
+    # A start can fail once because the machine is busy.
+    assert check([crash, good])["state"] == "passed"
+    assert check([crash, crash], [good])["problems"][0]["text"] == "KeyError: 'SMTP_HOST'"
+    assert check([crash, crash], [crash]) == {"state": "not_run", "why": "no_start", "detail": "KeyError: 'SMTP_HOST'"}
+    assert check([ProgramError("ModuleNotFoundError: No module named 'redis'")] * 2)["why"] == "missing_library"
+    for error, why in ((TimeoutError(), "timeout"), (CapacityError(), "unavailable"), (BrowserUnavailableError("x"), "unavailable"), (OverflowError(), "too_big"), (KeyError("x"), "unavailable")):
+        assert check([error]) == {"state": "not_run", "why": why}
+    no_table = "sqlite3.OperationalError: no such table: orders"
+    assert check([crashed, crashed], [good], log=no_table)["state"] == "failed"
+    # A new program has no earlier state: only an error of the code itself is its own fault.
+    (seed / "workspace/shop/main.py").unlink()
+    assert check([crash, crash])["why"] == "no_start" and check([ProgramError("SyntaxError: invalid syntax")] * 2)["state"] == "failed"
+    assert check([crashed, crashed], log=no_table)["why"] == "no_tables" and check([crashed, crashed])["state"] == "failed"
+
+
+def test_scripts_are_read_when_nobody_knows_how_the_program_starts(tmp_path, monkeypatch):
+    from vassilflow.sandbox import project_checks as checks
+
+    home, seed = tmp_path / "home", tmp_path / "seed"
+    page = '<script>old()</script><script src="a.js">x</script><script type="module">import a</script><script type="application/json">{}</script><script>{{ data }}</script>'
+    for root, extra in ((home, "<script>new(</script>"), (seed, "")):
+        (root / "workspace").mkdir(parents=True)
+        (root / "workspace/pages.py").write_text(f"PAGE = {page + extra!r}\nFILLED = '<script>let a = %s;</script>'\n", encoding="utf-8")
+    read = []
+
+    def script_errors(scripts, **kwargs):
+        read.extend(scripts)
+        return ["SyntaxError: x" for _ in scripts]
+
+    monkeypatch.setattr(checks, "script_errors", script_errors)
+    monkeypatch.setattr(checks, "browser_installed", lambda: True)
+
+    def check(changed):
+        return checks.check_pages("image", home=home, seed=seed, changed=[changed], entry=None, browser="chrome", cancelled=threading.Event())
+
+    assert check("workspace/pages.py") == {"state": "failed", "opened": [], "problems": [{"page": "workspace/pages.py", "text": "SyntaxError: x"}]}
+    assert read == ["new("]
+    (home / "workspace/pages.py").write_text((seed / "workspace/pages.py").read_text(encoding="utf-8"), encoding="utf-8")
+    assert check("workspace/pages.py") == {"state": "not_run", "why": "no_entry"}
+
+
+@pytest.mark.asyncio
+async def test_an_agent_uses_the_pages_of_its_project_like_a_person(tmp_path, monkeypatch):
+    from vassilflow.config import paths as paths_module
+    from vassilflow.config.project_checks_config import ProjectChecksConfig
+    from vassilflow.runtime.context_keys import PROJECT_CHECKS_CONTEXT_KEY, PROJECT_TEST_CONTEXT_KEY
+    from vassilflow.sandbox import project_page_tool as pages
+    from vassilflow.sandbox import project_tools as project
+    from vassilflow.sandbox.local.local_sandbox import PathMapping
+    from vassilflow.sandbox.project_browser import ProgramError, Trial, Visit
+
+    def config(browser):
+        checks = ProjectChecksConfig.model_validate({"environments": [{"name": "Python", "image_id": "sha256:" + "d" * 64}], "browser": browser})
+        return SimpleNamespace(sandbox=SimpleNamespace(use="vassilflow.sandbox.local:LocalSandboxProvider"), project_checks=checks)
+
+    monkeypatch.delenv("VASSILFLOW_PROJECT_TEST_RUNNERS", raising=False)
+    monkeypatch.setattr(pages, "browser_installed", lambda: True)
+    context = {"thread_id": "t1", PROJECT_TEST_CONTEXT_KEY: "p1", PROJECT_CHECKS_CONTEXT_KEY: {"project_id": "p1", "environment": "Python", "entry": None}}
+    assert project.project_tools(context, "u1", config("chrome")) == [project.run_project_tests, pages.try_project_page]
+    assert project.project_tools(context, "u1", config(None)) == [project.run_project_tests]
+    assert project.project_tools({**context, PROJECT_CHECKS_CONTEXT_KEY: None}, "u1", config("chrome")) == []
+    monkeypatch.setattr(pages, "browser_installed", lambda: False)
+    assert project.project_tools(context, "u1", config("chrome")) == [project.run_project_tests]
+    monkeypatch.setattr(pages, "browser_installed", lambda: True)
+
+    home = paths_module.Paths(tmp_path)
+    user_data = home.sandbox_user_data_dir("t1", user_id="u1")
+    for area in ("workspace", "outputs", "uploads"):
+        (user_data / area).mkdir(parents=True)
+    (user_data / "workspace/shop/app").mkdir(parents=True)
+    (user_data / "workspace/shop/app/__init__.py").write_text("", encoding="utf-8")
+    (user_data / "workspace/shop/app/main.py").write_text(_FASTAPI, encoding="utf-8")
+    sandbox = LocalSandbox("local:u1:t1", [PathMapping(f"/mnt/user-data/{area}", str(user_data / area)) for area in ("workspace", "outputs", "uploads")])
+    thread_data = {f"{area}_path": str(user_data / area) for area in ("workspace", "outputs", "uploads")}
+
+    async def ready(runtime):
+        return sandbox
+
+    monkeypatch.setattr(pages, "ensure_sandbox_initialized_async", ready)
+    for module in (pages, project):
+        monkeypatch.setattr(module, "get_paths", lambda: home)
+        monkeypatch.setattr(module, "resolve_runtime_user_id", lambda runtime: "u1")
+    ran = []
+
+    def try_steps(image, snapshot, entry, steps, **kwargs):
+        ran.append((image, sorted(zipfile.ZipFile(io.BytesIO(snapshot)).namelist()), entry, [str(step) for step in steps], kwargs["channel"]))
+        if entry == "broken:app":
+            raise ProgramError("NameError: name 'x' is not defined")
+        visit = Visit(errors=["TypeError: total is undefined"], outside=["https://example.com/"])
+        return Trial(visit, ['open "/"'], 'click "Pay": nothing visible', "/", "Shop", "Total 5", ['button "Pay" (disabled)'], b"png")
+
+    monkeypatch.setattr(pages, "try_steps", try_steps)
+    runtime = SimpleNamespace(state={"thread_data": thread_data}, context={**context, "app_config": config("chrome")}, tool_call_id="c1")
+    steps = [pages.PageStep(action="open", target="/"), pages.PageStep(action="click", target="Pay"), pages.PageStep(action="wait", value="Paid")]
+
+    async def use(path="/mnt/user-data/workspace", **more):
+        return await pages.try_project_page.coroutine(runtime=runtime, path=path, **{"steps": steps, **more})
+
+    result = await use()
+    # The program below the folder is found, and runs from where its imports work.
+    assert ran == [("sha256:" + "d" * 64, ["app/__init__.py", "app/main.py"], "app.main:app", ['open "/"', 'click "Pay"', 'wait "Paid"'], "chrome")]
+    assert result.status == "error"
+    for text in ("in /mnt/user-data/workspace/shop", "FAILED at click", "1 later steps", "TypeError: total is undefined", "https://example.com/", "Total 5", 'button "Pay" (disabled)'):
+        assert text in result.content
+    shots = list((user_data / "outputs/.tool-results").glob("page-*.png"))
+    assert len(shots) == 1 and shots[0].name in result.content and str(tmp_path) not in result.content
+    # A screenshot is no work of the agent.
+    from vassilflow.harness_search.evidence import changed_files
+
+    (tmp_path / "empty").mkdir()
+    assert not any("page-" in rel for rel in changed_files(tmp_path / "empty", user_data))
+
+    for more, words in (
+        ({"start": "app.other:app"}, "Could not tell which program"),
+        ({"start": "rm -rf"}, "start must be"),
+        ({"steps": []}, "Give 1 to 20 steps"),
+        ({"steps": steps * 7}, "Give 1 to 20 steps"),
+        ({"path": "/mnt/user-data/uploads"}, "Access denied"),
+        ({"path": "/mnt/user-data/workspace/none"}, "missing or empty"),
+    ):
+        assert words in (await use(**more)).content
+    assert len(ran) == 1
+    (user_data / "workspace/broken.py").write_text("app = x", encoding="utf-8")
+    assert "NameError" in (await use(start="broken:app")).content
+    # The tool checks the grant itself.
+    runtime.context[PROJECT_CHECKS_CONTEXT_KEY] = None
+    assert "No project grant" in (await use()).content
+
+
+@pytest.mark.skipif(
+    os.environ.get("VASSILFLOW_RUN_LIVE_TESTS") != "1" or not os.environ.get("VASSILFLOW_PAGE_TEST_IMAGE"), reason="Live test: set VASSILFLOW_RUN_LIVE_TESTS=1 and VASSILFLOW_PAGE_TEST_IMAGE to a local image ID; needs Docker and Chrome"
+)
+@pytest.mark.parametrize("peers", [False, True])
+def test_live_nothing_of_a_page_reaches_a_listener_on_this_machine(tmp_path, monkeypatch, peers):
+    """Looks at real sockets, because a new browser version can drop a switch in silence."""
+    import socket
+    import time
+
+    from vassilflow.sandbox import project_browser as browser
+
+    if peers:
+        # The switches alone have to hold too.
+        monkeypatch.setattr(browser, "_NO_PEERS", "0")
+    reached: list[str] = []
+    with socket.create_server(("127.0.0.1", 0)) as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.bind(("127.0.0.1", 0))
+
+        def listen(name, receive):
+            while True:
+                try:
+                    receive()
+                except OSError:
+                    return
+                reached.append(name)
+
+        for name, receive in (("tcp", lambda: tcp.accept()[0].close()), ("udp", lambda: udp.recv(100))):
+            threading.Thread(target=listen, args=(name, receive), daemon=True).start()
+        socket.create_connection(tcp.getsockname()).close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"x", udp.getsockname())
+        until = time.monotonic() + 5
+        while len(reached) < 2 and time.monotonic() < until:
+            time.sleep(0.05)
+        assert sorted(reached) == ["tcp", "udp"]
+        reached.clear()
+        page = """<p id=o>wait</p><script>
+        const T = 'http://127.0.0.1:@tcp@/', jobs = [fetch(T, {mode: 'no-cors'}).then(() => 'open', () => 'shut')];
+        jobs.push(new Promise((done) => { const s = new WebSocket(T.replace('http', 'ws')); s.onopen = () => done('open'); s.onerror = () => done('shut'); }));
+        navigator.sendBeacon(T, 'x');
+        if (window.RTCPeerConnection) jobs.push(new Promise((done) => {
+          const p = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:@udp@'}]});
+          p.createDataChannel('x'); p.createOffer().then((o) => p.setLocalDescription(o)); setTimeout(() => done('tried'), 3000);
+        }));
+        Promise.all(jobs).then((r) => { document.getElementById('o').innerText = 'DONE ' + r.join(); });
+        </script>""".replace("@tcp@", str(tcp.getsockname()[1])).replace("@udp@", str(udp.getsockname()[1]))
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr("index.html", page)
+        image, cancelled = os.environ["VASSILFLOW_PAGE_TEST_IMAGE"], threading.Event()
+        steps = [browser.Step("open", "/"), browser.Step("wait", value="DONE")]
+        trial = browser.try_steps(image, stream.getvalue(), "static", steps, channel="chrome", cancelled=cancelled)
+        # Neither an agent's step nor a link may lead to a file of this machine, or to another program on it.
+        secret = tmp_path / "secret.txt"
+        secret.write_text("NOT FOR PAGES", encoding="utf-8")
+        away = [f"{secret.as_uri()}", f"http://127.0.0.1:{tcp.getsockname()[1]}/"]
+        tried = [browser.try_steps(image, stream.getvalue(), "static", [browser.Step("open", target)], channel="chrome", cancelled=cancelled) for target in away] if peers else []
+        links = "".join(f'<a href="/{target}">x</a><a href="{target}">y</a>' for target in away)
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr("index.html", f"<p>links</p>{links}")
+        visits, _ = browser.open_pages(image, stream.getvalue(), "static", ["/index.html"], limit=6, channel="chrome", cancelled=cancelled)
+    assert trial.failed is None and "open" not in trial.text and ("tried" in trial.text) is peers
+    assert not any("NOT FOR PAGES" in other.text or other.page.startswith(("file:", "http:")) for other in tried)
+    assert list(visits) == ["/index.html"]
+    assert reached == []
 
 
 def test_pytest_runner_limits_and_local_only_command(tmp_path):

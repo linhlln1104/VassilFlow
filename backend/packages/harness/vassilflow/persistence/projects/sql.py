@@ -133,8 +133,10 @@ class ProjectRepository:
         expected_instructions: str | None = None,
         presentation: dict | None = None,
         data_policy: Literal["any", "local_only"] | None = None,
+        checks: dict | None = None,
         user_id: str | None | _AutoSentinel = AUTO,
     ) -> dict | None:
+        """Change the given fields; an empty ``checks`` switches them off."""
         resolved_user_id = resolve_user_id(user_id, method_name="ProjectRepository.patch")
         check_instructions = instructions is not None and expected_instructions is not None
         async with self._sf() as session:
@@ -153,6 +155,8 @@ class ProjectRepository:
                 row.presentation = presentation
             if data_policy is not None:
                 row.data_policy = None if data_policy == "any" else data_policy
+            if checks is not None:
+                row.checks = checks or None
             await session.commit()
             await session.refresh(row)
             return self._row_to_dict(row)

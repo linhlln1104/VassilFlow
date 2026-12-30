@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import os
+import stat
 import tempfile
 from codecs import BOM_UTF16_BE, BOM_UTF16_LE, getincrementaldecoder
 from pathlib import Path
@@ -107,6 +108,37 @@ def is_sensitive_workspace_path(path: str) -> bool:
         if any(fnmatch.fnmatch(part, pattern) for part in parts):
             return True
     return False
+
+
+def list_workspace_files(
+    roots: list[WorkspaceRoot],
+    *,
+    limit: int,
+    extra_excluded_dir_names: frozenset[str] | None = None,
+) -> tuple[list[dict[str, object]], bool]:
+    """Name, size and time of the files below ``roots``, and whether ``limit`` cut the list.
+
+    Unlike a change scan it reads no contents, and it keeps ``build`` and
+    ``dist``: a person who looks for a result expects to find it there.
+    """
+    excluded = (EXCLUDED_DIR_NAMES - {"build", "dist"}) | (extra_excluded_dir_names or frozenset())
+    files: list[dict[str, object]] = []
+    for root in roots:
+        for dirpath, dirnames, filenames in os.walk(root.host_path, followlinks=False):
+            folder = Path(dirpath)
+            dirnames[:] = [name for name in sorted(dirnames) if name not in excluded and not (folder / name).is_symlink()]
+            for filename in sorted(filenames):
+                host_file = folder / filename
+                try:
+                    info = host_file.lstat()
+                except OSError:
+                    continue  # an agent can delete it between the listing and this line
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                if len(files) >= limit:
+                    return files, True
+                files.append({"path": f"{root.virtual_prefix}/{host_file.relative_to(root.host_path).as_posix()}", "size": info.st_size, "modified": info.st_mtime})
+    return files, False
 
 
 def scan_workspace_roots(

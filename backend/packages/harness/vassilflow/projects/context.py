@@ -48,6 +48,12 @@ PROJECT_CONTEXT_MESSAGE_ID_PREFIX = "__vassilflow_project_context__"
 _PROJECT_CONTEXT_PRODUCER_KIND = "dynamic_context_project"
 
 
+def pinned_checks(project: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What a run may know of an active project's switched-on checks; it names its project, so it opens no other."""
+    checks = project.get("checks")
+    return {**checks, "project_id": project["id"]} if isinstance(checks, dict) and checks and project.get("status") == "active" else None
+
+
 async def resolve_project_context(thread_store: Any, project_repo: Any, thread_id: str, document_repo: Any = None, *, allow_missing_thread: bool = False) -> dict[str, Any] | None:
     """Resolve the pinned project snapshot for *thread_id*, or ``None``.
 
@@ -95,6 +101,8 @@ async def resolve_project_context(thread_store: Any, project_repo: Any, thread_i
             "name": str(row.get("name") or ""),
             "instructions": str(row.get("instructions") or ""),
         }
+        if checks := pinned_checks(row):
+            snapshot["checks"] = checks
         from vassilflow.projects.memory import memory_state
         from vassilflow.projects.rules import DISMISSED_RULE_PROPOSALS, RULE_PROPOSALS, RULE_VERSIONS, thread_version
 
