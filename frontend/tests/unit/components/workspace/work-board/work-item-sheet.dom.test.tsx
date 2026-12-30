@@ -31,6 +31,12 @@ rs.mock("@/core/work-board/hooks", () => {
 
 rs.mock("@/core/work-board/api", () => ({ deleteWorkItem: mocks.remove }));
 
+rs.mock("@/core/models/hooks", () => ({
+  useModels: () => ({
+    models: [{ name: "small", display_name: "Small", provider: "OpenAI" }],
+  }),
+}));
+
 import { WorkItemSheet } from "@/components/workspace/work-board/work-item-sheet";
 import { I18nProvider } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
@@ -213,7 +219,9 @@ test("shows the new plan, the lead's question and what each model used", () => {
   expect(screen.getByText("small · 52K tokens")).toBeTruthy();
   expect(screen.getByText("The lead asks you")).toBeTruthy();
   expect(screen.getByText("Which footer text?")).toBeTruthy();
-  expect(screen.getByText("small · 1K tokens")).toBeTruthy();
+  // A subtask shows the display name of its model and who serves it.
+  expect(screen.getByText("Small · 1K tokens")).toBeTruthy();
+  expect(screen.getByText("OpenAI")).toBeTruthy();
 });
 
 test("opens the numbered attempts of a subtask with their reviews and sessions", () => {
