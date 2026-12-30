@@ -17,6 +17,10 @@ from vassilflow.utils.file_io import await_drained
 
 logger = logging.getLogger(__name__)
 
+# As the engine's connections to the same file. With the driver's 5 s, a busy
+# machine ends a whole run with "database is locked".
+SQLITE_BUSY_SECONDS = 30.0
+
 
 async def _rollback_or_close(conn: aiosqlite.Connection, cause: BaseException) -> None:
     """Never let another writer commit a transaction we could not roll back."""
@@ -98,6 +102,12 @@ class DrainedSqliteSaver(AsyncSqliteSaver):
         # Catching errors around super().aput() would be too late: its lock
         # would already be available for a different thread to commit.
         self.lock = _SQLiteSaverLock(conn)
+
+    @classmethod
+    @asynccontextmanager
+    async def from_conn_string(cls, conn_string: str) -> AsyncIterator[DrainedSqliteSaver]:
+        async with aiosqlite.connect(conn_string, timeout=SQLITE_BUSY_SECONDS) as conn:
+            yield cls(conn)
 
     async def aput(self, config: RunnableConfig, checkpoint: Checkpoint, metadata: CheckpointMetadata, new_versions: ChannelVersions) -> RunnableConfig:
         return await drain_sqlite_write(super().aput(config, checkpoint, metadata, new_versions))

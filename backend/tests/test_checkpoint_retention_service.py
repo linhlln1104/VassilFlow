@@ -24,7 +24,7 @@ from typing import Annotated, Any, TypedDict
 from uuid import uuid4
 
 import pytest
-from langchain_core.messages import AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langgraph.channels import DeltaChannel
 from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.memory import InMemorySaver
@@ -36,9 +36,12 @@ from app.gateway import checkpoint_retention
 from app.gateway.checkpoint_lineage import find_checkpoint_before_message
 from app.gateway.checkpoint_retention import (
     RetentionPolicy,
+    StepLink,
     _row_field,
     enforce_completed_run_retention,
+    enforce_run_boundary_retention,
     enforce_thread_retention,
+    run_boundaries,
 )
 from vassilflow.agents.thread_state import merge_message_writes
 from vassilflow.runtime.checkpoint_cache.base import make_history_key
@@ -1180,3 +1183,125 @@ async def test_persistent_subgraph_resume_head_survives_a_prune(saver_env: _Save
     assert resumed.checkpoint["channel_values"]["value"] == 11
     listed = {tuple_.checkpoint["id"] async for tuple_ in saver_env.saver.alist(_config(thread_id), limit=None)}
     assert child_head_id in listed
+
+
+# ---------------------------------------------------------------------------
+# Steps inside finished runs
+# ---------------------------------------------------------------------------
+
+_RUN_STEPS = 5
+
+
+class _StepsState(FullState):
+    count: int
+
+
+def _steps_graph(checkpointer: Any) -> Any:
+    """A run of several steps, each of which stores the whole conversation again."""
+
+    def step(state: dict[str, Any]) -> dict[str, Any]:
+        return {"messages": [AIMessage(content="step")], "count": state.get("count", 0) + 1}
+
+    builder = StateGraph(_StepsState)
+    builder.add_node("step", step)
+    builder.add_edge(START, "step")
+    builder.add_conditional_edges("step", lambda state: END if state["count"] % _RUN_STEPS == 0 else "step")
+    return builder.compile(checkpointer=checkpointer)
+
+
+async def _bases(graph: Any, config: dict[str, Any]) -> dict[str, str]:
+    """The checkpoint before every turn but the first, as branch and regenerate resolve it."""
+    head = await graph.aget_state(config)
+    humans = [message.id for message in head.values["messages"] if message.type == "human"]
+    accessor = SimpleNamespace(aget=graph.aget_state)
+    return {turn: (await find_checkpoint_before_message(accessor, head, turn, max_depth=None)).config["configurable"]["checkpoint_id"] for turn in humans[1:]}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("at_once", [100, 2])
+async def test_only_the_states_between_runs_stay(saver_env: _SaverEnv, monkeypatch: pytest.MonkeyPatch, at_once: int) -> None:
+    monkeypatch.setattr(checkpoint_retention, "_STEPS_AT_ONCE", at_once)
+    saver, graph, thread_id = saver_env.saver, _steps_graph(saver_env.saver), _thread_id()
+    config = _config(thread_id)
+    ends = []
+    for turn in range(3):
+        await graph.ainvoke({"messages": [HumanMessage(content="go", id=f"turn-{turn}")]}, config)
+        ends.append((await graph.aget_state(config)).config["configurable"]["checkpoint_id"])
+        # Its checkpoint is no replay base, so the state below it has to stay too.
+        await _append_duration_checkpoint(saver_env, thread_id, f"run-{turn}")
+    before, bases, listed = await graph.aget_state(config), await _bases(graph, config), await _listed_checkpoint_ids(saver_env, thread_id)
+
+    report = await enforce_run_boundary_retention(saver, thread_id)
+
+    left = await _listed_checkpoint_ids(saver_env, thread_id)
+    assert set(report.deleted_checkpoint_ids) == listed - left and len(left) == 7 and set(ends) <= left
+    # (a) latest resume, (b) explicit resume, (c) branch from an older turn, (d) no orphans
+    after = await graph.aget_state(config)
+    assert (after.config, after.values) == (before.config, before.values)
+    assert len((await graph.aget_state(_config_thread(thread_id, ends[0]))).values["messages"]) == _RUN_STEPS + 1
+    assert await _bases(graph, config) == bases == {"turn-1": ends[0], "turn-2": ends[1]}
+    assert [await _write_count(saver_env, thread_id, gone) for gone in report.deleted_checkpoint_ids] == [0] * len(report.deleted_checkpoint_ids)
+
+    # A second pass still knows the boundaries, also when the thread went on and forked.
+    assert (await enforce_run_boundary_retention(saver, thread_id)).deleted_checkpoint_ids == []
+    assert len((await graph.ainvoke({"messages": [HumanMessage(content="go", id="turn-3")]}, config))["messages"]) == 4 * (_RUN_STEPS + 1)
+    branch = await graph.ainvoke({"messages": [HumanMessage(content="other", id="other")]}, _config_thread(thread_id, ends[0]))
+    assert len(branch["messages"]) == 2 * (_RUN_STEPS + 1)
+    bases = await _bases(graph, config)
+    assert (await enforce_run_boundary_retention(saver, thread_id)).deleted_checkpoint_ids
+    assert await _bases(graph, config) == bases and set(ends) <= await _listed_checkpoint_ids(saver_env, thread_id)
+
+
+@pytest.mark.anyio
+async def test_a_failed_cut_leaves_the_chain_whole(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(checkpoint_retention, "_STEPS_AT_ONCE", 2)
+    async with _open_sqlite(tmp_path / "cut.sqlite") as saver:
+        graph, config = _steps_graph(saver), _config("cut")
+        for turn in range(2):
+            await graph.ainvoke({"messages": [HumanMessage(content="go", id=f"turn-{turn}")]}, config)
+        bases = await _bases(graph, config)
+        rows = len([1 async for _ in saver.alist(config)])
+        # The first cut fails halfway through its transaction, the next pass after its first cut.
+        await saver.conn.execute("CREATE TRIGGER broken BEFORE DELETE ON writes BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        await saver.conn.commit()
+        with pytest.raises(sqlite3.IntegrityError, match="disk full"):
+            await enforce_run_boundary_retention(saver, "cut")
+        assert len([1 async for _ in saver.alist(config)]) == rows and await _bases(graph, config) == bases
+        await saver.conn.execute("DROP TRIGGER broken")
+        await saver.conn.commit()
+        cut, calls = checkpoint_retention._cut_steps, []
+
+        async def once(*args: Any) -> None:
+            if calls:
+                raise RuntimeError("stopped")
+            calls.append(args)
+            await cut(*args)
+
+        monkeypatch.setattr(checkpoint_retention, "_cut_steps", once)
+        with pytest.raises(RuntimeError, match="stopped"):
+            await enforce_run_boundary_retention(saver, "cut")
+        assert len([1 async for _ in saver.alist(config)]) == rows - 2 and await _bases(graph, config) == bases
+        monkeypatch.setattr(checkpoint_retention, "_cut_steps", cut)
+        assert (await enforce_run_boundary_retention(saver, "cut")).deleted_checkpoint_ids
+        assert await _bases(graph, config) == bases
+
+
+@pytest.mark.anyio
+async def test_a_thread_with_subgraph_checkpoints_keeps_its_steps(saver_env: _SaverEnv) -> None:
+    graph, thread_id = _build_nested_graph(saver_env.saver), _thread_id()
+    await graph.ainvoke({"value": 10}, _config(thread_id))
+    listed = await _listed_checkpoint_ids(saver_env, thread_id)
+    assert (await enforce_run_boundary_retention(saver_env.saver, thread_id)).deleted_checkpoint_ids == []
+    assert await _listed_checkpoint_ids(saver_env, thread_id) == listed
+
+
+def test_run_boundaries_leave_a_thread_alone_that_they_cannot_read() -> None:
+    chain = {"a": StepLink(None, "input", -1), "b": StepLink("a", "loop", 0), "c": StepLink("b", "loop", 1), "d": StepLink("c", "loop", 2)}
+    assert run_boundaries(chain) == {"a": None, "d": "a"}
+    assert run_boundaries({}) == {}
+    # A state that somebody wrote in the middle of a run, and the one below it, stay.
+    assert run_boundaries({**chain, "c": StepLink("b", "update", 1)}) == {"a": None, "b": "a", "c": "b", "d": "c"}
+    for odd in (StepLink("gone", "loop", 1), StepLink("b", "loop", None), StepLink("b", "loop", 1, delta=True)):
+        assert run_boundaries({**chain, "c": odd}) is None
+    assert StepLink.of("", None) == StepLink(None, None, None)
+    assert StepLink.of("a", {"step": 3, "source": "loop", "vassilflow_checkpoint_channel_mode": "delta"}) == StepLink("a", "loop", 3, delta=True)

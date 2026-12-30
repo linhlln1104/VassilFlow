@@ -66,6 +66,20 @@ Measurement shape: per-thread rows + bytes per table, normalized by
    not affect the main line's walk, explicit resume, or head.
 2. **Trailing duration-only leaves** — a duration-only checkpoint no later run
    has forked from (`test_leaf_duration_checkpoint_deletion_is_safe`).
+3. **Steps inside finished runs, on the work board's own sessions** — a
+   checkpoint whose one child is the next `loop` step of the same run
+   (`test_only_the_states_between_runs_stay` in the service suite). It holds a
+   whole state in `full` mode, and the replay walk refuses it as a base because
+   work was still scheduled there. The checkpoint after it is grafted onto the
+   one before it in the same transaction, a bounded number of steps at a time.
+   Its writes rows are the committed results of a run that is over, so they go
+   too. What is lost is an explicit resume in the middle of a finished run
+   (protected set item 1), which no client of these sessions uses; chats are
+   not pruned this way. A missing parent or step number, a `delta` checkpoint or
+   a subgraph namespace leaves the whole thread as it is. A gap in the step
+   numbers marks a boundary once its `input` checkpoint is gone, and the state
+   below a checkpoint that was written between runs stays, because the walk
+   skips duration-only ones.
 
 New deletion proposals must add their shape as a test here: construct the
 chain, delete, then verify (a) latest resume, (b) explicit `checkpoint_id`

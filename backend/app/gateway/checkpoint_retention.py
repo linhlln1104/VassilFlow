@@ -1,6 +1,6 @@
 """Thread-level checkpoint retention enforcing the #4189 item 3 contract.
 
-Implements exactly the two deletion shapes proven safe by
+Implements exactly the three deletion shapes proven safe by
 ``docs/checkpoint-retention-contract.md`` and its executable suite
 (``tests/test_checkpoint_retention_contract.py``) — nothing else:
 
@@ -13,6 +13,13 @@ Implements exactly the two deletion shapes proven safe by
   superseded line's checkpoints may still be explicit resume targets a
   client holds (protected set item 1); ``RetentionPolicy.protect_checkpoint_ids``
   is the escape hatch until a TTL semantic is agreed for that item.
+- **Steps inside finished runs** *(the work board's own sessions only)* — in
+  ``full`` mode every step stores the whole conversation again. Once a run is
+  over, only the states between runs are addressable for branch and regenerate
+  (``checkpoint_lineage.has_pending_tasks``), so :func:`enforce_run_boundary_retention`
+  keeps those, takes the steps between them away and grafts the parent link in
+  the same transaction. It has its own rules; the rest of this text is about
+  the first two shapes.
 
 Everything on the resume head's ancestor chain — including duration-only
 chain links, which would need grafting before deletion — every explicitly
@@ -42,8 +49,10 @@ permanent ancestor.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections import defaultdict
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any
@@ -57,17 +66,25 @@ from app.gateway.checkpoint_lineage import (
     checkpoint_configurable,
     is_duration_only_checkpoint,
 )
+from vassilflow.runtime.checkpoint_mode import checkpoint_metadata_uses_delta
 from vassilflow.runtime.checkpointer.sqlite_saver import drain_sqlite_write, sqlite_checkpoint_writer
 
 __all__ = [
     "RetentionPolicy",
     "RetentionReport",
+    "StepLink",
     "enforce_completed_run_retention",
+    "enforce_run_boundary_retention",
     "enforce_thread_retention",
     "enforce_trailing_duration_retention",
+    "run_boundaries",
 ]
 
 logger = logging.getLogger(__name__)
+
+# Steps read or taken away while the saver's connection is held. All chats write
+# through that connection, and a step of a long session can be half a megabyte.
+_STEPS_AT_ONCE = 100
 
 
 @dataclass(frozen=True)
@@ -676,3 +693,198 @@ async def enforce_completed_run_retention(
             report.deleted_checkpoint_ids,
         )
     return report
+
+
+@dataclass(frozen=True, slots=True)
+class StepLink:
+    """What the choice of run boundaries needs to know about one checkpoint."""
+
+    parent: str | None
+    source: str | None
+    step: int | None
+    delta: bool = False
+
+    @classmethod
+    def of(cls, parent: str | None, metadata: Any) -> StepLink:
+        metadata = metadata if isinstance(metadata, dict) else {}
+        step = metadata.get("step")
+        return cls(parent=parent or None, source=metadata.get("source"), step=step if isinstance(step, int) else None, delta=checkpoint_metadata_uses_delta(metadata))
+
+
+def run_boundaries(links: Mapping[str, StepLink]) -> dict[str, str | None] | None:
+    """The checkpoints that a thread keeps when its runs are over, each with its parent among them.
+
+    Only a step that the graph itself took and went on from is left out: its one
+    child is the next ``loop`` step. That keeps the first and the newest
+    checkpoint, every fork and every end of a branch, the last state of each run,
+    and the state below one that was written between runs (a title, a goal, the
+    run durations, whose checkpoint is no replay base by itself).
+
+    An earlier pass took the ``input`` checkpoint after a boundary away, so a gap
+    in the step numbers marks that boundary from then on.
+
+    ``None`` leaves the whole thread alone: a parent or a step number is missing,
+    or a checkpoint of the ``delta`` mode needs the ones before it.
+    """
+    children: dict[str, list[StepLink]] = defaultdict(list)
+    for link in links.values():
+        if link.delta or link.step is None:
+            return None
+        if link.parent is not None:
+            if link.parent not in links:
+                return None
+            children[link.parent].append(link)
+
+    def inside(cp_id: str | None) -> bool:
+        if cp_id is None:
+            return False
+        link, after = links[cp_id], children[cp_id]
+        return link.parent is not None and link.source in ("input", "loop") and len(after) == 1 and after[0].source == "loop" and after[0].step == link.step + 1
+
+    kept: dict[str, str | None] = {}
+    for cp_id, link in links.items():
+        if inside(cp_id):
+            continue
+        parent = link.parent
+        while inside(parent):
+            parent = links[parent].parent
+        kept[cp_id] = parent
+    return kept
+
+
+def _cuts(links: Mapping[str, StepLink], kept: Mapping[str, str | None]) -> Iterator[tuple[str, str | None, list[str]]]:
+    """(checkpoint, its new parent, steps between them), a bounded number of steps at a time.
+
+    The newest steps go first, so the chain is whole after each cut. A pass that
+    ends halfway leaves one step more than needed, behind a gap like a boundary.
+    """
+    for cp_id, boundary in kept.items():
+        parent, steps = links[cp_id].parent, []
+        while parent != boundary:
+            steps.append(parent)
+            parent = links[parent].parent
+            if len(steps) == _STEPS_AT_ONCE:
+                yield cp_id, parent, steps
+                steps = []
+        if steps:
+            yield cp_id, boundary, steps
+
+
+async def _step_links(saver: Any, thread_id: str) -> dict[str, StepLink] | None:
+    """The thread's checkpoints without their state; None when a subgraph keeps checkpoints of its own there."""
+    if isinstance(saver, InMemorySaver):
+        spaces = saver.storage.get(thread_id, {})
+        if any(ns and rows for ns, rows in spaces.items()):
+            return None
+        return {cp_id: StepLink.of(parent, saver.serde.loads_typed(metadata)) for cp_id, (_checkpoint, metadata, parent) in spaces.get("", {}).items()}
+    links: dict[str, StepLink] = {}
+    if isinstance(saver, AsyncSqliteSaver):
+        await saver.setup()
+        async with saver.lock, saver.conn.execute("SELECT 1 FROM checkpoints WHERE thread_id = ? AND checkpoint_ns != '' LIMIT 1", (thread_id,)) as cursor:
+            if await cursor.fetchone() is not None:
+                return None
+        last = ""
+        while True:
+            # SQLite reads through the whole state to get to the metadata behind it.
+            async with (
+                saver.lock,
+                saver.conn.execute(
+                    "SELECT checkpoint_id, parent_checkpoint_id, metadata FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = '' AND checkpoint_id > ? ORDER BY checkpoint_id LIMIT ?",
+                    (thread_id, last, _STEPS_AT_ONCE),
+                ) as cursor,
+            ):
+                rows = await cursor.fetchall()
+            links |= {cp_id: StepLink.of(parent, json.loads(metadata) if metadata else None) for cp_id, parent, metadata in rows}
+            if len(rows) < _STEPS_AT_ONCE:
+                return links
+            last = rows[-1][0]
+    async with saver._cursor() as cursor:
+        await cursor.execute("SELECT checkpoint_ns, checkpoint_id, parent_checkpoint_id, metadata FROM checkpoints WHERE thread_id = %s", (thread_id,))
+        rows = await cursor.fetchall()
+    for row in rows:
+        if _row_field(row, "checkpoint_ns", 0):
+            return None
+        links[_row_field(row, "checkpoint_id", 1)] = StepLink.of(_row_field(row, "parent_checkpoint_id", 2), _row_field(row, "metadata", 3))
+    return links
+
+
+async def _cut_steps(saver: Any, thread_id: str, cp_id: str, parent: str | None, steps: list[str]) -> None:
+    """Link a checkpoint to an older one and remove the steps between them, all or nothing."""
+    if isinstance(saver, InMemorySaver):
+        rows = saver.storage[thread_id][""]
+        checkpoint, metadata, _parent = rows[cp_id]
+        rows[cp_id] = (checkpoint, metadata, parent)
+        for step in steps:
+            rows.pop(step, None)
+            saver.writes.pop((thread_id, "", step), None)
+        return
+    if isinstance(saver, AsyncSqliteSaver):
+
+        async def cut() -> None:
+            async with sqlite_checkpoint_writer(saver) as conn:
+                await conn.execute("UPDATE checkpoints SET parent_checkpoint_id = ? WHERE thread_id = ? AND checkpoint_ns = '' AND checkpoint_id = ?", (parent, thread_id, cp_id))
+                marks = ", ".join("?" * len(steps))
+                for table in ("checkpoints", "writes"):
+                    await conn.execute(f"DELETE FROM {table} WHERE thread_id = ? AND checkpoint_ns = '' AND checkpoint_id IN ({marks})", (thread_id, *steps))
+                await conn.commit()
+
+        await drain_sqlite_write(cut())
+        return
+    # One statement, because the saver's connection commits after each.
+    async with saver._cursor() as cursor:
+        await cursor.execute(
+            """
+            WITH gone AS (DELETE FROM checkpoints WHERE thread_id = %s AND checkpoint_ns = '' AND checkpoint_id = ANY(%s)),
+                 gone_writes AS (DELETE FROM checkpoint_writes WHERE thread_id = %s AND checkpoint_ns = '' AND checkpoint_id = ANY(%s))
+            UPDATE checkpoints SET parent_checkpoint_id = %s WHERE thread_id = %s AND checkpoint_ns = '' AND checkpoint_id = %s
+            """,
+            (thread_id, steps, thread_id, steps, parent, thread_id, cp_id),
+        )
+
+
+async def _referenced_versions(saver: Any, thread_id: str) -> set[Any]:
+    """Every channel version that a stored checkpoint of the thread still names."""
+    if isinstance(saver, InMemorySaver):
+        maps = [saver.serde.loads_typed(checkpoint).get("channel_versions") for rows in saver.storage.get(thread_id, {}).values() for checkpoint, _metadata, _parent in rows.values()]
+    else:
+        async with saver._cursor() as cursor:
+            await cursor.execute("SELECT checkpoint -> 'channel_versions' AS versions FROM checkpoints WHERE thread_id = %s", (thread_id,))
+            maps = [_row_field(row, "versions", 0) for row in await cursor.fetchall()]
+    return {version for versions in maps for version in (versions or {}).values()}
+
+
+async def enforce_run_boundary_retention(
+    saver: BaseCheckpointSaver,
+    thread_id: str,
+    *,
+    thread_lock: AbstractAsyncContextManager[None] | None = None,
+) -> RetentionReport:
+    """Keep only the states between the runs of a thread whose runs are over.
+
+    What :func:`run_boundaries` leaves out goes, with its writes rows: the run
+    that made them has committed them. Resuming the thread, branching from an
+    older turn and regenerating it work as before; resuming in the middle of a
+    finished run does not. Use it only on threads that no client resumes there.
+
+    Safe to repeat, and to stop at any point. Callers must exclude every other
+    writer of the thread with ``services.reserve_checkpoint_write`` and pass its
+    checkpoint lock, as for :func:`enforce_thread_retention`.
+    """
+    storage = _ensure_supported_saver(saver)
+    report = RetentionReport(thread_id=thread_id)
+    lock: AbstractAsyncContextManager[None] = thread_lock if thread_lock is not None else nullcontext()
+    async with lock:
+        links = await _step_links(storage, thread_id)
+        kept = run_boundaries(links) if links else None
+        if kept is None or len(kept) == len(links):
+            return report
+        invalidate_cache = getattr(saver, "ainvalidate_history_cache", None)
+        if callable(invalidate_cache):
+            await invalidate_cache(thread_id)
+        for cp_id, parent, steps in _cuts(links, kept):
+            await _cut_steps(storage, thread_id, cp_id, parent, steps)
+            report.deleted_checkpoint_ids += steps
+        if not isinstance(storage, AsyncSqliteSaver):
+            await _delete_unreachable_blobs(storage, thread_id, await _referenced_versions(storage, thread_id))
+        report.protected_head_ids = {"": max(kept)}
+        return report

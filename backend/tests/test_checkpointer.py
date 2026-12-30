@@ -811,6 +811,15 @@ class TestAsyncCheckpointer:
         mock_saver.setup.assert_awaited_once()
 
     @pytest.mark.anyio
+    async def test_sqlite_saver_waits_for_a_busy_database_as_long_as_the_engine(self, tmp_path):
+        from vassilflow.runtime.checkpointer.sqlite_saver import DrainedSqliteSaver
+
+        async with DrainedSqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as saver:
+            await saver.setup()
+            async with saver.conn.execute("PRAGMA busy_timeout") as cursor:
+                assert await cursor.fetchone() == (30000,)
+
+    @pytest.mark.anyio
     @pytest.mark.parametrize("write", ["aput", "aput_writes", "adelete_thread"])
     async def test_cancelled_sqlite_write_does_not_keep_the_database_locked(self, tmp_path, write):
         """The saver's connection lives as long as the Gateway, so an abandoned transaction would too."""
