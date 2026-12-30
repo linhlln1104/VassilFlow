@@ -28,8 +28,9 @@ _SLEEP_CMD = ["sh", "-c", "trap 'exit 0' TERM; sleep 300 & wait"]
 
 
 def _docker_available() -> bool:
+    """Docker runs and already has the image; the tests never download it."""
     try:
-        result = subprocess.run(["docker", "info"], capture_output=True, timeout=5)
+        result = subprocess.run(["docker", "image", "inspect", E2E_TEST_IMAGE], capture_output=True, timeout=5)
         return result.returncode == 0
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
@@ -120,7 +121,7 @@ def _destroy_orphan(backend, info, expected_id: str) -> None:
     assert not _container_exists(expected_id)
 
 
-@pytest.mark.skipif(not _docker_available(), reason="Docker not available")
+@pytest.mark.skipif(not _docker_available(), reason="Docker or its busybox image not available")
 class TestOrphanReconciliationE2E:
     """E2E tests for orphan container reconciliation."""
 

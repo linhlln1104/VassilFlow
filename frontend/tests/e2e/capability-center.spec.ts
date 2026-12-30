@@ -155,7 +155,9 @@ test("catalog navigation, search, details, and migrated settings", async ({
     page.getByRole("heading", { name: "能力中心", exact: true }),
   ).toBeVisible();
   await expect(page.locator("article")).toHaveCount(18);
-  await expect(page.locator("a[href='/workspace/capabilities']")).toBeVisible();
+  await expect(
+    page.locator("[data-sidebar] a[href='/workspace/capabilities']").first(),
+  ).toBeVisible();
   await screenshot(page, "capability-center-plugins.png");
 
   await page

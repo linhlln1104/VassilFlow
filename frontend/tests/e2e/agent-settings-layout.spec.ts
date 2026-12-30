@@ -107,11 +107,10 @@ for (const viewport of [
       exact: true,
     });
     await general.check();
-    const details = form
-      .locator("details")
-      .filter({ hasText: description })
-      .first();
-    const summary = details.locator("summary");
+    const summary = form.locator(
+      'summary[aria-label="general-purpose: Delegation description"]',
+    );
+    const details = summary.locator("..");
     await summary.scrollIntoViewIfNeeded();
     const preview = summary.locator("span").first();
     for (const lineHeight of [null, "20px"]) {
@@ -169,11 +168,10 @@ for (const viewport of [
   }) => {
     await page.setViewportSize(viewport);
     const { form } = await openSettings(page);
-    const details = form
-      .locator("details")
-      .filter({ hasText: description })
-      .first();
-    const summary = details.locator("summary");
+    const summary = form.locator(
+      'summary[aria-label="general-purpose: Delegation description"]',
+    );
+    const details = summary.locator("..");
     await summary.focus();
     // Reproduce scrolling a focused disclosure to the last eight visible
     // pixels. A locator click would auto-scroll and hide this bug.

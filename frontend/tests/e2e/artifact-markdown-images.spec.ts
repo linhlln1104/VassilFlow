@@ -84,7 +84,7 @@ for (const width of [1280, 375]) {
     await page.getByText("report.md", { exact: true }).first().click();
     const panel =
       width < 768
-        ? page.getByRole("dialog", { name: "Artifacts", exact: true })
+        ? page.getByRole("dialog", { name: "Side panel" })
         : page.locator("#artifacts");
     await expect(
       panel.getByRole("heading", { name: "Fare analysis" }),

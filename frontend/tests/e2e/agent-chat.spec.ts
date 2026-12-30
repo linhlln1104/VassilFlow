@@ -783,7 +783,7 @@ test.describe("Agent chat", () => {
     );
     await expect(sampleAgentShortcut).toBeVisible();
 
-    await page.locator('[data-sidebar="trigger"]').click();
+    await page.locator('[data-sidebar="trigger"]').first().click();
     await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute(
       "data-state",
       "collapsed",

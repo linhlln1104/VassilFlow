@@ -135,6 +135,10 @@ jobs:
         working-directory: backend
         run: uv sync --group dev --extra postgres
 
+      - name: Pull the image of the container tests
+        # They start it with --pull=never, so that a local run downloads nothing.
+        run: docker pull busybox:latest
+
       - name: Run unit tests of backend (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
         working-directory: backend
         env:

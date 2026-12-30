@@ -38,7 +38,7 @@ test.describe("UI polish mobile regressions", () => {
     await page.getByTestId("artifact-trigger").click();
 
     await expect(
-      page.getByRole("dialog", { name: /artifacts/i }),
+      page.getByRole("dialog", { name: "Side panel" }),
     ).toBeVisible();
     await expect(page.getByText("mobile-summary.md")).toBeVisible();
     await expect

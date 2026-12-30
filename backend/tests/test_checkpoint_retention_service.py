@@ -1213,7 +1213,8 @@ async def _bases(graph: Any, config: dict[str, Any]) -> dict[str, str]:
     """The checkpoint before every turn but the first, as branch and regenerate resolve it."""
     head = await graph.aget_state(config)
     humans = [message.id for message in head.values["messages"] if message.type == "human"]
-    accessor = SimpleNamespace(aget=graph.aget_state)
+    # PostgreSQL keeps no duration marker, so the walk also reads raw tuples, as the Gateway's accessor lets it.
+    accessor = SimpleNamespace(aget=graph.aget_state, aget_tuple=graph.checkpointer.aget_tuple)
     return {turn: (await find_checkpoint_before_message(accessor, head, turn, max_depth=None)).config["configurable"]["checkpoint_id"] for turn in humans[1:]}
 
 

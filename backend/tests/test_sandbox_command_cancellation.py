@@ -290,7 +290,8 @@ async def test_worker_stops_owned_provider_processes_before_release(tmp_path, ou
             await run_manager.cancel(record.run_id)
         await asyncio.wait_for(task, 5)
         assert release_seen == [True]
-        assert record.status.value == ("interrupted" if outcome == "interrupt" else "error" if outcome == "failure" else "success")
+        # A guard stop leaves the task incomplete, so the run ends in error like a failure.
+        assert record.status.value == ("interrupted" if outcome == "interrupt" else "error")
     finally:
         if not task.done():
             task.cancel()

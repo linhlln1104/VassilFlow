@@ -45,7 +45,7 @@ for (const viewport of [
         const panel =
           viewport.name === "desktop"
             ? page.locator("#artifacts")
-            : page.getByRole("dialog", { name: "Artifacts", exact: true });
+            : page.getByRole("dialog", { name: "Side panel" });
         const firstFile = panel.getByText("report-1.txt", { exact: true });
         const lastFile = panel.getByText(`report-${count}.txt`, {
           exact: true,
@@ -61,11 +61,10 @@ for (const viewport of [
           // Check reachability before click(), which would auto-scroll and
           // hide the missing user-scrollable region on the old layout.
           await expect(lastFile).toBeInViewport({ ratio: 1 });
-          await expect(
-            panel
-              .getByRole("heading", { name: "Artifacts", exact: true })
-              .last(),
-          ).toBeInViewport({ ratio: 1 });
+          // The bar with the tabs stays while the list scrolls.
+          await expect(panel.getByTestId("workbench-close")).toBeInViewport({
+            ratio: 1,
+          });
         } finally {
           const screenshot = testInfo.outputPath(
             "artifact-list-after-scroll.png",

@@ -283,7 +283,7 @@ def maintenance():
 
 
 def test_maintenance_matches_unit_test_services_and_isolates_publication(maintenance, unit_job):
-    assert set(maintenance[True]) == {"schedule", "workflow_dispatch"}
+    assert set(maintenance[True]) == {"workflow_dispatch"}
     assert maintenance["permissions"] == {"contents": "read"}
     jobs = maintenance["jobs"]
     for name in ("plan", "measure"):

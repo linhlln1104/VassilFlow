@@ -200,8 +200,10 @@ for (const agent of [false, true]) {
           model_name: removeModel ? "account-model" : "thread-model",
           reasoning_effort: removeModel ? "medium" : "high",
           mode_default_fields: removeModel
-            ? ["thinking_enabled", "reasoning_effort"]
-            : ["thinking_enabled"],
+            ? ["thinking_enabled", "reasoning_effort", "subagent_enabled"]
+            : field === "mode"
+              ? ["thinking_enabled"]
+              : ["thinking_enabled", "subagent_enabled"],
           subagent_enabled: field === "mode",
         });
       }
@@ -520,7 +522,9 @@ for (const source of ["account", "browser", "browser selection"] as const) {
     await page
       .locator("[data-sidebar='sidebar'] a[href='/workspace/agents']")
       .click();
-    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Chat with researcher", exact: true })
+      .click();
     await page.waitForURL("**/workspace/agents/researcher/chats/new");
     await expect(
       page.getByText("Research agent", { exact: true }),
@@ -651,8 +655,8 @@ for (const returning of [false, true]) {
       model_name: "first-model",
       reasoning_effort: returning ? "high" : "medium",
       mode_default_fields: returning
-        ? ["thinking_enabled"]
-        : ["thinking_enabled", "reasoning_effort"],
+        ? ["thinking_enabled", "subagent_enabled"]
+        : ["thinking_enabled", "reasoning_effort", "subagent_enabled"],
     });
   });
 }
@@ -697,7 +701,7 @@ test("agent effort survives a different model in a regular chat", async ({
   expect(await submitAndReadContext(page)).toMatchObject({
     model_name: "agent-model",
     reasoning_effort: "high",
-    mode_default_fields: ["thinking_enabled"],
+    mode_default_fields: ["thinking_enabled", "subagent_enabled"],
   });
 });
 

@@ -203,7 +203,7 @@ test("shows one skill menu per run, switches snapshots and restores after reload
   await expect(
     panel.getByRole("heading", { name: "Verification Before Completion" }),
   ).toBeVisible();
-  await panel.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.getByTestId("workbench-close").click();
   await expect(panel).toBeHidden();
   await page.reload();
   await expect(trigger).toHaveCount(1);
@@ -335,7 +335,7 @@ test("terminal-only history keeps original raw copy and scrolls long snapshots s
   await expect(
     panel.getByRole("button", { name: "复制技能快照" }),
   ).toBeInViewport();
-  await panel.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.getByTestId("workbench-close").click();
   await expect(
     page.getByRole("button", { name: "使用的技能", exact: true }),
   ).toBeFocused();

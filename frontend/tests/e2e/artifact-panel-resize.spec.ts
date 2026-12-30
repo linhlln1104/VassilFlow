@@ -126,7 +126,9 @@ test.describe("Artifacts panel resize", () => {
     await page.setViewportSize({ width: 320, height: 800 });
     await openArtifact(page);
     const panel = page.getByRole("dialog", { name: "Side panel" });
-    const filename = panel.getByText(DRAFT_NAME, { exact: true });
+    const filename = panel
+      .getByRole("tabpanel")
+      .getByText(DRAFT_NAME, { exact: true });
     const lines = await filename.evaluate((element) => {
       const text = document.createRange();
       text.selectNodeContents(element);
@@ -171,14 +173,18 @@ test.describe("Artifacts panel resize", () => {
 
     const artifactsPanel = page.locator("#artifacts");
     const handle = page.locator('[data-slot="resizable-handle"]');
-    await expect(artifactsPanel.getByText(DRAFT_NAME)).toBeVisible();
+    await expect(
+      artifactsPanel.getByRole("tabpanel").getByText(DRAFT_NAME),
+    ).toBeVisible();
 
     // Cross the collapse threshold, then reverse the same drag before the
     // pointer is released. The final non-zero layout should remain open.
     await dragPanel(handle, 500, -500);
 
     await expect(artifactsPanel).toHaveAttribute("aria-hidden", "false");
-    await expect(artifactsPanel.getByText(DRAFT_NAME)).toBeVisible();
+    await expect(
+      artifactsPanel.getByRole("tabpanel").getByText(DRAFT_NAME),
+    ).toBeVisible();
     await expect(handle).not.toHaveAttribute("data-separator", "disabled");
   });
 
