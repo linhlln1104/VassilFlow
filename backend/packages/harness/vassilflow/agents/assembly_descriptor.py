@@ -48,6 +48,7 @@ _MODEL_METADATA_FIELDS = frozenset(
         "display_name",
         "aliases",
         "description",
+        "provider",
         "use",
         "context_window",
         "pricing",

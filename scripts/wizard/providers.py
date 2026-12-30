@@ -29,12 +29,18 @@ class LLMProvider:
     auth_hint: str | None = None
     base_url_prompt: str | None = None
     model_prompt: str | None = None
+    # What users see as the model's source; None shows ``display_name``.
+    source_label: str | None = None
     # For generic OpenAI-compatible gateways the wizard cannot infer whether the
     # user-supplied model supports thinking/reasoning, so prompt for it explicitly.
     ask_thinking_support: bool = False
     # Optional host environment variables forwarded into sandbox.environment so
     # multimodal skills (e.g. Seedream image & Seedance video) work with one key.
     sandbox_env_vars: tuple[str, ...] = ()
+
+    def source(self) -> dict:
+        """The ``provider`` label of the written model entry; none when the user names their own endpoint."""
+        return {} if self.name == "other" else {"provider": self.source_label or self.display_name}
 
     def extra_config_for(self, model_name: str) -> dict:
         """Return extra_config for a selected model, applying per-model overrides.
@@ -220,6 +226,7 @@ LLM_PROVIDERS: list[LLMProvider] = [
     LLMProvider(
         name="zai",
         display_name="Z.AI GLM-5.3-Flash",
+        source_label="Z.AI",
         description="GLM-5.3-Flash with required thinking, low/high/max effort, and native vision",
         use="vassilflow.models.patched_deepseek:PatchedChatDeepSeek",
         models=["glm-5.3-flash"],
@@ -281,6 +288,7 @@ LLM_PROVIDERS: list[LLMProvider] = [
     LLMProvider(
         name="openai_responses",
         display_name="OpenAI Responses API",
+        source_label="OpenAI",
         description="GPT-5 via /v1/responses",
         use="langchain_openai:ChatOpenAI",
         models=["gpt-5", "gpt-5-mini"],
@@ -371,6 +379,7 @@ LLM_PROVIDERS: list[LLMProvider] = [
     LLMProvider(
         name="ollama_qwen",
         display_name="Ollama Qwen3",
+        source_label="Ollama",
         description="Native local Ollama provider with thinking support",
         use="langchain_ollama:ChatOllama",
         models=["qwen3:32b"],
@@ -390,6 +399,7 @@ LLM_PROVIDERS: list[LLMProvider] = [
     LLMProvider(
         name="ollama_gemma",
         display_name="Ollama Gemma",
+        source_label="Ollama",
         description="Native local Ollama provider with vision support",
         use="langchain_ollama:ChatOllama",
         models=["gemma4:27b"],
@@ -670,6 +680,7 @@ LLM_PROVIDERS: list[LLMProvider] = [
     LLMProvider(
         name="codex",
         display_name="Codex CLI",
+        source_label="OpenAI",
         description="Uses Codex CLI local auth (~/.codex/auth.json)",
         use="vassilflow.models.openai_codex_provider:CodexChatModel",
         models=["gpt-5.4", "gpt-5-mini"],
@@ -683,6 +694,7 @@ LLM_PROVIDERS: list[LLMProvider] = [
     LLMProvider(
         name="claude_code",
         display_name="Claude Code OAuth",
+        source_label="Anthropic",
         description="Uses Claude Code local OAuth credentials",
         use="vassilflow.models.claude_provider:ClaudeChatModel",
         models=["claude-sonnet-4-6", "claude-opus-4-1"],

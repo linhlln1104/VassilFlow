@@ -14,6 +14,8 @@ import {
 
 import { Progress } from "@/components/ui/progress";
 import { useI18n } from "@/core/i18n/hooks";
+import { useModels } from "@/core/models/hooks";
+import { countSources } from "@/core/models/source";
 import { formatTimeAgo } from "@/core/utils/datetime";
 import {
   formatTokens,
@@ -30,6 +32,8 @@ import type {
   WorkUsage,
 } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
+
+import { ModelSourceBadge } from "../model-source";
 
 import { latestAttemptSummary } from "./work-item-attempts";
 import { WorkStateBadge } from "./work-item-state";
@@ -108,19 +112,31 @@ export function AssigneeLabel({
   );
 }
 
-/** "qwen4-local · 52K tokens"; nothing before the item's first run. */
+/** "OpenAI · GPT-6 Luna · 52K tokens"; nothing before the item's first run. */
 export function UsageLabel({ usage }: { usage: WorkUsage | undefined }) {
   const { t, locale } = useI18n();
   const card = t.workBoard.card;
-  const models = usageModels(usage, card.unknownModel);
-  if (!usage || !models) return null;
-  const label = `${models} · ${card.tokens(formatTokens(usage.total_tokens, locale))}`;
+  const { models: catalog } = useModels();
+  const names = usageModels(usage);
+  if (!usage || !names) return null;
+  const used = names.map((name) => {
+    const model = catalog.find((one) => one.name === name);
+    return model?.display_name ?? name ?? card.unknownModel;
+  });
+  const label = `${used.join(", ")} · ${card.tokens(formatTokens(usage.total_tokens, locale))}`;
+  const known = names.filter((name) => name !== null);
   return (
-    <span
-      className="text-muted-foreground min-w-0 truncate font-mono text-xs tabular-nums"
-      title={label}
-    >
-      {label}
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {known.length > 0 &&
+        countSources(known, catalog).map(({ source }) => (
+          <ModelSourceBadge key={source.provider ?? ""} source={source} />
+        ))}
+      <span
+        className="text-muted-foreground min-w-0 truncate text-xs tabular-nums"
+        title={label}
+      >
+        {label}
+      </span>
     </span>
   );
 }

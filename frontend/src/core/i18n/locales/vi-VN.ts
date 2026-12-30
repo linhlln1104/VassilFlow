@@ -583,6 +583,7 @@ export const viVN: Translations = {
   },
 
   modelPicker: {
+    sourceLocal: "Trên máy",
     search: "Tìm mô hình…",
     provider: "Nhà cung cấp",
     allProviders: "Tất cả nhà cung cấp",
@@ -4738,6 +4739,7 @@ export const viVN: Translations = {
       noReviewer: "Không có",
       members: "Thành viên",
       noMembers: "Chưa có thành viên.",
+      sources: (agents, count) => `${agents} agent · ${count} nguồn model`,
       memberCount: (count) => `${count} thành viên`,
       edit: (name) => `Sửa ${name}`,
       delete: (name) => `Xóa ${name}`,

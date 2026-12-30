@@ -354,6 +354,53 @@ models:
           type: enabled
 ```
 
+#### Models from several sources
+
+One configuration can hold models from OpenAI, Anthropic, a server on your own
+machine and any other provider, and one team can mix them.
+
+```yaml
+models:
+  - name: gpt-6-luna
+    display_name: GPT-6 Luna
+    provider: OpenAI
+    locality: remote
+    use: langchain_openai:ChatOpenAI
+    model: gpt-6-luna
+    api_key: $OPENAI_API_KEY
+    use_responses_api: true
+    output_version: responses/v1
+
+  - name: claude-sonnet-5-6
+    display_name: Claude Sonnet 5.6
+    provider: Anthropic
+    locality: remote
+    use: vassilflow.models.claude_provider:ClaudeChatModel
+    model: claude-sonnet-5-6
+    api_key: $ANTHROPIC_API_KEY
+    retry_max_attempts: 1
+    max_tokens: 16000
+    context_window: 200000
+    supports_vision: true
+
+  - name: qwen-local
+    display_name: Qwen on this computer
+    locality: local
+    use: vassilflow.models.patched_deepseek:PatchedChatDeepSeek
+    model: my-local-model          # the name your model server reports
+    api_base: http://127.0.0.1:8080/v1
+    api_key: local                 # a local server usually ignores it
+```
+
+`provider` is a label. The model picker, the Agents page, the teams and the work
+cards show it next to the model name, and a model with `locality: local` reads
+"This computer" there. VassilFlow never guesses either value from the endpoint,
+so a model that declares neither has no source label. The setup wizard writes
+`provider` for the provider that you pick.
+
+Give each agent its model on the **Agents** page. Which model a part of a work
+item runs on is described in [Work board](WORK_BOARD.md).
+
 #### Model locality and the local-only data policy
 
 `locality` on a model declares where it runs: `local` for a model server on

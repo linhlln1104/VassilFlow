@@ -74,12 +74,17 @@ import { useAuth } from "@/core/auth/AuthProvider";
 import { useWorkBoardFeature } from "@/core/features/hooks";
 import { useI18n } from "@/core/i18n/hooks";
 import { useModels } from "@/core/models/hooks";
+import {
+  modelSource as sourceOf,
+  type ModelSource,
+} from "@/core/models/source";
 import { formatTimeAgo } from "@/core/utils/datetime";
 import { formatTokens, pathOfWorkItem } from "@/core/work-board/board";
 import { useAgentRoster, useAgentTeams } from "@/core/work-board/hooks";
 import type { RosterAgent } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
 
+import { ModelSourceBadge } from "../model-source";
 import { phaseLabel } from "../work-board/work-item-state";
 import { WorkPageFrame } from "../work-board/work-page-frame";
 
@@ -155,6 +160,7 @@ function ManagedRow({
   selectable,
   selected,
   modelName,
+  modelSource,
   onSelect,
   onPin,
   onDetails,
@@ -166,6 +172,7 @@ function ManagedRow({
   selectable: boolean;
   selected: boolean;
   modelName: string;
+  modelSource: ModelSource | null;
   onSelect: (selected: boolean) => void;
   onPin: () => void;
   onDetails: () => void;
@@ -286,7 +293,10 @@ function ManagedRow({
         </td>
       )}
       <td className="text-muted-foreground py-3 pr-4 text-xs whitespace-nowrap">
-        {modelName}
+        <span className="inline-flex items-center gap-2">
+          {modelName}
+          <ModelSourceBadge source={modelSource} />
+        </span>
       </td>
       {board && (
         <>
@@ -798,6 +808,11 @@ export function AgentManager({ inWork = false }: { inWork?: boolean }) {
                         ? (modelNames.get(row.agent.model) ?? row.agent.model)
                         : r.defaultModel
                     }
+                    modelSource={sourceOf(
+                      row.agent.model
+                        ? models.find((one) => one.name === row.agent.model)
+                        : models[0],
+                    )}
                     onSelect={(on) =>
                       setPicked((current) => {
                         const next = new Set(current);

@@ -577,6 +577,7 @@ export const enUS: Translations = {
   },
 
   modelPicker: {
+    sourceLocal: "This computer",
     search: "Search models…",
     provider: "Provider",
     allProviders: "All providers",
@@ -4766,6 +4767,8 @@ export const enUS: Translations = {
       noReviewer: "None",
       members: "Members",
       noMembers: "No members yet.",
+      sources: (agents, count) =>
+        `${agents === 1 ? "1 agent" : `${agents} agents`} · ${count === 1 ? "1 model source" : `${count} model sources`}`,
       memberCount: (count) => (count === 1 ? "1 member" : `${count} members`),
       edit: (name) => `Edit ${name}`,
       delete: (name) => `Delete ${name}`,

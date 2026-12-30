@@ -19,7 +19,10 @@ export interface WorkLookups {
   agents: AgentOption[];
   hasCustomAgents: boolean;
   teams: AgentTeam[];
-  models: readonly Pick<Model, "name" | "display_name">[];
+  models: readonly Pick<
+    Model,
+    "name" | "display_name" | "locality" | "provider"
+  >[];
   agentNames: ReadonlyMap<string, string>;
   teamNames: ReadonlyMap<string, string>;
   projectNames: ReadonlyMap<string, string>;

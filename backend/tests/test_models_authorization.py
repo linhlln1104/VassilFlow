@@ -838,3 +838,10 @@ def _bare_client(app_config):
     # resolution — the value is never used because ``create_agent`` is stubbed.
     client._checkpointer = object()
     return client
+
+
+def test_the_list_names_the_declared_source_of_a_model():
+    config = _make_app_config(["alpha", "beta"])
+    config.models[0].provider = "OpenAI"
+    body = TestClient(_make_models_app(config)).get("/api/models").json()
+    assert [model["provider"] for model in body["models"]] == ["OpenAI", None]

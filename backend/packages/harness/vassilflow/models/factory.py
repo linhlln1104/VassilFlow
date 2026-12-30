@@ -28,6 +28,7 @@ _MODEL_METADATA_FIELDS: frozenset[str] = frozenset(
         "display_name",
         "aliases",
         "description",
+        "provider",
         "supports_thinking",
         "supports_reasoning_effort",
         # Declarative reasoning contract (issue #5073); consumed by the

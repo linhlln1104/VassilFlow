@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
+import { countSources } from "@/core/models/source";
 import {
   assigneeName,
   excerpt,
@@ -16,6 +17,8 @@ import {
 } from "@/core/work-board/board";
 import type { WorkItem } from "@/core/work-board/types";
 import { cn } from "@/lib/utils";
+
+import { ModelSourceBadge } from "../model-source";
 
 import type { WorkLookups } from "./use-work-lookups";
 import { WorkPartTake } from "./work-item-actions";
@@ -42,6 +45,12 @@ function modelText(
   return p.model(
     name ? (lookups.modelNames.get(name) ?? name) : p.defaultModel,
   );
+}
+
+/** Where that model runs; the first model of the list is the default. */
+function plannedSource(part: WorkItem, item: WorkItem, lookups: WorkLookups) {
+  const name = part.assignee_model ?? part.model_name ?? item.model_name;
+  return countSources([name], lookups.models)[0]?.source ?? null;
 }
 
 /** Who checks the part, so that the user knows it before approving. */
@@ -106,7 +115,14 @@ function WorkPartRow({
           item={part}
           name={assigneeName(part, lookups.agentNames, lookups.teamNames)}
         />
-        {model && <span className="break-all">{model}</span>}
+        {model && (
+          <span className="inline-flex flex-wrap items-center gap-1.5 break-all">
+            {model}
+            {!part.usage?.models.length && (
+              <ModelSourceBadge source={plannedSource(part, item, lookups)} />
+            )}
+          </span>
+        )}
         {reviewer && <span className="break-all">{reviewer}</span>}
         {after.length > 0 && <span>{w.history.after(keysOf(after))}</span>}
         {together.length > 0 && (

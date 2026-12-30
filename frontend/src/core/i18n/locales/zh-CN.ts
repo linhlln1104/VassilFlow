@@ -545,6 +545,7 @@ export const zhCN: Translations = {
   },
 
   modelPicker: {
+    sourceLocal: "本机",
     search: "搜索模型名称或 ID…",
     provider: "渠道",
     allProviders: "全部渠道",
@@ -4412,6 +4413,7 @@ export const zhCN: Translations = {
       noReviewer: "无",
       members: "成员",
       noMembers: "还没有成员。",
+      sources: (agents, count) => `${agents} 个智能体 · ${count} 个模型来源`,
       memberCount: (count) => `${count} 名成员`,
       edit: (name) => `编辑 ${name}`,
       delete: (name) => `删除 ${name}`,

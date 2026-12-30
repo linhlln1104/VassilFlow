@@ -213,6 +213,14 @@ models:
   # proxy to a cloud API. model_policy.data_policy: local_only allows only
   # models declared local.
   #
+  # provider names who serves the model, for example OpenAI or Anthropic. The
+  # model picker, the Agents page, the teams and the work cards show it, or
+  # "This computer" for a local model. It is a label and changes no request.
+  #
+  # Models of several sources can work in one team: give each agent its own
+  # model on the Agents page. See "Models from several sources" in
+  # backend/docs/CONFIGURATION.md.
+  #
   # - name: on-prem-model
   #   use: langchain_openai:ChatOpenAI
   #   model: my-local-model

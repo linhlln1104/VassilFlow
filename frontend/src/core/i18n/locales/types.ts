@@ -505,6 +505,8 @@ export interface Translations {
   };
 
   modelPicker: {
+    /** The model runs on the operator's own machines. */
+    sourceLocal: string;
     search: string;
     provider: string;
     allProviders: string;
@@ -3791,6 +3793,7 @@ export interface WorkBoardTranslations {
     noReviewer: string;
     members: string;
     noMembers: string;
+    sources: (agents: number, count: number) => string;
     memberCount: (count: number) => string;
     edit: (name: string) => string;
     delete: (name: string) => string;

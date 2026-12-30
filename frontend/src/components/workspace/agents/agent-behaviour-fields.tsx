@@ -29,6 +29,7 @@ import {
 import { useSubagents } from "@/core/subagents";
 
 import { KnowledgeScopeSelector } from "../knowledge-scope-selector";
+import { ModelWithSource } from "../model-source";
 
 import { AgentCapabilitySelection } from "./agent-capability-selection";
 import {
@@ -338,7 +339,7 @@ export function AgentModelField({ behaviour }: { behaviour: AgentBehaviour }) {
           )}
           {models.map((m) => (
             <SelectItem key={m.name} value={m.name}>
-              {m.display_name || m.name}
+              <ModelWithSource name={m.display_name || m.name} model={m} />
             </SelectItem>
           ))}
         </SelectContent>

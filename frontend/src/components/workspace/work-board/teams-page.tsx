@@ -31,6 +31,9 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/core/i18n/hooks";
+import { useModels } from "@/core/models/hooks";
+import { countSources } from "@/core/models/source";
+import type { Model } from "@/core/models/types";
 import { NONE_VALUE } from "@/core/work-board/board";
 import {
   useAgentRoster,
@@ -39,6 +42,8 @@ import {
   useSaveAgentTeam,
 } from "@/core/work-board/hooks";
 import type { AgentTeam } from "@/core/work-board/types";
+
+import { ModelSourceBadge } from "../model-source";
 
 import {
   agentNameMap,
@@ -302,17 +307,36 @@ function DeleteTeamDialog({
 function TeamCard({
   team,
   agentNames,
+  agentModels,
+  models,
   onEdit,
   onDelete,
 }: {
   team: AgentTeam;
   agentNames: ReadonlyMap<string, string>;
+  agentModels: ReadonlyMap<string, string | null | undefined>;
+  models: readonly Model[];
   onEdit: () => void;
   onDelete: () => void;
 }) {
   const { t } = useI18n();
   const tt = t.workBoard.teams;
   const nameOf = (agent: string) => agentNames.get(agent) ?? agent;
+  // The source of the model that the agent itself is set to.
+  const sourceOf = (agent: string) => (
+    <ModelSourceBadge
+      source={countSources([agentModels.get(agent)], models)[0]?.source ?? null}
+    />
+  );
+  const everybody = new Set([
+    team.lead_agent,
+    ...(team.reviewer_agent ? [team.reviewer_agent] : []),
+    ...team.members.map((member) => member.agent),
+  ]);
+  const sources = countSources(
+    [...everybody].map((agent) => agentModels.get(agent)),
+    models,
+  );
   return (
     <li className="bg-card flex flex-col gap-3 rounded-lg border p-4">
       <div className="flex items-start gap-2">
@@ -322,6 +346,20 @@ function TeamCard({
             <p className="text-muted-foreground line-clamp-2 text-sm">
               {team.description}
             </p>
+          )}
+          {sources.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground text-xs">
+                {tt.sources(everybody.size, sources.length)}
+              </span>
+              {sources.map(({ source, count }) => (
+                <ModelSourceBadge
+                  key={source.provider ?? ""}
+                  source={source}
+                  count={count}
+                />
+              ))}
+            </div>
           )}
         </div>
         <Button
@@ -346,6 +384,7 @@ function TeamCard({
           <CrownIcon aria-hidden className="text-muted-foreground size-4" />
           <dt className="text-muted-foreground">{tt.lead}</dt>
           <dd className="truncate">{nameOf(team.lead_agent)}</dd>
+          {sourceOf(team.lead_agent)}
         </div>
         <div className="flex items-center gap-2">
           <ShieldCheckIcon
@@ -356,6 +395,7 @@ function TeamCard({
           <dd className="truncate">
             {team.reviewer_agent ? nameOf(team.reviewer_agent) : tt.noReviewer}
           </dd>
+          {team.reviewer_agent && sourceOf(team.reviewer_agent)}
         </div>
       </dl>
       <div className="flex flex-col gap-1">
@@ -367,7 +407,7 @@ function TeamCard({
             {team.members.map((member) => (
               <li
                 key={member.agent}
-                className="bg-secondary rounded-full px-2 py-0.5 text-xs"
+                className="bg-secondary inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs"
               >
                 {nameOf(member.agent)}
                 {member.role && (
@@ -376,6 +416,7 @@ function TeamCard({
                     · {member.role}
                   </span>
                 )}
+                {sourceOf(member.agent)}
               </li>
             ))}
           </ul>
@@ -398,6 +439,8 @@ function TeamsContent({
   const roster = useAgentRoster();
   const agents = agentOptions(roster.data?.agents ?? [], t);
   const agentNames = agentNameMap(agents);
+  const agentModels = new Map(agents.map((agent) => [agent.name, agent.model]));
+  const { models } = useModels();
   const [deleting, setDeleting] = useState<AgentTeam | null>(null);
   const list = teams.data ?? [];
 
@@ -437,6 +480,8 @@ function TeamsContent({
               key={team.id}
               team={team}
               agentNames={agentNames}
+              agentModels={agentModels}
+              models={models}
               onEdit={() => setRequest({ mode: "edit", team })}
               onDelete={() => setDeleting(team)}
             />

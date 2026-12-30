@@ -136,6 +136,10 @@ divides the work anew.
 In this order: the agent's own model, the model of the part, the model of the
 item, the first model in `config.yaml`. A proposal gets the model of its chat.
 
+Cards and teams show the source of each model: its `provider` label, or "This
+computer" for a model with `locality: local`. One team can mix sources; see
+[Models from several sources](CONFIGURATION.md#models-from-several-sources).
+
 ## The user accepts the result
 
 A finished item waits for `acceptance`. The user can:

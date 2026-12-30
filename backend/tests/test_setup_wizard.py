@@ -370,6 +370,12 @@ class TestProviders:
         openai = providers["openai"]
         assert openai.extra_config_for("gpt-5") == openai.extra_config
 
+    def test_the_written_model_names_its_source_unless_the_endpoint_is_the_users(self):
+        sources = {p.name: p.source() for p in LLM_PROVIDERS}
+        assert sources["openai_responses"] == {"provider": "OpenAI"}
+        assert sources["claude_code"] == {"provider": "Anthropic"}
+        assert sources["other"] == {}
+
     def test_llm_providers_have_required_fields(self):
         for p in LLM_PROVIDERS:
             assert p.name

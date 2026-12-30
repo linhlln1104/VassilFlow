@@ -15,6 +15,8 @@ import { useI18n } from "@/core/i18n/hooks";
 import { NONE_VALUE } from "@/core/work-board/board";
 import type { AgentTeam } from "@/core/work-board/types";
 
+import { ModelWithSource } from "../model-source";
+
 import type { AgentOption, WorkLookups } from "./use-work-lookups";
 
 export function Field({
@@ -201,7 +203,10 @@ export function ModelSelect({
         )}
         {models.map((model) => (
           <SelectItem key={model.name} value={model.name}>
-            {model.display_name || model.name}
+            <ModelWithSource
+              name={model.display_name || model.name}
+              model={model}
+            />
           </SelectItem>
         ))}
       </SelectContent>

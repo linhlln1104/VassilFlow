@@ -168,6 +168,11 @@ class ModelConfig(BaseModel):
         "the endpoint, because a local address can proxy to a cloud API. model_policy.data_policy 'local_only' allows "
         "only 'local'.",
     )
+    provider: str | None = Field(
+        default=None,
+        max_length=80,
+        description="Who serves the model, as shown to users (for example 'OpenAI' or 'Anthropic'). A label only: it changes no request and is never inferred from the endpoint.",
+    )
     routing: ModelRoutingProfile | None = Field(default=None, description="Facts a model strategy ranks by; see model_policy.routing.")
     use: str = Field(
         ...,

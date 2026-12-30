@@ -330,11 +330,9 @@ describe("usage", () => {
         { model: null, runs: 1, total_tokens: 500 },
       ],
     };
-    expect(usageModels(usage, "Unknown")).toBe("small, Unknown");
-    expect(
-      usageModels({ runs: 0, total_tokens: 0, models: [] }, "Unknown"),
-    ).toBeNull();
-    expect(usageModels(undefined, "Unknown")).toBeNull();
+    expect(usageModels(usage)).toEqual(["small", null]);
+    expect(usageModels({ runs: 0, total_tokens: 0, models: [] })).toBeNull();
+    expect(usageModels(undefined)).toBeNull();
     expect(formatTokens(52308, "en-US")).toBe("52K");
     expect(formatTokens(Number.NaN, "en-US")).toBe("0");
   });

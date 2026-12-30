@@ -20,9 +20,12 @@ import { useI18n } from "@/core/i18n/hooks";
 import { filterModels, projectRecentModels } from "@/core/models/catalog";
 import { projectModelChoices } from "@/core/models/favorites";
 import { rememberModel, useRecentModels } from "@/core/models/recent";
+import { modelSource } from "@/core/models/source";
 import { type Model } from "@/core/models/types";
 import { useModelFavorites } from "@/core/models/use-model-favorites";
 import { cn } from "@/lib/utils";
+
+import { ModelSourceBadge } from "./model-source";
 
 export const ModelPicker = PopoverPrimitive.Root;
 export const ModelPickerTrigger = PopoverPrimitive.Trigger;
@@ -45,10 +48,24 @@ type FocusedControl = {
   kind: "model" | "favorite";
 };
 
-function ModelDetails({ model }: { model: Model }) {
+function ModelDetails({
+  model,
+  showSource,
+}: {
+  model: Model;
+  showSource: boolean;
+}) {
   return (
     <span className="flex min-w-0 flex-1 flex-col text-left">
-      <span className="truncate text-xs">{model.display_name}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-xs">{model.display_name}</span>
+        {showSource && (
+          <ModelSourceBadge
+            source={modelSource(model)}
+            className="px-1 py-0 text-[10px]"
+          />
+        )}
+      </span>
       <span className="text-muted-foreground truncate text-[10px] leading-4">
         {model.model}
       </span>
@@ -274,7 +291,11 @@ export function ModelPickerContent({
                   }}
                   onKeyDown={(event) => handleRowKeyDown(event, model.name)}
                 >
-                  <ModelDetails model={model} />
+                  <ModelDetails
+                    model={model}
+                    // The heading of a provider's group already says it.
+                    showSource={heading !== model.provider}
+                  />
                   {isCurrent ? (
                     <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
                   ) : null}

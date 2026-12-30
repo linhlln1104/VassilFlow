@@ -1503,11 +1503,10 @@ export function formatTokens(value: number, locale: string): string {
 /** The models of an item's runs, most tokens first; null before any run. */
 export function usageModels(
   usage: WorkUsage | null | undefined,
-  unknown: string,
-): string | null {
+): (string | null)[] | null {
   if (!usage || !Array.isArray(usage.models) || usage.models.length === 0)
     return null;
-  return usage.models.map((entry) => entry.model ?? unknown).join(", ");
+  return usage.models.map((entry) => entry.model ?? null);
 }
 
 export function excerpt(text: string | null | undefined, max = 280): string {

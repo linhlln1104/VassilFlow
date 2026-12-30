@@ -169,9 +169,10 @@ def test_pricing_metadata_never_reaches_the_provider_client(monkeypatch):
 
 
 def test_context_window_never_reaches_the_provider_client(monkeypatch):
-    """Context sizing metadata belongs to VassilFlow, not the provider SDK."""
+    """Context sizing and source metadata belong to VassilFlow, not the provider SDK."""
     model = _make_model("large-context")
     model.context_window = 200_000
+    model.provider = "Anthropic"
     cfg = _make_app_config([model])
     _patch_factory(monkeypatch, cfg)
 
@@ -179,6 +180,7 @@ def test_context_window_never_reaches_the_provider_client(monkeypatch):
     factory_module.create_chat_model(name="large-context")
 
     assert "context_window" not in FakeChatModel.captured_kwargs
+    assert "provider" not in FakeChatModel.captured_kwargs
 
 
 def test_context_window_attaches_langchain_profile(monkeypatch):
