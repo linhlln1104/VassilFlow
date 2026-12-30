@@ -936,3 +936,10 @@ def test_config_upgrade_fails_loudly_when_backend_environment_is_missing(tmp_pat
     assert "cd backend && uv sync --locked" in result.stderr
     assert "Traceback" not in result.stderr
     assert (checkout / "config.yaml").read_text(encoding="utf-8") == checkout_text
+
+
+def test_example_config_names_each_section_once() -> None:
+    """YAML keeps the last of two equal keys, so an edit to the first would do nothing."""
+    example = Path(__file__).resolve().parents[2] / "config.example.yaml"
+    sections = [line.split(":")[0] for line in example.read_text(encoding="utf-8").splitlines() if line[:1].isalpha() and ":" in line]
+    assert len(sections) == len(set(sections))

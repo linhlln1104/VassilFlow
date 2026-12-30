@@ -11,16 +11,16 @@ that child actually received.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from support.shell import find_script_bash
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "test-config-version.sh"
 
-BASH = shutil.which("bash")
+BASH = find_script_bash()
 pytestmark = pytest.mark.skipif(BASH is None, reason="requires bash")
 
 STUB = """#!/usr/bin/env bash

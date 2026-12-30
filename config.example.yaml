@@ -31,7 +31,7 @@ config_version: 70
 #   prepend: "Apply our organization-wide writing conventions."
 #   append: "End reports with a concise decision summary."
 # Subagents: subagents.agents.<name>.prompt_overlay.{prepend,append}
-# DeerMem: memory.backend_config.{prompt_prepend,prompt_append}
+# VassilMem: memory.backend_config.{prompt_prepend,prompt_append}
 
 # Optional per-model request pacing (inside a models[] entry):
 # request_admission:
@@ -249,7 +249,7 @@ models:
   # Example: BytePlus Agent Plan (Personal & Enterprise — one key for LLM + Seedream images/slides + Seedance 2.5 video)
   # Endpoint: https://ark.ap-southeast.bytepluses.com/api/plan/v3
   # Subscribe or manage seats/shared packages at:
-  #   https://console.byteplus.com/ark/region:ap-southeast-1/subscription/agent-plan?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow
+  #   https://console.byteplus.com/ark/region:ap-southeast-1/subscription/agent-plan
   # Also forward BYTEPLUS_AGENTPLAN_API_KEY in sandbox.environment below so
   # image-generation (Seedream), ppt-generation, and video-generation (Seedance 2.5, Large/Max/Shared) work with the same key.
   #
@@ -1687,20 +1687,6 @@ input_polish:
 
 
 # ============================================================================
-# Input Polish Configuration
-# ============================================================================
-# Configure whether the composer can rewrite draft input before sending.
-
-input_polish:
-  enabled: true
-  # Maximum draft length accepted by /api/input-polish.
-  max_chars: 4000
-  # Optional fast model for draft polishing. Leave null to use the default chat model.
-  # For best UX, set this to your lowest-latency inexpensive model.
-  model_name: null
-
-
-# ============================================================================
 # Loop Detection Configuration
 # ============================================================================
 # Detect and interrupt repeated identical tool-call loops.
@@ -1829,11 +1815,44 @@ progress_guard:
 # changes only when its owner accepts a result. See backend/docs/HARNESS_SEARCH.md.
 harness_search:
   enabled: false
-  # Largest k that a request may ask for (1-4).
+  # Largest k that a request may ask for (1-5). One experiment runs the request
+  # 4k times and makes 3k editing sessions.
   max_k: 2
+  # Method when a request names none. reference follows the published method and
+  # chooses among the composed results only. optimized lets every valid result
+  # take part, those of the unmodified agent too.
+  profile: reference
   # Model for the sessions that edit, choose and reflect, by its name in
   # `models`. Unset uses the model of the request.
   # editor_model: my-strong-model
+  # Model and reasoning effort per role; an unset field follows editor_model,
+  # then the request. Roles: executor, inv, dom, compose, select, reflect.
+  # roles:
+  #   select:
+  #     model: my-strong-model
+  #     reasoning_effort: high
+  # Give the sessions file tools and a short prompt instead of the whole chat
+  # agent. Unset: only in the optimized profile.
+  # light_sessions: true
+  # What a harness may hold beyond instructions: scripts, agents (helpers with
+  # file tools) and hooks (reminders and checks that the host performs). Scripts
+  # run only in the project_checks environment named here, without a network and
+  # on a copy of the files.
+  components: []
+  # script_environment: Python 3.12 with FastAPI
+  # Ways to spend fewer runs, for the optimized profile. Each one also gives up
+  # samples, so measure before switching it on.
+  reuse_unchanged: false
+  stop_when_verified: false
+  stop_when_identical: false
+  # Lessons an experiment reads: all of its project, or with setup only those
+  # from the same profile, mode, k and model.
+  library_scope: project
+  # Caps per run (a rollout or a session) and per experiment. Unset is no cap.
+  # max_run_tokens: 1000000
+  # max_run_calls: 200
+  # max_experiment_tokens: 5000000
+  # max_experiment_calls: 1000
   # Runs or sessions of one phase that may go on at the same time (1-8). Keep 1
   # when a local model server has few slots.
   max_parallel: 1
@@ -1841,6 +1860,23 @@ harness_search:
   max_experiment_seconds: 43200
   rollout_recursion_limit: 1000
   session_recursion_limit: 400
+
+# Running a project's code: its tests, in a throwaway container without a
+# network. Each environment is a local Linux image that you built, named by its
+# full ID (docker image inspect --format '{{.Id}}' IMAGE); it is never pulled.
+# A project's owner switches the checks on and picks one by name in the project's
+# settings. The list is read for every run. See "Offline project tests" in
+# backend/docs/CONFIGURATION.md.
+project_checks:
+  environments: []
+  # - name: Python 3.12 with FastAPI
+  #   description: pytest, httpx, SQLAlchemy
+  #   image_id: sha256:0123...
+  # Also open the project's pages, in this browser of the Gateway's machine:
+  # chrome or msedge (installed), or chromium (from `playwright install`). It
+  # runs headless with an empty profile and reaches only the offline container.
+  # Needs `cd backend && uv sync --extra browser`; `make dev` keeps the extra.
+  # browser: chrome
 
 # Work board: hand work items to custom agents and agent teams. A reviewer
 # agent approves each result or sends it back with notes; a team lead splits an
@@ -1853,6 +1889,10 @@ work_board:
   # Runs of a worker on one item or subtask before the work stops, also when
   # every point so far was solved.
   max_work_rounds: 6
+  # Faults that need a coincidence, such as two windows at the same moment, do
+  # not hold the other subtasks up: they are fixed in one round at the end.
+  # false sends the work back for each of them.
+  fix_later: true
   max_subtasks: 8
   # Times per start the lead may change the plan after a subtask fails its
   # review, its checks or its budget; the subtask keeps its files. 0 blocks the
@@ -1868,6 +1908,10 @@ work_board:
   # Steps of one worker run, as in the web chat. One model call takes about 20.
   worker_recursion_limit: 1000
   reviewer_recursion_limit: 300
+  # Every step of a run stores the agent's whole session again. After the run the
+  # board keeps only its last state, so the session goes on and can be branched
+  # from there; true keeps all steps, which fills the database on long work.
+  keep_session_steps: false
 
 
 # ============================================================================
@@ -2851,10 +2895,10 @@ summarization:
 #   enabled             - Master switch for the memory mechanism (call-site gate)
 #   injection_enabled   - Whether to inject memory into the system prompt (call-site gate)
 #   shutdown_flush_timeout_seconds - Hard budget (s) to drain pending updates on Gateway graceful shutdown (default: 30)
-#   manager_class       - Backend selector: registered name (deermem/mem0/noop/openviking) or dotted path
+#   manager_class       - Backend selector: registered name (vassilmem/mem0/noop/openviking) or dotted path
 #   backend_config      - Backend-private config dict (passthrough; each backend self-interprets)
 #
-# DeerMem-private fields live under ``backend_config`` (NOT at the memory: top level):
+# VassilMem-private fields live under ``backend_config`` (NOT at the memory: top level):
 #   storage_path        - Data root. Empty = vassilflow base_dir (factory injects absolute
 #                         runtime_home). Absolute path = that root. Relative = CWD-relative.
 #   retrieval_index_path - Directory of the derived SQLite FTS5 retrieval index. Empty =
@@ -2896,9 +2940,9 @@ memory:
   # gateway Helm deployment (see deploy/helm/vassilflow). Default 30s.
   shutdown_flush_timeout_seconds: 30.0
   # Memory backend selector. Either a registered backend name (matching a
-  # backends/<name>/ folder that exposes MANAGER_CLASS, e.g. deermem / mem0 / noop)
+  # backends/<name>/ folder that exposes MANAGER_CLASS, e.g. vassilmem / mem0 / noop)
   # or a dotted import path to a MemoryManager subclass.
-  manager_class: deermem
+  manager_class: vassilmem
   # Memory operation mode:
   #   middleware (default) - passive background extraction after each turn.
   #   tool - experimental opt-in; the model calls memory_search/memory_get/memory_add/
@@ -2966,9 +3010,9 @@ memory:
   #     cache_size: 256
   #     cache_ttl_seconds: 300.0
   # Backend-private config (a dict), passed verbatim to the backend __init__.
-  # Each backend self-interprets it (DeerMem parses it into DeerMemConfig).
+  # Each backend self-interprets it (VassilMem parses it into VassilMemConfig).
   #
-  # OpenViking single-user example (replace this DeerMem backend_config block
+  # OpenViking single-user example (replace this VassilMem backend_config block
   # when manager_class is openviking; supports middleware mode only). Use
   # owner_user_id: default when VassilFlow auth is off.
   #
@@ -3016,7 +3060,7 @@ memory:
   # http://host.docker.internal:1933 and allow_insecure_http: true. The bundled
   # optional Compose overlay uses the internal http://openviking:1933 address.
   #
-  # Honcho example (replace this DeerMem backend_config block when
+  # Honcho example (replace this VassilMem backend_config block when
   # manager_class is honcho). This remote HTTP adapter uses Honcho's server-side
   # deriver to build user-model memory representations; no local LLM calls.
   #
@@ -3159,16 +3203,6 @@ blob_storage:
 # Keep this disabled unless the gateway is behind a trusted authenticated admin boundary.
 agents_api:
   enabled: false
-
-# ============================================================================
-# SkillScan Configuration
-# ============================================================================
-# Native deterministic skill safety scanning. This runs before the LLM skill
-# scanner on skill install/update and agent-managed skill writes.
-skill_scan:
-  # Set false to disable deterministic analyzers. Safe archive extraction and
-  # the LLM skill scanner still run.
-  enabled: true
 
 # ============================================================================
 # Skill Self-Evolution Configuration
@@ -3636,30 +3670,6 @@ run_ownership:
 # or fallback to the in-memory bridge. Run Redis with HA / a restart policy.
 
 # ============================================================================
-# Scheduled Tasks Configuration
-# ============================================================================
-# Background scheduler for one-time and recurring (cron or interval) agent runs.
-# All fields are restart-required (captured at Gateway lifespan startup).
-#
-# Multi-worker note: the scheduler runs once per uvicorn worker. SQLite silently
-# ignores row-level locks, so multiple workers can double-fire the same task.
-# For multi-worker deployments (GATEWAY_WORKERS > 1), use the Postgres database
-# backend, where FOR UPDATE SKIP LOCKED serializes claims correctly.
-#
-# scheduler:
-#   enabled: false               # Master switch for the background poller
-#   poll_interval_seconds: 5     # How often to scan for due tasks
-#   lease_seconds: 120           # Claim lease; a crashed process's task becomes reclaimable after this
-#   max_concurrent_runs: 3       # Global cap on active scheduled runs; each poll claims only into the remaining budget
-#   min_once_delay_seconds: 60   # Floor for one-time run_at offset and interval every_seconds
-scheduler:
-  enabled: false
-  poll_interval_seconds: 5
-  lease_seconds: 120
-  max_concurrent_runs: 3
-  min_once_delay_seconds: 60
-
-# ============================================================================
 # User-Owned IM Channel Connections
 # ============================================================================
 # Lets logged-in users connect their own IM accounts from the VassilFlow frontend
@@ -4035,7 +4045,7 @@ scheduler:
 # ============================================================================
 # Fine-grained resource authorization (RBAC and beyond). Disabled by default;
 # every authenticated user has access to all resources.
-# See RFC: https://github.com/linhlln1104/VassilFlow/issues/4063
+# See RFC: issue #4063
 #
 # authorization:
 #   enabled: true
