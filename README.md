@@ -16,10 +16,10 @@ An open-source workspace where AI agents plan, build and check each other's work
 [Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Documentation](#documentation) · [Contributing](#contributing)
 
 <a href="docs/images/demo/vassilflow-demo.mp4">
-  <img src="docs/images/demo/vassilflow-demo.gif" alt="A chat request becomes a proposal, a team of agents builds it in parts, and the finished booking app runs beside the chat" width="100%" />
+  <img src="docs/images/demo/vassilflow-demo.gif" alt="A chat request becomes a proposal, a team of agents builds it in parts, and the finished app runs beside the chat" width="100%" />
 </a>
 
-<sub>A real session, with waiting time shortened. <a href="docs/images/demo/vassilflow-demo.mp4">Watch the full video</a>.</sub>
+<sub>Recorded in the real app, waiting time shortened. <a href="docs/images/demo/vassilflow-demo.mp4">Watch the full video</a>.</sub>
 
 </div>
 
@@ -27,8 +27,8 @@ Brief VassilFlow the way you would brief a colleague. Agents turn the request
 into a plan, build the parts side by side, review each other, and hand you a
 result that you can open and try. You see every step and decide what is kept.
 
-It runs on your own machine, with the model provider you choose. Use it as an
-application, through its API, or as a Python client.
+It runs on your own machine. Use it as an application, through its API, or as a
+Python client.
 
 ## Features
 
@@ -41,19 +41,28 @@ you accept it.
 
 ![The work board with subtasks waiting, in progress and in review](docs/images/demo/work-board.png)
 
+### Mix models in one team
+
+Every agent has its own model, so one team can use several sources: GPT plans,
+Claude builds and reviews, and a model on your own computer writes the tests.
+The board shows who did each part and the tokens it used.
+[Copy the configuration](backend/docs/CONFIGURATION.md#models-from-several-sources).
+
+![A team whose agents use OpenAI, Anthropic and local models](docs/images/demo/team-models.png)
+
 ### Try it, point, and ask for changes
 
 **Try it** runs the program next to the conversation. Point at a place on the
 page, say what should change, and the agent fixes it. The side panel shows the
 files, every step, and the exact lines that each request changed.
 
-![The booking app running beside the chat after an edit](docs/images/demo/try-it.png)
+![The loan desk running beside the chat after an edit](docs/images/demo/try-it.png)
 
 ### What the agents work with
 
 | Part | What it does |
 | --- | --- |
-| **Agents and teams** | Give each agent its own instructions, model, skills and tools, then group agents into teams with a lead and a reviewer. |
+| **Agents and teams** | Agents with their own instructions, skills and tools, grouped into teams with a lead and a reviewer. |
 | **Skills and tools** | 22 bundled skills for research, data analysis, documents and design. Add your own, or connect MCP servers. |
 | **Sub-agents** | The lead agent delegates parts of a long task and joins the results. |
 | **Memory and context** | Long-term memory per user, session goals, and compaction for long conversations. |
@@ -157,7 +166,6 @@ flowchart LR
 | Path | Content |
 | --- | --- |
 | `backend/packages/harness/` | The agent framework, package `vassilflow-harness` |
-| `backend/packages/core/` | `vassilflow-core`: a small RAG and agent library for other projects |
 | `backend/packages/extension-api/` | The public contract for extensions |
 | `backend/app/` | The Gateway API and the chat channels |
 | `frontend/` | The web interface |
@@ -175,11 +183,9 @@ these parts.
   or read the [extension contracts](backend/docs/EXTENSION_CONTRACTS.md).
 - **The Python client** runs the same agents inside your own program, without the
   Gateway. See [API Access and Python Client](docs/guide/api-and-client.md).
-- **`vassilflow-core`** and the [RAG/agent template](templates/rag-agent/README.md)
-  are a lighter start for a domain project. The template has an offline demo that
-  needs no model key. Read the
-  [foundation guide](backend/docs/FOUNDATION.md), the
-  [package README](backend/packages/core/README.md) and the
+- **`vassilflow-core`**, a small RAG and agent library, and the [RAG/agent template](templates/rag-agent/README.md)
+  are a lighter start, with an offline demo. Read the
+  [foundation guide](backend/docs/FOUNDATION.md) and the
   [hardening contracts](backend/docs/HARDENING.md).
 
 ## Documentation
@@ -188,7 +194,7 @@ these parts.
 
 | Topic | Guide |
 | --- | --- |
-| Models, providers, `config.yaml`, environment variables | [Configuration](docs/guide/configuration.md), [every option](backend/docs/CONFIGURATION.md) |
+| Models, providers, `config.yaml`, `VASSILFLOW_*` variables | [Configuration](docs/guide/configuration.md), [every option](backend/docs/CONFIGURATION.md) |
 | Docker, local development, upgrades, production | [Running the Application](docs/guide/deployment.md), [Redis checkpoint history cache upgrade](docs/guide/deployment.md#redis-checkpoint-history-cache-upgrade) |
 | Deployment risks, admin model, recommendations | [Security Notice](docs/guide/security.md) |
 | Side panel, agents, token usage, chat archive | [Workspace UI](docs/guide/workspace.md) |
@@ -220,7 +226,7 @@ these parts.
 | Private knowledge (RAGFlow) | [Private Knowledge Retrieval](docs/guide/knowledge-retrieval.md) |
 | Slack, Telegram, Discord, Feishu, DingTalk and others | [IM Channels](docs/guide/im-channels.md) |
 | GitHub webhooks | [GitHub Event-Driven Agents](backend/docs/GITHUB_AGENTS.md) |
-| Attachments, downloads and Office previews | [File Previews](docs/guide/file-previews.md) |
+| Attachments and Office previews | [File Previews](docs/guide/file-previews.md) |
 
 **Development and operations**
 
@@ -231,20 +237,19 @@ these parts.
 | Terminal interface | [Terminal Workbench](docs/guide/tui.md) |
 | LangSmith, Langfuse, Monocle, trace IDs | [Tracing and Observability](docs/guide/observability.md) |
 | Shared conversations | [Conversation Sharing](docs/guide/sharing.md) |
-| Release notes | [Changelog](CHANGELOG.md) |
+| Releases | [Changelog](CHANGELOG.md) |
 
 ## Security
 
 VassilFlow can run commands and change files. It is made for a trusted local
-environment: the services listen on your own machine by default, and a Gateway
+environment: services listen on your machine by default, and a Gateway
 administrator can run code on the host. Read the
-[Security Notice](docs/guide/security.md) before you deploy it on a server.
-Report a vulnerability as [SECURITY.md](SECURITY.md) describes.
+[Security Notice](docs/guide/security.md) before you deploy it, and
+[SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## Contributing
 
-Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the
-development setup, the tests and the workflow. New features usually start as an
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setup, tests and the workflow. New features usually start as an
 extension: open an
 [extension proposal](https://github.com/linhlln1104/VassilFlow/issues/new?template=extension-proposal.yml)
 first.
@@ -257,7 +262,6 @@ their own notices next to their code.
 ## Acknowledgments
 
 VassilFlow stands on
-[LangGraph](https://github.com/langchain-ai/langgraph) and
-[LangChain](https://github.com/langchain-ai/langchain) for the agent runtime, and
-[Harness²](https://github.com/google-research/harness2) by Google Research for
-**Improve a request**. Thank you to everyone behind them.
+[LangGraph](https://github.com/langchain-ai/langgraph),
+[LangChain](https://github.com/langchain-ai/langchain) and the ideas of
+[Harness²](https://github.com/google-research/harness2).

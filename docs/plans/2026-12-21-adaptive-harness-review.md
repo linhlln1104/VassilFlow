@@ -1492,3 +1492,15 @@ Người dùng muốn xem kết quả ngay cạnh cuộc trò chuyện, như khu
 - *README.* Viết lại quanh những gì sản phẩm làm được: giao việc cho nhóm agent, xem và chạy thử kết quả, cài đặt, kiến trúc, bảng tài liệu. Các tính năng tắt sẵn được ghi rõ là tắt.
 - *Video.* Quay từ giao diện thật trên bản chạy riêng với dữ liệu mẫu; đoạn chờ được tua nhanh và có ghi tốc độ.
 - *Còn lại.* Xóa thư mục `backends/deermem/` sau khi cổng 2026 khởi động lại bằng mã mới.
+
+### 6.37 Nhóm trộn nhiều nguồn model và video mới (người dùng yêu cầu 2026-12-31)
+
+Người dùng muốn người xem thấy ngay rằng một nhóm có thể gồm agent chạy OpenAI, Claude và model trên máy.
+
+- *Nhãn nguồn.* Model có thêm trường `provider`, chỉ để hiển thị và không gửi cho nhà cung cấp. Bộ chọn model, trang Agent, trang Nhóm và thẻ công việc ghi nguồn; model có `locality: local` ghi "Trên máy". Trình cài đặt tự điền nhãn.
+- *Thử thật trên bản riêng.* Trưởng nhóm GPT-6.1 Terra, phần máy chủ GPT-6 Luna, phần trang và người duyệt Claude Sonnet 5.6, test và tài liệu Qwen4 35B trên máy. Việc nhỏ đầu tiên xong sau khoảng 6 phút, 3 test đạt.
+- *Lỗi tìm thấy khi quay.* Nói thêm với nhóm lúc các phần sắp xong thì kế hoạch mới bị từ chối hai lần, chỉ vì từng phần xong đúng lúc trưởng nhóm đang nghĩ; việc dừng với một câu người dùng không trả lời được. Nay mỗi phần xong giữa chừng được bỏ qua một lần, không tính vào hai lần thử.
+- *Claude từ 5.5 trở lên.* Các model này từ chối (lỗi 400) khi lịch sử hội thoại đã đổi mà yêu cầu vẫn mang khối suy nghĩ cũ, và VassilFlow có đổi tin cũ giữa các lượt chạy. Nay yêu cầu xin API bỏ các khối đó. Thử thật: cùng một lịch sử, trước là 400, sau là trả lời đúng. Còn lại: mỗi lượt mới mất phần suy nghĩ của lượt trước, muốn giữ thì phải thôi sửa tin cũ.
+- *Kiểm tra đỏ trên GitHub.* Phần lớn test còn mô tả giao diện và cách chạy cũ, nên test được sửa. Một ca bắt đúng lỗi: mô tả agent phụ bị ẩn trong form agent, đã sửa trong mã. Các ca cần PostgreSQL, Helm hoặc POSIX chỉ xác nhận được trên GitHub.
+- *Video.* Khoảng 1 phút 35, quay trên bản riêng: agent và nhóm ba nguồn, đề xuất, nhóm làm song song, nói thêm giữa chừng, Hộp thư, chạy thử và chỉ chỗ sửa, Improve requests, token theo model. Việc trong video (quầy cho mượn thiết bị) gồm 11 phần, xong sau khoảng 9 phút; 21 test của nó đạt khi chạy riêng. Nhóm không tự chạy được test vì bản riêng tắt lệnh shell.
+- *Chưa làm.* Claude Code và Codex (ACP) làm thành viên của nhóm.
