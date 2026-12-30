@@ -16,9 +16,9 @@ The comparison uses three source baselines:
 
 | Baseline       | Commit                                                               | Meaning                                                                                   |
 | -------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Core runtime   | `feb62dbab0a791735ff0751644b3fb878a22f7e1`                           | Agent runtime immediately before Office                                                   |
-| Office engine  | `e91c578198f8d5b125550390dffdb4efe31e54b7`                           | Structured Office tools, package engine, renderer, and visual QA                          |
-| Office product | `84317ec259d99375c770911d9ebfc7e2e042a78a` plus the current worktree | Agent contract, project/revision APIs, templates, project UI, and shared Agent chat shell |
+| Core runtime   | `b9456ebd926e8938ae24b8af2645c6d9075ba0f5`                           | Agent runtime immediately before Office                                                   |
+| Office engine  | `69ea769bde7571d4a71a48022edac46af182814b`                           | Structured Office tools, package engine, renderer, and visual QA                          |
+| Office product | `c0735c35366b7bf5dfc8bf515340fcdb72c431df` plus the current worktree | Agent contract, project/revision APIs, templates, project UI, and shared Agent chat shell |
 
 The Office engine batch changed 70 files with 36,907 insertions. The Office
 product batch changed 197 files with 41,049 insertions. That scale makes an
