@@ -4,8 +4,8 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from vassilflow_extension_knowledge_management.contracts import Model, Operation, ProcessingOptions
 from pydantic import Field, field_validator, model_validator
+from vassilflow_extension_knowledge_management.contracts import Model, Operation, ProcessingOptions
 
 OPERATIONS = frozenset({"capabilities", "status", "upload", "url", "manual", "reprocess", "cancel"})
 TOOLS = frozenset({"knowledge_search", "knowledge_entries_search", "entity_relations_search"})

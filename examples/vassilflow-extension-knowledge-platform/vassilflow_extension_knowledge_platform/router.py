@@ -4,10 +4,10 @@ import logging
 import sqlite3
 from typing import Literal
 
-from vassilflow_extension_api.auth import arequire_plugin_management
-from vassilflow_extension_knowledge_management.contracts import IngestRequest, ManagementCredentialUnavailable, ProcessingOptions
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
+from vassilflow_extension_api.auth import arequire_plugin_management
+from vassilflow_extension_knowledge_management.contracts import IngestRequest, ManagementCredentialUnavailable, ProcessingOptions
 
 from .models import Update
 from .store import RevisionConflict, administrator

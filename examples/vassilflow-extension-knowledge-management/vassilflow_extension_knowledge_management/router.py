@@ -3,9 +3,9 @@
 import logging
 from typing import Literal
 
-from vassilflow_extension_api.auth import arequire_plugin_management
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
+from vassilflow_extension_api.auth import arequire_plugin_management
 
 from .contracts import IngestRequest, ManagementContext, ManagementCredentialUnavailable, ManagementProvider, ProcessingOptions
 

@@ -16,12 +16,12 @@ user's skill.
 import asyncio
 import json
 
-from vassilflow_extension_api import ExtensionPrincipal, ExtensionRuntimeDeps, HostCapabilityError
-from vassilflow_extension_api.auth import EXTENSION_PRINCIPAL_RESOLVER_KEY
-from vassilflow_extension_api.run_evidence import RUN_EVIDENCE_READER_RESOLVER_KEY, RunStatusView
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_lifecycle import OWNER, FakeEvidence, FakeMutationService
+from vassilflow_extension_api import ExtensionPrincipal, ExtensionRuntimeDeps, HostCapabilityError
+from vassilflow_extension_api.auth import EXTENSION_PRINCIPAL_RESOLVER_KEY
+from vassilflow_extension_api.run_evidence import RUN_EVIDENCE_READER_RESOLVER_KEY, RunStatusView
 
 from vassilflow_extension_skill_evolution.service import EvolutionService, build_router
 

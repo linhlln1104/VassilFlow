@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 from vassilflow_extension_api import (
     AssessmentRef,
     CompletedRunEvidenceReader,
@@ -29,8 +31,6 @@ from vassilflow_extension_api import (
     resolve_principal,
     resolve_run_evidence_reader,
 )
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
 
 from vassilflow_extension_skill_evolution.evaluator import (
     EVALUATOR_NAME,

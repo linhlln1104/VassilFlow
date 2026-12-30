@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Mapping
 from typing import Any
 
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
 from vassilflow_extension_api import (
     CompletedRunEvent,
     CompletedRunEvidenceReader,
@@ -22,8 +24,6 @@ from vassilflow_extension_api import (
     resolve_run_evidence_reader,
 )
 from vassilflow_extension_api.plugins import ActionContext, BackendAction
-from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse
 
 from vassilflow_extension_run_postmortem.postmortem import Postmortem, build_postmortem, render_markdown, to_dict
 

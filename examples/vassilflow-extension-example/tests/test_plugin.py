@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import patch
 
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from vassilflow_extension_api import (
     EXTENSION_TASK_STORE_KEY,
     AgentBuildContext,
@@ -19,8 +21,6 @@ from vassilflow_extension_api import (
     TaskInfo,
     TaskOutcome,
 )
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
 
 from vassilflow_extension_example import install
 

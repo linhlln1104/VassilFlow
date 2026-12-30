@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from vassilflow_extension_api import CompletedRunEvent, CompletedRunEventPage, CompletedRunSnapshot, EvidenceLimits, ExtensionPrincipal, ExtensionRuntimeDeps, HostCapabilityError
 from vassilflow_extension_api.auth import EXTENSION_PRINCIPAL_RESOLVER_KEY
 from vassilflow_extension_api.run_evidence import RUN_EVIDENCE_READER_RESOLVER_KEY, RunPage, RunStatusView
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from vassilflow_extension_run_postmortem.service import PostmortemService, build_router
 

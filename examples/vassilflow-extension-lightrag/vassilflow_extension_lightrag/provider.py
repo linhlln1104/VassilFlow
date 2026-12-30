@@ -8,12 +8,12 @@ import json
 import os
 
 import httpx
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
 from vassilflow.community.lightrag.formatting import normalize_retrieval_result
 from vassilflow.community.provider_credentials import reject_url_userinfo
 from vassilflow.knowledge import KnowledgeCapabilities, KnowledgeRequestContext, RetrievalHit, RetrievalResult
 from vassilflow.knowledge.providers import validate_scope_capabilities
 from vassilflow.knowledge.sources import redact_strings
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
 
 _SUPPORTS_EVIDENCE_DEPENDENCIES = "depends_on" in RetrievalHit.model_fields
 # Hosts before the query excerpt keep cutting long chunks at their head.

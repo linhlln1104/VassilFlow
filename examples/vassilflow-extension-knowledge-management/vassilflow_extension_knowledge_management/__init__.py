@@ -3,9 +3,9 @@
 from importlib import import_module
 from typing import Any
 
+from pydantic import Field
 from vassilflow_extension_api import extension
 from vassilflow_extension_api.plugins import BackendAction, PluginContribution
-from pydantic import Field
 
 from .contracts import Model
 from .router import NAMESPACE, build_router

@@ -7,8 +7,8 @@ Providers own execution and resource authorization; submission is not completion
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from vassilflow_extension_api.auth import ExtensionPrincipal
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from vassilflow_extension_api.auth import ExtensionPrincipal
 
 Operation = Literal["capabilities", "status", "upload", "url", "manual", "reprocess", "cancel"]
 

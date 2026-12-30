@@ -10,6 +10,9 @@ from threading import Lock
 from time import monotonic_ns
 from typing import Any
 
+from fastapi import APIRouter, Depends, HTTPException
+from langchain.agents.middleware import AgentMiddleware
+from langgraph.prebuilt.tool_node import ToolCallRequest
 from vassilflow_extension_api import (
     AgentBuildContext,
     AgentScope,
@@ -24,9 +27,6 @@ from vassilflow_extension_api import (
     TaskOutcome,
     task_store_from_runtime,
 )
-from fastapi import APIRouter, Depends, HTTPException
-from langchain.agents.middleware import AgentMiddleware
-from langgraph.prebuilt.tool_node import ToolCallRequest
 
 
 @dataclass
