@@ -32,6 +32,7 @@ import {
 } from "@/components/ai-elements/chain-of-thought";
 import { CodeBlock } from "@/components/ai-elements/code-block";
 import { Button } from "@/components/ui/button";
+import { parseWriteFileArtifact } from "@/core/artifacts/preview";
 import {
   buildWriteFileArtifactURL,
   resolveArtifactURL,
@@ -53,6 +54,7 @@ import { stringArg } from "@/core/tools/utils";
 import { extractTitleFromMarkdown } from "@/core/utils/markdown";
 import { parseProposeWorkResult } from "@/core/work-board/tool-result";
 import { env } from "@/env";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn, externalLinkClass } from "@/lib/utils";
 
 import { useArtifacts } from "../artifacts";
@@ -780,14 +782,17 @@ export function workToolLabel(
   failed = false,
 ): string | null {
   if (name === "check_work") return t.toolCalls.checkWork;
-  if (name !== "propose_work") return null;
-  if (failed) return t.toolCalls.proposeWorkFailed;
+  if (name !== "propose_work" && name !== "tell_work") return null;
+  const c = t.toolCalls;
+  const [pending, done, failure] =
+    name === "tell_work"
+      ? [c.tellWorkPending, c.tellWork, c.tellWorkFailed]
+      : [c.proposeWorkPending, c.proposeWork, c.proposeWorkFailed];
+  if (failed) return failure;
   if (result == null || (typeof result === "string" && !result.trim())) {
-    return t.toolCalls.proposeWorkPending;
+    return pending;
   }
-  return parseProposeWorkResult(result)
-    ? t.toolCalls.proposeWork
-    : t.toolCalls.proposeWorkFailed;
+  return parseProposeWorkResult(result) ? done : failure;
 }
 
 // Shared routing for result conversion and specialized rendering.
@@ -807,6 +812,7 @@ function getToolCallKind(name: string) {
     case "schedule_task":
     case "stop_scheduled_task":
     case "propose_work":
+    case "tell_work":
     case "check_work":
       return name;
     default:
@@ -851,6 +857,7 @@ function ToolCall({
   const kind = getToolCallKind(name);
   const { setOpen, autoOpen, autoSelect, selectedArtifact, select } =
     useArtifacts();
+  const isMobile = useIsMobile();
   const browserViewPanel = useMaybeBrowserView();
   const tokenLabel = tokenDebugStep
     ? formatDebugToken(tokenDebugStep, t)
@@ -860,7 +867,8 @@ function ToolCall({
   const labelsFailure =
     kind === "schedule_task" ||
     kind === "stop_scheduled_task" ||
-    kind === "propose_work";
+    kind === "propose_work" ||
+    kind === "tell_work";
   const resolveLabel = (fallback: React.ReactNode) => {
     const label = tokenDebugStep ? (
       <DebugStepLabel label={tokenDebugStep.label} token={tokenLabel} />
@@ -889,7 +897,15 @@ function ToolCall({
         toolCallId: id,
       })
     : null;
+  // An edit carries no whole file, so the panel can only follow one that already
+  // shows this file. On a phone the panel would cover the chat and its approvals.
+  const canPreview =
+    !isMobile &&
+    (kind === "write_file" ||
+      (!!selectedArtifact &&
+        parseWriteFileArtifact(selectedArtifact)?.path === writeFilePath));
   const autoOpenArtifactUrl =
+    canPreview &&
     !sidecarSurface &&
     isLoading &&
     isLast &&
@@ -1273,7 +1289,11 @@ function ToolCall({
         )}
       </ChainOfThoughtStep>
     );
-  } else if (kind === "propose_work" || kind === "check_work") {
+  } else if (
+    kind === "propose_work" ||
+    kind === "tell_work" ||
+    kind === "check_work"
+  ) {
     return (
       <ChainOfThoughtStep
         key={id}

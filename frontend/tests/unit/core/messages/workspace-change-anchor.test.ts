@@ -2,7 +2,7 @@ import type { Message } from "@langchain/langgraph-sdk";
 import { describe, expect, test } from "@rstest/core";
 
 import { getMessageGroups } from "@/core/messages/utils";
-import { getWorkspaceChangeAnchorGroupIndices } from "@/core/messages/workspace-change-anchor";
+import { getWorkspaceChangeAnchors } from "@/core/messages/workspace-change-anchor";
 
 function message(
   id: string,
@@ -50,7 +50,7 @@ describe("workspace change card placement", () => {
       "assistant:processing",
       "assistant",
     ]);
-    expect([...getWorkspaceChangeAnchorGroupIndices(groups)]).toEqual([3]);
+    expect([...getWorkspaceChangeAnchors(groups).keys()]).toEqual([3]);
   });
 
   test("anchors one card per run across consecutive turns", () => {
@@ -62,7 +62,7 @@ describe("workspace change card placement", () => {
       message("ai-2-final", "ai", "Second answer", "run-2"),
     ]);
 
-    expect([...getWorkspaceChangeAnchorGroupIndices(groups)]).toEqual([2, 4]);
+    expect([...getWorkspaceChangeAnchors(groups).keys()]).toEqual([2, 4]);
   });
 
   test("ignores groups that never render the card", () => {
@@ -74,7 +74,24 @@ describe("workspace change card placement", () => {
       toolResult("tool-1", "run-1", "call-1"),
     ]);
 
-    expect(getWorkspaceChangeAnchorGroupIndices(groups).size).toBe(0);
+    expect(getWorkspaceChangeAnchors(groups).size).toBe(0);
+  });
+
+  test("counts the parts of a request that ended on an approval card", () => {
+    const groups = getMessageGroups([
+      message("human-1", "human", "Stopped task"),
+      toolCall("ai-0", "run-0", "call-0"),
+      message("human-2", "human", "Write two files"),
+      toolCall("ai-1", "run-1", "call-1"),
+      toolResult("tool-1", "run-1", "call-1"),
+      toolCall("ai-2", "run-2", "call-2"),
+      toolResult("tool-2", "run-2", "call-2"),
+      message("ai-final", "ai", "Done.", "run-3"),
+    ]);
+
+    expect([...getWorkspaceChangeAnchors(groups).values()]).toEqual([
+      ["run-1", "run-2", "run-3"],
+    ]);
   });
 
   test("skips assistant bubbles without a run id", () => {
@@ -85,7 +102,7 @@ describe("workspace change card placement", () => {
       message("ai-final", "ai", "Hi there"),
     ]);
 
-    expect(getWorkspaceChangeAnchorGroupIndices(groups).size).toBe(0);
+    expect(getWorkspaceChangeAnchors(groups).size).toBe(0);
   });
 
   test("keeps the streaming bubble anchored while the turn is still loading", () => {
@@ -99,12 +116,12 @@ describe("workspace change card placement", () => {
     const streaming = getMessageGroups(messages, {
       isCurrentTurnLoading: true,
     });
-    expect(getWorkspaceChangeAnchorGroupIndices(streaming).size).toBe(0);
+    expect(getWorkspaceChangeAnchors(streaming).size).toBe(0);
 
     const settled = getMessageGroups([
       ...messages,
       message("ai-final", "ai", "Done.", "run-1"),
     ]);
-    expect([...getWorkspaceChangeAnchorGroupIndices(settled)]).toEqual([2]);
+    expect([...getWorkspaceChangeAnchors(settled).keys()]).toEqual([2]);
   });
 });

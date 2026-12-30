@@ -1,100 +1,100 @@
 "use client";
 
-import { ArrowUpRightIcon, FileDiffIcon } from "lucide-react";
+import { FileDiffIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { useI18n } from "@/core/i18n/hooks";
-import { useWorkspaceChanges } from "@/core/workspace-changes/hooks";
-import {
-  getChangedFileCount,
-  sortWorkspaceChanges,
-} from "@/core/workspace-changes/summary";
+import { useRequestChanges } from "@/core/workspace-changes/hooks";
 import type { WorkspaceFileChange } from "@/core/workspace-changes/types";
 import { cn } from "@/lib/utils";
 
+import { useMaybeWorkbench } from "../workbench/context";
+
 import { WorkspaceChangePanel } from "./workspace-change-panel";
+
+// What the run tab can start: a Python web program or a page.
+const RUNNABLE = /\.(?:py|html?)$/i;
 
 export function WorkspaceChangeBadge({
   threadId,
-  runId,
+  runIds,
   disabled,
 }: {
   threadId: string;
-  runId?: string;
+  /** The runs of the request that the message answers, oldest first. */
+  runIds: readonly string[];
   disabled?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const { data, isLoading } = useWorkspaceChanges({
-    threadId,
-    runId,
-    includeFiles: true,
-    includeDiff: false,
-    enabled: Boolean(runId) && !disabled,
-  });
-
-  if (!runId || !data?.available) {
+  const anyWorkbench = useMaybeWorkbench();
+  // A worker's messages show in the panel of the conversation that started it.
+  const workbench = anyWorkbench?.threadId === threadId ? anyWorkbench : null;
+  const changes = useRequestChanges(threadId, runIds, !disabled);
+  if (!changes || changes.count === 0) {
     return null;
   }
-
-  const count = getChangedFileCount(data.summary);
-  if (count === 0) {
-    return null;
-  }
-
-  const files = sortWorkspaceChanges(data.files);
+  const { files } = changes;
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <div className="border-border/70 bg-muted/20 mt-3 overflow-hidden rounded-xl border">
-        <div className="border-border/70 flex items-center justify-between gap-3 border-b p-3">
+        <div className="border-border/70 flex flex-wrap items-center justify-between gap-3 border-b p-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="bg-background/80 flex size-10 shrink-0 items-center justify-center rounded-lg">
               <FileDiffIcon className="text-muted-foreground size-4" />
             </div>
             <div className="min-w-0">
               <div className="text-foreground text-sm font-semibold">
-                {t.workspaceChanges.editedTitle(count)}
+                {t.workspaceChanges.editedTitle(changes.count)}
               </div>
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground mt-0.5 inline-flex items-center gap-1 text-xs font-medium transition-colors"
-                onClick={() => setOpen(true)}
-              >
-                {t.workspaceChanges.viewChanges}
-                <ArrowUpRightIcon className="size-3" />
-              </button>
+              <SummaryDelta
+                additions={changes.additions}
+                deletions={changes.deletions}
+                className="text-xs font-semibold"
+              />
             </div>
           </div>
-          <SummaryDelta
-            additions={data.summary.additions}
-            deletions={data.summary.deletions}
-            className="hidden text-xs font-semibold sm:inline-flex"
-          />
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {workbench &&
+              files.some(
+                (file) => file.status !== "deleted" && RUNNABLE.test(file.path),
+              ) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => workbench.show("run")}
+                >
+                  <PlayIcon />
+                  {t.workbench.tabs.run}
+                </Button>
+              )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                workbench
+                  ? workbench.show("changes", { runId: changes.runIds.at(-1) })
+                  : setOpen(true)
+              }
+            >
+              {t.workspaceChanges.viewChanges}
+            </Button>
+          </div>
         </div>
 
         <div className="py-1">
-          {isLoading && (
-            <div className="text-muted-foreground px-3 py-2 text-xs">
-              {t.workspaceChanges.loading}
-            </div>
-          )}
-          {!isLoading &&
-            files.map((file) => (
-              <WorkspaceChangeSummaryRow
-                key={`${file.status}:${file.path}`}
-                file={file}
-              />
-            ))}
+          {files.map((file) => (
+            <WorkspaceChangeSummaryRow
+              key={`${file.status}:${file.path}`}
+              file={file}
+            />
+          ))}
         </div>
       </div>
-      <WorkspaceChangePanel
-        threadId={threadId}
-        runId={runId}
-        fallbackSummary={data.summary}
-        open={open}
-      />
+      <WorkspaceChangePanel threadId={threadId} changes={changes} />
     </Sheet>
   );
 }

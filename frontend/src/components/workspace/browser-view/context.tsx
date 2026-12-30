@@ -18,6 +18,8 @@ export interface BrowserViewFrame {
 
 interface BrowserViewContextValue {
   open: boolean;
+  /** A new frame opened it, not the user. */
+  openedByAgent: boolean;
   latestFrame: BrowserViewFrame | null;
   pushFrame: (frame: BrowserViewFrame) => void;
   openPanel: () => void;
@@ -27,7 +29,7 @@ interface BrowserViewContextValue {
 const BrowserViewContext = createContext<BrowserViewContextValue | null>(null);
 
 export function BrowserViewProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [openedBy, setOpenedBy] = useState<"user" | "agent" | null>(null);
   const [latestFrame, setLatestFrame] = useState<BrowserViewFrame | null>(null);
 
   const pushFrame = useCallback((frame: BrowserViewFrame) => {
@@ -42,18 +44,25 @@ export function BrowserViewProvider({ children }: { children: ReactNode }) {
       }
       if (prev?.screenshot !== frame.screenshot) {
         // A new browser frame arrived — surface the panel automatically.
-        setOpen(true);
+        setOpenedBy((current) => current ?? "agent");
       }
       return frame;
     });
   }, []);
 
-  const openPanel = useCallback(() => setOpen(true), []);
-  const close = useCallback(() => setOpen(false), []);
+  const openPanel = useCallback(() => setOpenedBy("user"), []);
+  const close = useCallback(() => setOpenedBy(null), []);
 
   const value = useMemo(
-    () => ({ open, latestFrame, pushFrame, openPanel, close }),
-    [open, latestFrame, pushFrame, openPanel, close],
+    () => ({
+      open: openedBy !== null,
+      openedByAgent: openedBy === "agent",
+      latestFrame,
+      pushFrame,
+      openPanel,
+      close,
+    }),
+    [openedBy, latestFrame, pushFrame, openPanel, close],
   );
 
   return (

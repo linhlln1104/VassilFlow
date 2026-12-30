@@ -271,7 +271,7 @@ export function MessageListItem({
   artifactPaths = [],
   knowledgeSources = [],
   showCopyButton = true,
-  showWorkspaceChanges = false,
+  workspaceChangeRunIds,
   durationSeconds,
   canEdit = false,
   editLockedByGoal = false,
@@ -287,7 +287,7 @@ export function MessageListItem({
   feedback?: FeedbackData | null;
   runId?: string;
   showCopyButton?: boolean;
-  showWorkspaceChanges?: boolean;
+  workspaceChangeRunIds?: readonly string[];
   durationSeconds?: number;
   canEdit?: boolean;
   /** Edit would be allowed but for an active goal: show the pencil locked. */
@@ -370,8 +370,7 @@ export function MessageListItem({
         threadId={threadId}
         artifactPaths={artifactPaths}
         knowledgeSources={knowledgeSources}
-        runId={runId}
-        showWorkspaceChanges={showWorkspaceChanges}
+        workspaceChangeRunIds={workspaceChangeRunIds}
         durationSeconds={durationSeconds}
         editState={
           isHuman && edit
@@ -572,8 +571,7 @@ function MessageContent_({
   threadId,
   artifactPaths,
   knowledgeSources = [],
-  runId,
-  showWorkspaceChanges = false,
+  workspaceChangeRunIds,
   durationSeconds,
   editState,
 }: {
@@ -584,8 +582,7 @@ function MessageContent_({
   threadId: string;
   artifactPaths: readonly string[];
   knowledgeSources?: readonly RetrievalSource[];
-  runId?: string;
-  showWorkspaceChanges?: boolean;
+  workspaceChangeRunIds?: readonly string[];
   durationSeconds?: number;
   editState?: {
     draft: string;
@@ -834,10 +831,10 @@ function MessageContent_({
       </MessageArtifactPathsContext.Provider>
       <CitationSourcesPanel sources={citationSources} />
       <KnowledgeSourcesPanel content={contentToDisplay} />
-      {message.type === "ai" && showWorkspaceChanges && (
+      {message.type === "ai" && workspaceChangeRunIds && (
         <WorkspaceChangeBadge
           threadId={threadId}
-          runId={runId}
+          runIds={workspaceChangeRunIds}
           disabled={isLoading}
         />
       )}

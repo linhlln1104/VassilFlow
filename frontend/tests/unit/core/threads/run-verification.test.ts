@@ -99,7 +99,7 @@ describe("runVerificationNotice", () => {
     });
     expect(
       runVerificationNotice(
-        payload({ verdict: "unverified", files_written: 1 }),
+        payload({ files_written: 1, files_checked: 1 }),
         zhCN,
       ),
     ).toEqual({
@@ -113,6 +113,10 @@ describe("runVerificationNotice", () => {
 
   it("stays quiet when there is nothing to tell", () => {
     expect(runVerificationNotice(payload({}), enUS)).toBeNull();
+    // A price list or another text file needs no test.
+    expect(
+      runVerificationNotice(payload({ files_written: 2 }), enUS),
+    ).toBeNull();
     expect(
       runVerificationNotice(
         payload({ recorded: false, verdict: "unverified", files_written: 3 }),

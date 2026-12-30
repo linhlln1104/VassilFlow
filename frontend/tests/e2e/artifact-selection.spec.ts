@@ -120,7 +120,7 @@ test("artifact quotes retain the selected source line in the conversation", asyn
     .getByTestId("artifact-selection-toolbar")
     .getByRole("button", { name: "Add to conversation" })
     .click();
-  const composer = page.getByPlaceholder(/How can I assist you/i);
+  const composer = page.getByPlaceholder(/describe what you need/i);
   const form = composer.locator("xpath=ancestor::form");
   await expect(form).toContainText("selected text fragment");
   let submitted: unknown;
@@ -422,7 +422,7 @@ for (const discard of ["close draft", "delete thread"] as const) {
       await page.getByTestId("sidecar-delete-button").click();
       await page.getByTestId("sidecar-delete-confirm-button").click();
     } else {
-      await page.getByTestId("sidecar-close-button").click();
+      await page.getByTestId("workbench-close").click();
     }
     await expect(page.getByTestId("sidecar-panel")).toBeHidden();
     await page

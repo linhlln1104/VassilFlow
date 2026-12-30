@@ -53,6 +53,7 @@ import { uuid } from "@/core/utils/uuid";
 import { ArtifactsProvider } from "../artifacts/context";
 import { MessageList } from "../messages";
 import { ThreadContext } from "../messages/context";
+import { useMaybeWorkbench } from "../workbench/context";
 
 import { useWorkerPanel } from "./context";
 import {
@@ -65,8 +66,27 @@ import { useWorkerDrafts, WorkerComposer } from "./worker-composer";
 
 type WorkerInputRetries = Map<string, { payload: string; requestId: string }>;
 
+/** The tab above the panel closes it where there is one. */
+function CloseButton() {
+  const { t } = useI18n();
+  const { close } = useWorkerPanel();
+  if (useMaybeWorkbench()) return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      title={t.common.close}
+      aria-label={t.common.close}
+      onClick={close}
+    >
+      <X />
+    </Button>
+  );
+}
+
 export function WorkerThreadPanel() {
-  const { selectedTaskId, tasks, close } = useWorkerPanel();
+  const { selectedTaskId, tasks } = useWorkerPanel();
   const { t } = useI18n();
   const [streamingTaskId, setStreamingTaskId] = useState<string | null>(null);
   const draftState = useWorkerDrafts();
@@ -84,14 +104,7 @@ export function WorkerThreadPanel() {
           <span className="flex-1 text-sm">
             {t.coordinationTasks.relations}
           </span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t.common.close}
-            onClick={close}
-          >
-            <X />
-          </Button>
+          <CloseButton />
         </header>
         <div className="text-muted-foreground grid flex-1 place-content-center gap-2 text-sm">
           {retrieval.isError ? (
@@ -135,8 +148,7 @@ function WorkerConversation({
   onStreamingTaskChange: (taskId: string | null) => void;
 }) {
   const { t } = useI18n();
-  const { tasks, openTask, close, canReference, referenceTask } =
-    useWorkerPanel();
+  const { tasks, openTask, canReference, referenceTask } = useWorkerPanel();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -397,16 +409,7 @@ function WorkerConversation({
             </Link>
           </Button>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={t.common.close}
-          aria-label={t.common.close}
-          onClick={close}
-        >
-          <X />
-        </Button>
+        <CloseButton />
       </header>
 
       {authorizationRequired && (

@@ -241,13 +241,13 @@ test.describe("Sidebar navigation", () => {
               name: "Import Agent",
               exact: true,
             });
-            const newAgentButtons = page.getByRole("button", {
+            const newAgentButtons = page.getByRole("link", {
               name: "New Agent",
               exact: true,
             });
             const headerNewAgentButton = newAgentButtons.first();
             await expect(title).toBeVisible();
-            // The mocked empty gallery also exposes a second New Agent button.
+            // The mocked empty list also shows a second New Agent link.
             await expect(newAgentButtons).toHaveCount(2);
             await page.evaluate(() =>
               document.fonts.ready.then(() => undefined),

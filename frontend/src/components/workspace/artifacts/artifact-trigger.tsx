@@ -5,6 +5,7 @@ import { Tooltip } from "@/components/workspace/tooltip";
 import { useI18n } from "@/core/i18n/hooks";
 
 import { useMaybeSidecar } from "../sidecar/context";
+import { useMaybeWorkbench } from "../workbench/context";
 
 import { useArtifacts } from "./context";
 
@@ -12,6 +13,7 @@ export const ArtifactTrigger = () => {
   const { t } = useI18n();
   const { artifacts, setOpen: setArtifactsOpen } = useArtifacts();
   const sidecar = useMaybeSidecar();
+  const workbench = useMaybeWorkbench();
 
   if (!artifacts || artifacts.length === 0) {
     return null;
@@ -24,6 +26,10 @@ export const ArtifactTrigger = () => {
         variant="ghost"
         data-testid="artifact-trigger"
         onClick={() => {
+          if (workbench) {
+            workbench.show("files");
+            return;
+          }
           sidecar?.close();
           setArtifactsOpen(true);
         }}

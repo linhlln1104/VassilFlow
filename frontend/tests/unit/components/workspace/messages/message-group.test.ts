@@ -954,6 +954,13 @@ describe("work board tool steps", () => {
     expect(
       workToolLabel("propose_work", { error: "Give at least one part" }, enUS),
     ).toBe(copy.proposeWorkFailed);
+    expect(workToolLabel("tell_work", undefined, enUS)).toBe(
+      copy.tellWorkPending,
+    );
+    expect(workToolLabel("tell_work", made, enUS)).toBe(copy.tellWork);
+    expect(workToolLabel("tell_work", { error: "closed" }, enUS)).toBe(
+      copy.tellWorkFailed,
+    );
     expect(workToolLabel("check_work", undefined, enUS)).toBe(copy.checkWork);
     expect(workToolLabel("bash", undefined, enUS)).toBeNull();
   });
@@ -1122,6 +1129,7 @@ describe("MessageGroup tool links", () => {
     "schedule_task",
     "stop_scheduled_task",
     "propose_work",
+    "tell_work",
     "check_work",
     "browser_navigate",
     "mcp_lookup",

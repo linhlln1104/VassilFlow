@@ -46,6 +46,7 @@ import { TokenUsageIndicator } from "@/components/workspace/token-usage-indicato
 import { useActiveGoal } from "@/components/workspace/use-active-goal";
 import { Welcome } from "@/components/workspace/welcome";
 import { WorkSessionBackLink } from "@/components/workspace/work-board/work-session-back-link";
+import { WorkbenchTrigger } from "@/components/workspace/workbench/workbench-tab-bar";
 import { WorkspaceSidebarTrigger } from "@/components/workspace/workspace-sidebar-trigger";
 import { GatewayApiError } from "@/core/api/errors";
 import { useAuth } from "@/core/auth/AuthProvider";
@@ -916,8 +917,10 @@ export default function ChatPage() {
                       metadata={threadMetadata.data?.metadata}
                     />
                   )}
-                {affiliatedProjectId && (
-                  <ProjectAffiliationBadge projectId={affiliatedProjectId} />
+                {(projectParam ?? affiliatedProjectId) && (
+                  <ProjectAffiliationBadge
+                    projectId={projectParam ?? affiliatedProjectId!}
+                  />
                 )}
               </div>
               <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-1 sm:gap-x-2 max-md:[&>button]:min-h-11">
@@ -959,6 +962,7 @@ export default function ChatPage() {
                 />
                 <ThreadExtensionActions threadId={threadId} />
                 <ArtifactTrigger />
+                <WorkbenchTrigger />
               </div>
             </header>
             <main className="flex min-h-0 max-w-full flex-1 flex-col">

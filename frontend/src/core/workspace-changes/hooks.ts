@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { fetchWorkspaceChanges } from "./api";
+import { type MergedChanges, mergeRunChanges } from "./summary";
 import type { WorkspaceChangesResponse } from "./types";
 
 export function workspaceChangesQueryKey(
@@ -53,5 +54,33 @@ export function useWorkspaceChanges({
     retry: false,
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
+  });
+}
+
+/** The files that the runs of one request changed, without their lines; `null` until all are known. */
+export function useRequestChanges(
+  threadId: string,
+  runIds: readonly string[],
+  enabled: boolean,
+): MergedChanges | null {
+  return useQueries({
+    queries: runIds.map((runId) => ({
+      queryKey: workspaceChangesQueryKey(threadId, runId, true, false),
+      queryFn: () =>
+        fetchWorkspaceChanges({ threadId, runId, includeDiff: false }),
+      enabled,
+      retry: false,
+      staleTime: 5 * 60 * 1000,
+      refetchOnWindowFocus: false,
+    })),
+    combine: (results) =>
+      results.some((result) => result.isPending)
+        ? null
+        : mergeRunChanges(
+            runIds.flatMap((runId, index) => {
+              const changes = results[index]?.data;
+              return changes?.available ? [{ runId, changes }] : [];
+            }),
+          ),
   });
 }

@@ -4,6 +4,7 @@ import {
   getChangedFileCount,
   getWorkspaceChangeBadgeLabel,
   getWorkspaceChangeLineClass,
+  mergeRunChanges,
   sortWorkspaceChanges,
 } from "@/core/workspace-changes/summary";
 import type {
@@ -52,6 +53,55 @@ const changes: WorkspaceChangesResponse = {
 };
 
 describe("workspace change summary helpers", () => {
+  test("lists a file once when several runs of a request changed it", () => {
+    const run = (
+      runId: string,
+      summary: Partial<WorkspaceChangesResponse["summary"]>,
+      files: WorkspaceFileChange[],
+    ) => ({
+      runId,
+      changes: {
+        ...changes,
+        summary: {
+          ...changes.summary,
+          created: 0,
+          modified: 0,
+          additions: 0,
+          deletions: 0,
+          ...summary,
+        },
+        files,
+      },
+    });
+    const merged = mergeRunChanges([
+      run("run-1", { created: 1, additions: 9 }, [
+        makeFileChange({ path: "/a.py", status: "created", additions: 9 }),
+      ]),
+      run("run-2", { created: 1, modified: 1, additions: 3, deletions: 1 }, [
+        makeFileChange({
+          path: "/a.py",
+          status: "modified",
+          additions: 1,
+          deletions: 1,
+        }),
+        makeFileChange({ path: "/b.html", status: "created", additions: 2 }),
+      ]),
+      run("run-3", {}, []),
+    ]);
+    expect(merged).toMatchObject({
+      runIds: ["run-1", "run-2"],
+      count: 2,
+      additions: 12,
+      deletions: 1,
+    });
+    expect(
+      merged.files.map((file) => [file.path, file.status, file.additions]),
+    ).toEqual([
+      ["/a.py", "created", 10],
+      ["/b.html", "created", 2],
+    ]);
+  });
+
   test("counts created, modified, and deleted files", () => {
     expect(getChangedFileCount(changes.summary)).toBe(3);
   });

@@ -268,7 +268,7 @@ test("aligns the submitted worker span with the trimmed message", async () => {
   await act(async () => {
     await result.current.sendMessage(
       "thread-1",
-      { files: [], text: "  🦌 @Build  " },
+      { files: [], text: "  🦊 @Build  " },
       undefined,
       { additionalKwargs: { worker_references: [reference] } },
     );
@@ -277,7 +277,7 @@ test("aligns the submitted worker span with the trimmed message", async () => {
     [{ messages: Message[] }]
   >;
   const submitted = submitCalls.at(-1)?.[0].messages.at(-1);
-  expect(submitted?.content).toEqual([{ type: "text", text: "🦌 @Build" }]);
+  expect(submitted?.content).toEqual([{ type: "text", text: "🦊 @Build" }]);
   expect(submitted?.additional_kwargs?.worker_references).toEqual([
     { ...reference, mention_spans: [{ start: 3, end: 9 }] },
   ]);

@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   lazy,
@@ -1099,13 +1100,13 @@ it("switches between the worker and sidecar in ChatBox's mobile sheet", async ()
       <Chat />
     </Providers>,
   );
-  expect(screen.getByRole("heading", { name: "Sidecar" })).toBeDefined();
+  expect(await screen.findByText("Sidecar content")).toBeDefined();
   fireEvent.click(screen.getByLabelText("Session relations"));
   expect(
     await screen.findByRole("heading", { name: "Session relations" }),
   ).toBeDefined();
   fireEvent.click(screen.getByText("Open sidecar"));
-  expect(await screen.findByRole("heading", { name: "Sidecar" })).toBeDefined();
+  expect(await screen.findByText("Sidecar content")).toBeDefined();
 });
 
 function MainComposer({ initialValue }: { initialValue?: string }) {
@@ -1462,8 +1463,10 @@ it("keeps streaming worker writes and tool clicks out of the parent Files panel"
   expect(screen.getByRole("region", { name: "Review" })).toBeTruthy();
 
   fireEvent.click(screen.getByTestId("artifact-trigger"));
-  expect(await screen.findByRole("dialog", { name: "Artifacts" })).toBeTruthy();
-  expect(screen.getByTestId("parent-artifacts").textContent).toContain("open");
+  const panel = await screen.findByRole("dialog", { name: "Side panel" });
+  expect(
+    within(panel).getByRole("tab", { name: "Files", selected: true }),
+  ).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Review" })).toBeNull();
 });
 

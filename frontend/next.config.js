@@ -32,6 +32,12 @@ const config = {
   },
   devIndicators: false,
   allowedDevOrigins: getAllowedDevOrigins(),
+  experimental: {
+    // Without nginx the rewrites below carry the API. Next would cut a request
+    // that stays silent for 30 seconds, and running a project's tests and pages
+    // takes longer. Same limit as in docker/nginx/nginx.conf.
+    proxyTimeout: 600_000,
+  },
   async rewrites() {
     const rewrites = [];
     const gatewayURL = getInternalServiceURL(

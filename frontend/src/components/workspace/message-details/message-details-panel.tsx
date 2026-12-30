@@ -6,11 +6,14 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/core/i18n/hooks";
 
+import { useMaybeWorkbench } from "../workbench/context";
+
 import { useMaybeMessageDetails } from "./context";
 
 export function MessageDetailsPanel() {
   const { t } = useI18n();
   const details = useMaybeMessageDetails();
+  const workbench = useMaybeWorkbench();
   const selected = details?.selectedDetail;
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -42,15 +45,17 @@ export function MessageDetailsPanel() {
           {selected.title}
         </h2>
         {selected.actions}
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={t.common.close}
-          title={t.common.close}
-          onClick={() => details.close()}
-        >
-          <XIcon className="size-4" />
-        </Button>
+        {!workbench && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t.common.close}
+            title={t.common.close}
+            onClick={() => details.close()}
+          >
+            <XIcon className="size-4" />
+          </Button>
+        )}
       </header>
       <div
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"

@@ -20,6 +20,8 @@ import { useI18n } from "@/core/i18n/hooks";
 import { isIMEComposing } from "@/lib/ime";
 import { cn } from "@/lib/utils";
 
+import { useMaybeWorkbench } from "../workbench/context";
+
 import { navigateBrowser } from "./api";
 import { useMaybeBrowserView } from "./context";
 import { decideBrowserKeyInput } from "./keyboard";
@@ -34,6 +36,7 @@ export function BrowserViewPanel({
 }) {
   const { t } = useI18n();
   const browserView = useMaybeBrowserView();
+  const workbench = useMaybeWorkbench();
   const frame = browserView?.latestFrame ?? null;
   const imageUrl = frame
     ? resolveArtifactURL(frame.screenshot, threadId)
@@ -417,17 +420,19 @@ export function BrowserViewPanel({
               : t.browserStream.connecting
             : "Live"}
         </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className="shrink-0"
-          onClick={() => {
-            setLive(false);
-            browserView?.close();
-          }}
-        >
-          <XIcon />
-        </Button>
+        {!workbench && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="shrink-0"
+            onClick={() => {
+              setLive(false);
+              browserView?.close();
+            }}
+          >
+            <XIcon />
+          </Button>
+        )}
       </header>
       <main className="relative flex min-h-0 grow flex-col overflow-hidden bg-neutral-950">
         {liveFailureMessage && (

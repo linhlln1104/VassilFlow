@@ -104,6 +104,7 @@ import { MessageList, MESSAGE_LIST_DEFAULT_PADDING_BOTTOM } from "../messages";
 import { useThread as useParentThread } from "../messages/context";
 import { ModeHoverGuide } from "../mode-hover-guide";
 import { Tooltip } from "../tooltip";
+import { useMaybeWorkbench } from "../workbench/context";
 
 import { ArtifactRewriteReview } from "./artifact-rewrite-review";
 import { type SidecarReference, useSidecar } from "./context";
@@ -140,6 +141,7 @@ export function SidecarPanel({ className }: { className?: string }) {
   const { user } = useAuth();
   const canDeleteThreads = hasPermission(user, PERMISSIONS.THREADS_DELETE);
   const sidecar = useSidecar();
+  const workbench = useMaybeWorkbench();
   const { thread: parentThread } = useParentThread();
   const [localSettings] = useLocalSettings();
   const modelChoices = useModelChoices(sidecar.projectId);
@@ -615,20 +617,22 @@ export function SidecarPanel({ className }: { className?: string }) {
             </Button>
           </Tooltip>
         )}
-        <Tooltip content={t.common.close}>
-          <Button
-            aria-label={t.common.close}
-            className="text-muted-foreground hover:text-foreground"
-            data-testid="sidecar-close-button"
-            size="icon-sm"
-            variant="ghost"
-            onClick={() =>
-              hasSidecarThread ? sidecar.close() : discardDraftAndClose()
-            }
-          >
-            <XIcon />
-          </Button>
-        </Tooltip>
+        {!workbench && (
+          <Tooltip content={t.common.close}>
+            <Button
+              aria-label={t.common.close}
+              className="text-muted-foreground hover:text-foreground"
+              data-testid="sidecar-close-button"
+              size="icon-sm"
+              variant="ghost"
+              onClick={() =>
+                hasSidecarThread ? sidecar.close() : discardDraftAndClose()
+              }
+            >
+              <XIcon />
+            </Button>
+          </Tooltip>
+        )}
       </header>
 
       <div className="min-h-0 flex-1">

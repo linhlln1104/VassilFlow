@@ -1,4 +1,8 @@
-import type { WorkspaceChangeSummary, WorkspaceFileChange } from "./types";
+import type {
+  WorkspaceChangesResponse,
+  WorkspaceChangeSummary,
+  WorkspaceFileChange,
+} from "./types";
 
 export type WorkspaceChangeLineClass =
   | "addition"
@@ -63,4 +67,54 @@ export function sortWorkspaceChanges(files: WorkspaceFileChange[]) {
     }
     return left.path.localeCompare(right.path);
   });
+}
+
+export interface MergedChanges {
+  /** The runs that changed something, oldest first. */
+  runIds: string[];
+  files: WorkspaceFileChange[];
+  count: number;
+  additions: number;
+  deletions: number;
+}
+
+/** One list for the runs of a request, given oldest first; a file that several of them changed is in it once. */
+export function mergeRunChanges(
+  runs: readonly { runId: string; changes: WorkspaceChangesResponse }[],
+): MergedChanges {
+  const changed = runs.filter(
+    ({ changes }) => getChangedFileCount(changes.summary) > 0,
+  );
+  const byPath = new Map<string, WorkspaceFileChange>();
+  let repeated = 0;
+  for (const { changes } of changed) {
+    for (const file of changes.files) {
+      const before = byPath.get(file.path);
+      if (before) repeated += 1;
+      byPath.set(
+        file.path,
+        before
+          ? {
+              ...file,
+              status:
+                before.status === "created" && file.status !== "deleted"
+                  ? "created"
+                  : file.status,
+              additions: before.additions + file.additions,
+              deletions: before.deletions + file.deletions,
+            }
+          : file,
+      );
+    }
+  }
+  const total = (of: (summary: WorkspaceChangeSummary) => number) =>
+    changed.reduce((sum, { changes }) => sum + of(changes.summary), 0);
+  return {
+    runIds: changed.map(({ runId }) => runId),
+    files: sortWorkspaceChanges([...byPath.values()]),
+    // A long list of files is cut, so the count comes from the summaries.
+    count: total(getChangedFileCount) - repeated,
+    additions: total((summary) => summary.additions),
+    deletions: total((summary) => summary.deletions),
+  };
 }

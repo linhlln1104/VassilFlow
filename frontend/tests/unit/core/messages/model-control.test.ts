@@ -30,7 +30,7 @@ it("separates an already applied control from the business task without losing i
 });
 
 it("preserves long Unicode task bodies beyond the preview window", () => {
-  const original = "Use B for this turn: " + "🦌".repeat(5000);
+  const original = "Use B for this turn: " + "🦊".repeat(5000);
   const input = modelTaskInput(original, {
     status: "resolved",
     scope: "turn",
@@ -39,7 +39,7 @@ it("preserves long Unicode task bodies beyond the preview window", () => {
     candidates: [],
     task_offset: 21,
   });
-  expect(input.text).toBe("🦌".repeat(5000));
+  expect(input.text).toBe("🦊".repeat(5000));
 });
 
 it("leaves the delegation request for the parent agent to dispatch", () => {

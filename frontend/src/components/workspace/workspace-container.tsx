@@ -23,6 +23,7 @@ import { WorkspaceSidebarTrigger } from "./workspace-sidebar-trigger";
 // and can therefore be linked to from the breadcrumb.
 const LINKABLE_SECTIONS: Record<string, true> = {
   agents: true,
+  capabilities: true,
   chats: true,
   improve: true,
   "scheduled-tasks": true,
@@ -50,6 +51,10 @@ export function WorkspaceHeader({
   const { t } = useI18n();
   const pathname = usePathname();
   const segments = useMemo(() => {
+    // The sidebar lists the inbox next to Work, not below it.
+    if (pathname?.startsWith("/workspace/work/inbox")) {
+      return ["workspace", "inbox"];
+    }
     const parts = pathname?.split("/") || [];
     if (parts.length > 0) {
       return parts.slice(1, 3);
@@ -148,8 +153,11 @@ function nameOfSegment(
   if (segment === "agents") return t.sidebar.agents;
   if (segment === "usage") return t.usage.title;
   if (segment === "work") return t.sidebar.work;
+  if (segment === "inbox") return t.sidebar.inbox;
   if (segment === "improve") return t.improve.name;
   if (segment === "projects") return t.projects.title;
   if (segment === "trash") return t.trash.title;
+  if (segment === "capabilities") return t.capabilities.title;
+  if (segment === "extensions") return t.extensions.title;
   return segment[0]?.toUpperCase() + segment.slice(1);
 }

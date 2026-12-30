@@ -16,6 +16,7 @@ import {
 import {
   parseProposeWorkResult,
   PROPOSE_WORK_TOOL_NAME,
+  TELL_WORK_TOOL_NAME,
   type ProposedWork,
 } from "@/core/work-board/tool-result";
 
@@ -136,9 +137,13 @@ export function scheduleCardResultOf(
   return parseScheduleToolResult(message.content);
 }
 
-/** A `propose_work` tool message whose result renders as a card. */
+/** A `propose_work` or `tell_work` tool message whose result renders as a card. */
 export function workProposalOf(message: Message): ProposedWork | null {
-  if (message.type !== "tool" || message.name !== PROPOSE_WORK_TOOL_NAME) {
+  if (
+    message.type !== "tool" ||
+    (message.name !== PROPOSE_WORK_TOOL_NAME &&
+      message.name !== TELL_WORK_TOOL_NAME)
+  ) {
     return null;
   }
   return parseProposeWorkResult(message.content);

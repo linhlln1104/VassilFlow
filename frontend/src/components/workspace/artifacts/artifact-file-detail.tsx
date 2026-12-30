@@ -71,6 +71,7 @@ import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "../file-type-icon";
 import { useThread } from "../messages/context";
 import { Tooltip } from "../tooltip";
+import { useMaybeWorkbench } from "../workbench/context";
 
 import { ArtifactDownloadButton } from "./artifact-download-button";
 import {
@@ -94,6 +95,7 @@ export function ArtifactFileDetail({
   threadId: string;
 }) {
   const { t } = useI18n();
+  const workbench = useMaybeWorkbench();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const isAdmin = user?.system_role === "admin";
@@ -677,21 +679,23 @@ export function ArtifactFileDetail({
                 compact
               />
             )}
-            <ArtifactAction
-              icon={XIcon}
-              label={t.common.close}
-              onClick={() => {
-                if (
-                  !hasUnsavedDrafts ||
-                  window.confirm(t.artifactEditing.discardChanges)
-                ) {
-                  setDrafts({});
-                  setEditingPath(null);
-                  setOpen(false);
-                }
-              }}
-              tooltip={t.common.close}
-            />
+            {!workbench && (
+              <ArtifactAction
+                icon={XIcon}
+                label={t.common.close}
+                onClick={() => {
+                  if (
+                    !hasUnsavedDrafts ||
+                    window.confirm(t.artifactEditing.discardChanges)
+                  ) {
+                    setDrafts({});
+                    setEditingPath(null);
+                    setOpen(false);
+                  }
+                }}
+                tooltip={t.common.close}
+              />
+            )}
           </ArtifactActions>
         </div>
       </ArtifactHeader>

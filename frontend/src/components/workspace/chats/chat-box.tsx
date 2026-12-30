@@ -1,4 +1,3 @@
-import { FilesIcon, XIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,14 +7,11 @@ import {
   usePanelRef,
 } from "react-resizable-panels";
 
-import { ConversationEmptyState } from "@/components/ai-elements/conversation";
-import { Button } from "@/components/ui/button";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -29,6 +25,7 @@ import {
 } from "@/core/artifacts/utils";
 import type { TaskSummary } from "@/core/coordination";
 import { useI18n } from "@/core/i18n/hooks";
+import type { WorkbenchTab } from "@/core/workbench/tabs";
 import { env } from "@/env";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -43,6 +40,11 @@ import {
 } from "../message-details/context";
 import { useThread } from "../messages/context";
 import { useMaybeSidecar } from "../sidecar/context";
+import { useWorkbench, WorkbenchProvider } from "../workbench/context";
+import {
+  WorkbenchStartPage,
+  WorkbenchTabBar,
+} from "../workbench/workbench-tab-bar";
 
 function RightPanelLoading() {
   return (
@@ -58,13 +60,6 @@ const ArtifactFileDetail = dynamic(
   () =>
     import("../artifacts/artifact-file-detail").then(
       (module) => module.ArtifactFileDetail,
-    ),
-  { loading: RightPanelLoading },
-);
-const ArtifactFileList = dynamic(
-  () =>
-    import("../artifacts/artifact-file-list").then(
-      (module) => module.ArtifactFileList,
     ),
   { loading: RightPanelLoading },
 );
@@ -97,16 +92,26 @@ const WorkerThreadPanel = dynamic(
   { loading: RightPanelLoading },
 );
 
+const ChangesTab = dynamic(
+  () => import("../workbench/changes-tab").then((module) => module.ChangesTab),
+  { loading: RightPanelLoading },
+);
+const FilesTab = dynamic(
+  () => import("../workbench/files-tab").then((module) => module.FilesTab),
+  { loading: RightPanelLoading },
+);
+const LogTab = dynamic(
+  () => import("../workbench/log-tab").then((module) => module.LogTab),
+  { loading: RightPanelLoading },
+);
+const RunTab = dynamic(
+  () => import("../workbench/run-tab").then((module) => module.RunTab),
+  { loading: RightPanelLoading },
+);
+
 const NO_WORKERS: readonly TaskSummary[] = [];
 const RIGHT_PANEL_ANIMATION_MS = 280;
 const RIGHT_PANEL_DEFAULT_SIZE = "40%";
-
-type RightPanelKind =
-  | "sidecar"
-  | "artifacts"
-  | "browser"
-  | "details"
-  | "worker";
 
 interface ChatBoxProps {
   children: React.ReactNode;
@@ -150,7 +155,12 @@ function ChatBoxWithWorkers({
       onOpen={openWorker}
       closeOnReference={isMobile}
     >
-      <ChatBoxContent {...props} isMobile={isMobile} />
+      <WorkbenchProvider
+        threadId={props.threadId}
+        browserEnabled={props.browserEnabled ?? true}
+      >
+        <ChatBoxContent {...props} isMobile={isMobile} />
+      </WorkbenchProvider>
     </WorkerPanelProvider>
   );
 }
@@ -159,34 +169,26 @@ const ChatBoxContent: React.FC<
   ChatBoxProps & {
     isMobile: boolean;
   }
-> = ({ children, threadId, browserEnabled = true, isMobile }) => {
+> = ({ children, threadId, isMobile }) => {
   const { t } = useI18n();
-  const messageDetails = useMaybeMessageDetails();
-  const detailsOpen = messageDetails?.open ?? false;
+  const { referenceClosing, onCloseAutoFocus } = useWorkerPanel();
   const {
-    open: workerOpen,
-    close: closeWorker,
-    referenceClosing,
-    onCloseAutoFocus,
-  } = useWorkerPanel();
+    open: rightPanelOpen,
+    activeTab,
+    maximized,
+    hide: hideRightPanel,
+  } = useWorkbench();
   const { thread } = useThread();
   const pathname = usePathname();
   const threadIdRef = useRef(threadId);
 
   const {
     artifacts,
-    open: artifactsOpen,
-    setOpen: setArtifactsOpen,
     setArtifacts,
     select: selectArtifact,
     deselect,
     selectedArtifact,
   } = useArtifacts();
-  const sidecar = useMaybeSidecar();
-  const sidecarOpen = sidecar?.open ?? false;
-  const browserView = useMaybeBrowserView();
-  const browserViewOpen = browserEnabled && (browserView?.open ?? false);
-
   const [autoSelectFirstArtifact, setAutoSelectFirstArtifact] = useState(true);
   // A reopened thread can recover artifacts from its tool history.
   const stateArtifacts = thread.values.artifacts;
@@ -242,30 +244,11 @@ const ChatBoxContent: React.FC<
     threadArtifactPaths,
   ]);
 
-  const artifactPanelOpen = useMemo(() => {
-    if (sidecarOpen) {
-      return false;
-    }
-    if (env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true") {
-      return artifactsOpen && artifacts?.length > 0;
-    }
-    return artifactsOpen;
-  }, [artifactsOpen, artifacts, sidecarOpen]);
-
-  const activeRightPanel: RightPanelKind | null = workerOpen
-    ? "worker"
-    : sidecarOpen
-      ? "sidecar"
-      : browserViewOpen
-        ? "browser"
-        : artifactPanelOpen
-          ? "artifacts"
-          : detailsOpen
-            ? "details"
-            : null;
-  const rightPanelOpen = activeRightPanel !== null;
-  const [renderedRightPanel, setRenderedRightPanel] =
-    useState<RightPanelKind | null>(activeRightPanel);
+  // Null on the start page. Kept while the panel closes, so its content does
+  // not vanish before the panel does.
+  const [closingTab, setClosingTab] = useState<WorkbenchTab | null>(activeTab);
+  const renderedTab = rightPanelOpen ? activeTab : closingTab;
+  const [contentMounted, setContentMounted] = useState(rightPanelOpen);
 
   const resizableIdBase = useMemo(() => {
     return pathname.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -312,27 +295,9 @@ const ChatBoxContent: React.FC<
       // Finalize a drag-collapse only after the pointer is released. Closing
       // from onResize at the first 0% frame would break a continuous gesture
       // that reaches the edge and then reverses before release.
-      if (activeRightPanel === "worker") {
-        closeWorker();
-      } else if (activeRightPanel === "sidecar") {
-        sidecar?.close();
-      } else if (activeRightPanel === "browser") {
-        browserView?.close();
-      } else if (activeRightPanel === "details") {
-        messageDetails?.close();
-      } else if (activeRightPanel === "artifacts") {
-        setArtifactsOpen(false);
-      }
+      hideRightPanel();
     },
-    [
-      activeRightPanel,
-      browserView,
-      closeWorker,
-      messageDetails,
-      resizableIdBase,
-      setArtifactsOpen,
-      sidecar,
-    ],
+    [hideRightPanel, resizableIdBase],
   );
 
   useEffect(() => {
@@ -375,123 +340,32 @@ const ChatBoxContent: React.FC<
   }, [rightPanelOpen, sidePanelRef]);
 
   useEffect(() => {
-    if (activeRightPanel) {
-      setRenderedRightPanel(activeRightPanel);
+    if (rightPanelOpen) {
+      setClosingTab(activeTab);
+      setContentMounted(true);
       return;
     }
 
     const timeout = window.setTimeout(() => {
-      setRenderedRightPanel(null);
+      setContentMounted(false);
     }, RIGHT_PANEL_ANIMATION_MS);
 
     return () => {
       window.clearTimeout(timeout);
     };
-  }, [activeRightPanel]);
+  }, [activeTab, rightPanelOpen]);
 
-  useEffect(() => {
-    if (sidecarOpen && artifactsOpen) {
-      setArtifactsOpen(false);
-    }
-  }, [artifactsOpen, setArtifactsOpen, sidecarOpen]);
-
-  useEffect(() => {
-    if (!browserEnabled && browserView?.open) {
-      browserView.close();
-    }
-  }, [browserEnabled, browserView]);
-
-  useEffect(() => {
-    if (detailsOpen && (sidecarOpen || browserViewOpen || artifactPanelOpen)) {
-      messageDetails?.close({ restoreFocus: false });
-    }
-  }, [
-    detailsOpen,
-    sidecarOpen,
-    browserViewOpen,
-    artifactPanelOpen,
-    messageDetails,
-  ]);
-
-  useEffect(() => {
-    if (detailsOpen || sidecarOpen || browserViewOpen || artifactPanelOpen) {
-      closeWorker();
-    }
-  }, [
-    detailsOpen,
-    sidecarOpen,
-    browserViewOpen,
-    artifactPanelOpen,
-    closeWorker,
-  ]);
-
-  const rightPanelContent = useMemo(() => {
-    if (renderedRightPanel === "worker") {
-      return <WorkerThreadPanel />;
-    }
-    if (renderedRightPanel === "details") {
-      return <MessageDetailsPanel />;
-    }
-    if (renderedRightPanel === "browser") {
-      return <BrowserViewPanel threadId={threadId} className="size-full" />;
-    }
-    if (renderedRightPanel === "sidecar") {
-      return <SidecarPanel />;
-    }
-    if (renderedRightPanel === "artifacts" && selectedArtifact) {
-      return (
-        <ArtifactFileDetail
-          className="size-full"
-          filepath={selectedArtifact}
-          threadId={threadId}
-        />
-      );
-    }
-    if (renderedRightPanel === "artifacts") {
-      return (
-        <div className="relative flex size-full justify-center">
-          <div className="absolute top-1 right-1 z-30">
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              onClick={() => {
-                setArtifactsOpen(false);
-              }}
-            >
-              <XIcon />
-            </Button>
-          </div>
-          {artifacts.length === 0 ? (
-            <ConversationEmptyState
-              icon={<FilesIcon />}
-              title="No artifact selected"
-              description="Select an artifact to view its details"
-            />
-          ) : (
-            <div className="flex size-full max-w-(--container-width-sm) flex-col justify-center p-4 pt-8">
-              <header className="shrink-0">
-                <h2 className="text-lg font-medium">Artifacts</h2>
-              </header>
-              <ScrollArea className="min-h-0 grow">
-                <ArtifactFileList
-                  className="max-w-(--container-width-sm) p-4 pt-12"
-                  files={artifacts}
-                  threadId={threadId}
-                />
-              </ScrollArea>
-            </div>
-          )}
-        </div>
-      );
-    }
-    return null;
-  }, [
-    renderedRightPanel,
-    selectedArtifact,
-    threadId,
-    artifacts,
-    setArtifactsOpen,
-  ]);
+  const rightPanelContent = (rightPanelOpen || contentMounted) && (
+    <div className="flex size-full min-h-0 flex-col">
+      <WorkbenchTabBar canMaximize={!isMobile} />
+      <div
+        role={renderedTab ? "tabpanel" : undefined}
+        className={cn("min-h-0 flex-1", renderedTab?.kind === "file" && "p-3")}
+      >
+        <RightPanelContent tab={renderedTab} threadId={threadId} />
+      </div>
+    </div>
+  );
 
   if (isMobile) {
     return (
@@ -500,29 +374,14 @@ const ChatBoxContent: React.FC<
         <Sheet
           open={rightPanelOpen}
           onOpenChange={(open) => {
-            if (open) {
-              return;
-            }
-            closeWorker();
-            if (detailsOpen) {
-              messageDetails?.close();
-            }
-            if (sidecarOpen) {
-              sidecar?.close();
-            }
-            if (browserViewOpen) {
-              browserView?.close();
-            }
-            if (artifactsOpen) {
-              setArtifactsOpen(false);
-            }
+            if (!open) hideRightPanel();
           }}
         >
           <SheetContent
             className={cn(
               "w-[calc(100vw-1rem)] max-w-none gap-0 p-0 sm:max-w-md [&>button]:hidden",
               referenceClosing &&
-                renderedRightPanel === "worker" &&
+                renderedTab?.kind === "worker" &&
                 "data-[state=closed]:animate-none",
             )}
             side="right"
@@ -530,29 +389,13 @@ const ChatBoxContent: React.FC<
           >
             <SheetHeader className="sr-only">
               <SheetTitle>
-                {renderedRightPanel === "worker"
+                {renderedTab?.kind === "worker"
                   ? t.coordinationTasks.relations
-                  : renderedRightPanel === "sidecar"
-                    ? "Sidecar"
-                    : renderedRightPanel === "browser"
-                      ? "Browser"
-                      : renderedRightPanel === "details"
-                        ? (messageDetails?.selectedDetail?.title ??
-                          t.common.more)
-                        : "Artifacts"}
+                  : t.workbench.title}
               </SheetTitle>
-              <SheetDescription>
-                Browse the side panel for this conversation.
-              </SheetDescription>
+              <SheetDescription>{t.workbench.description}</SheetDescription>
             </SheetHeader>
-            <div
-              className={cn(
-                "min-h-0 flex-1",
-                renderedRightPanel !== "worker" && "p-3 pt-10",
-              )}
-            >
-              {rightPanelContent}
-            </div>
+            <div className="min-h-0 flex-1">{rightPanelContent}</div>
           </SheetContent>
         </Sheet>
       </>
@@ -565,7 +408,7 @@ const ChatBoxContent: React.FC<
       orientation="horizontal"
       onLayoutChanged={handlePanelGroupLayoutChanged}
       className={cn(
-        "[container-type:inline-size] size-full min-h-0",
+        "[container-type:inline-size] relative size-full min-h-0",
         // The sized flex item is the library's own `[data-panel]` element, not
         // the child `className` lands on, so the open/close transition has to be
         // addressed from here.
@@ -581,6 +424,7 @@ const ChatBoxContent: React.FC<
         <div
           className="@container relative size-full min-h-0 min-w-0"
           id="chat"
+          inert={maximized && rightPanelOpen}
         >
           {children}
           {!rightPanelOpen && <SessionRelationsCard />}
@@ -610,14 +454,16 @@ const ChatBoxContent: React.FC<
           className={cn(
             "size-full min-h-0 min-w-0 overflow-hidden transition-opacity duration-[280ms] ease-out motion-reduce:transition-none",
             rightPanelOpen ? "opacity-100" : "pointer-events-none opacity-0",
+            // Over the chat instead of beside it: the panel keeps its width
+            // for the way back.
+            maximized &&
+              rightPanelOpen &&
+              "bg-background absolute inset-0 z-40",
           )}
           id="artifacts"
         >
           <div
-            className={cn(
-              "ml-auto h-full",
-              renderedRightPanel === "artifacts" ? "p-4" : "p-0",
-            )}
+            className="ml-auto h-full"
             style={
               pinnedContentWidth === null
                 ? undefined
@@ -631,5 +477,42 @@ const ChatBoxContent: React.FC<
     </ResizablePanelGroup>
   );
 };
+
+function RightPanelContent({
+  tab,
+  threadId,
+}: {
+  tab: WorkbenchTab | null;
+  threadId: string;
+}) {
+  switch (tab?.kind) {
+    case undefined:
+      return <WorkbenchStartPage />;
+    case "worker":
+      return <WorkerThreadPanel />;
+    case "details":
+      return <MessageDetailsPanel />;
+    case "browser":
+      return <BrowserViewPanel threadId={threadId} className="size-full" />;
+    case "sidecar":
+      return <SidecarPanel />;
+    case "changes":
+      return <ChangesTab />;
+    case "files":
+      return <FilesTab />;
+    case "log":
+      return <LogTab />;
+    case "run":
+      return <RunTab />;
+    case "file":
+      return (
+        <ArtifactFileDetail
+          className="size-full"
+          filepath={tab.artifact!}
+          threadId={threadId}
+        />
+      );
+  }
+}
 
 export { ChatBox };

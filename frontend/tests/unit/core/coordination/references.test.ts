@@ -21,8 +21,8 @@ import { type TaskSummary } from "@/core/coordination/types";
 
 describe("worker references", () => {
   it("round trips Unicode and characters that delimit reference tokens", () => {
-    const taskId = "任务🦌%()[]!' <system>";
-    const title = "审查🦌%()[]!' <system>";
+    const taskId = "任务🦊%()[]!' <system>";
+    const title = "审查🦊%()[]!' <system>";
     const token = referenceToken("worker", taskId, title);
     expect(inlineReferences(token)).toEqual([
       { kind: "worker", id: taskId, label: title, start: 0, end: token.length },
@@ -31,7 +31,7 @@ describe("worker references", () => {
       `Status of @${title}?`,
     );
     expect(inlineReferences("@[%zz](ref:worker:abc)")).toEqual([]);
-    const truncated = ("x".repeat(119) + "🦌").slice(0, 120);
+    const truncated = ("x".repeat(119) + "🦊").slice(0, 120);
     expect(
       readableReferences(referenceToken("worker", taskId, truncated)),
     ).toBe(`@${"x".repeat(119)}�`);
@@ -72,10 +72,10 @@ describe("worker references", () => {
     ).toBe("x".repeat(120));
     expect(
       workerDisplayTitle(
-        { ...item, task: { ...item.task, title: `${"x".repeat(119)}🦌extra` } },
+        { ...item, task: { ...item.task, title: `${"x".repeat(119)}🦊extra` } },
         "Untitled",
       ),
-    ).toBe(`${"x".repeat(119)}🦌`);
+    ).toBe(`${"x".repeat(119)}🦊`);
     const text = [
       referenceToken("worker", "task", ""),
       referenceToken("worker", "task", "Duplicate label"),
@@ -97,7 +97,7 @@ describe("worker references", () => {
 
   it("stores readable UTF-16 spans across all reference kinds and repeat worker mentions", () => {
     const text = [
-      "🦌",
+      "🦊",
       referenceToken("skill", "s", "Skill"),
       referenceToken("worker", "first", "Build"),
       referenceToken("file", "f", "🧪.txt"),
@@ -108,7 +108,7 @@ describe("worker references", () => {
       referenceToken("worker", "first", "Build"),
     ].join(" ");
     const readable =
-      "🦌 @Skill @Build @🧪.txt @Build report @Chat @Build @📦 Plugin @Build";
+      "🦊 @Skill @Build @🧪.txt @Build report @Chat @Build @📦 Plugin @Build";
     expect(readableReferences(text)).toBe(readable);
     const refs = workerReferenceMetadata(text).worker_references!;
     expect(
@@ -181,7 +181,7 @@ describe("worker references", () => {
     ).toEqual([]);
   });
 
-  it.each(["", "🦌 "])(
+  it.each(["", "🦊 "])(
     "relocates the lone worker inside a rewrite with prefix %j",
     (prefix) => {
       const refs = [

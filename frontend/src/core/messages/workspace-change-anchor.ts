@@ -9,7 +9,7 @@ import type { MessageGroup } from "./utils";
  * gains a tool call. Anchor the card on the run's last assistant bubble instead
  * of repeating it under each one (#4555).
  *
- * Returns group indices rather than message ids because terminal assistant
+ * Returns group indices, each with its runs, rather than message ids because terminal assistant
  * groups hold exactly one message and that message's id may be absent.
  *
  * Candidates are restricted to `assistant` groups, unlike
@@ -20,26 +20,46 @@ import type { MessageGroup } from "./utils";
  * groups. Anchoring a run that ends in an `assistant:processing` group would
  * pick a position that never renders and silently drop the card, so do not
  * unify the two helpers.
+ *
+ * A request that waits for approvals runs in several parts, and a part that ends
+ * on the approval card has no bubble of its own. Its files belong to the same
+ * request, so the card under the next bubble of that request counts them too.
  */
-export function getWorkspaceChangeAnchorGroupIndices(
+export function getWorkspaceChangeAnchors(
   groups: MessageGroup[],
-): Set<number> {
+): Map<number, string[]> {
   const anchorByRunId = new Map<string, number>();
-
   groups.forEach((group, groupIndex) => {
-    if (group.type !== "assistant") {
-      return;
-    }
-    for (const message of group.messages) {
-      if (message.type !== "ai") {
-        continue;
-      }
-      const runId = getMessageRunId(message);
-      if (runId) {
-        anchorByRunId.set(runId, groupIndex);
-      }
-    }
+    if (group.type !== "assistant") return;
+    for (const runId of runIdsOf(group)) anchorByRunId.set(runId, groupIndex);
   });
 
-  return new Set(anchorByRunId.values());
+  const anchors = new Map<number, string[]>();
+  let waiting: string[] = [];
+  const placed = new Set<string>();
+  groups.forEach((group) => {
+    if (group.type === "human") {
+      waiting = [];
+      return;
+    }
+    for (const runId of runIdsOf(group)) {
+      if (placed.has(runId)) continue;
+      placed.add(runId);
+      const anchor = anchorByRunId.get(runId);
+      if (anchor === undefined) {
+        waiting.push(runId);
+        continue;
+      }
+      anchors.set(anchor, [...(anchors.get(anchor) ?? []), ...waiting, runId]);
+      waiting = [];
+    }
+  });
+  return anchors;
+}
+
+function runIdsOf(group: MessageGroup): string[] {
+  return group.messages.flatMap((message) => {
+    const runId = message.type === "ai" ? getMessageRunId(message) : undefined;
+    return runId ? [runId] : [];
+  });
 }

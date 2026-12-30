@@ -125,7 +125,7 @@ test.describe("Artifacts panel resize", () => {
     // The mobile sheet leaves about 280px for the artifact card at this width.
     await page.setViewportSize({ width: 320, height: 800 });
     await openArtifact(page);
-    const panel = page.getByRole("dialog", { name: "Artifacts" });
+    const panel = page.getByRole("dialog", { name: "Side panel" });
     const filename = panel.getByText(DRAFT_NAME, { exact: true });
     const lines = await filename.evaluate((element) => {
       const text = document.createRange();
@@ -199,10 +199,7 @@ test.describe("Artifacts panel resize", () => {
       .toBeGreaterThan(widthBefore + 100);
     const widthAfterDrag = await panelWidth(artifactsPanel);
 
-    await artifactsPanel
-      .getByRole("button", { name: /close/i })
-      .first()
-      .click();
+    await artifactsPanel.getByTestId("workbench-close").click();
     await expect(artifactsPanel).toBeHidden();
 
     await openArtifact(page);
@@ -335,7 +332,7 @@ test("the saved file selector shows the full filename on mobile", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  const panel = page.getByRole("dialog", { name: "Artifacts" });
+  const panel = page.getByRole("dialog", { name: "Side panel" });
   await openSavedReport(page, panel, WEEKLY_REPORT_NAME);
   const trigger = panel.getByRole("combobox");
   await trigger.press("Enter");
@@ -412,7 +409,7 @@ for (const resize of ["divider", "browser"] as const) {
       .poll(() => panelWidth(panel))
       .toBeGreaterThan(originalWidth - 5);
     await expectFilenameClearOfControls(panel, filename);
-    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await panel.getByTestId("workbench-close").click();
     await expect(panel).toBeHidden();
   });
 }
