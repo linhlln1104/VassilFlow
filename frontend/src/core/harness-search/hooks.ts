@@ -19,7 +19,10 @@ import {
   fetchRollout,
   startExperiment,
 } from "./api";
-import { experimentsRefetchInterval } from "./experiment";
+import {
+  experimentsRefetchInterval,
+  HARNESS_SEARCH_POLL_MS,
+} from "./experiment";
 import { fetchLastUserRequest } from "./last-request";
 import type {
   ExperimentCreatePayload,
@@ -34,12 +37,15 @@ const LESSONS_KEY = [...HARNESS_SEARCH_QUERY_KEY, "lessons"] as const;
 const detailKey = (experimentId: string) =>
   [...EXPERIMENTS_KEY, "detail", experimentId] as const;
 
-/** Every experiment of the user; polls while one is queued or running. */
+/** Every experiment of the user; polls while the server works on one. */
 export function useExperiments() {
   return useQuery({
     queryKey: [...EXPERIMENTS_KEY, "list"],
     queryFn: fetchExperiments,
-    refetchInterval: ({ state }) => experimentsRefetchInterval(state.data),
+    refetchInterval: ({ state }) =>
+      state.data?.busy
+        ? HARNESS_SEARCH_POLL_MS
+        : experimentsRefetchInterval(state.data?.experiments),
     refetchIntervalInBackground: false,
   });
 }
@@ -83,6 +89,16 @@ function invalidateExperiments(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: EXPERIMENTS_KEY });
 }
 
+/** For a caller that deleted several, one after the other. */
+export function useInvalidateExperiments() {
+  const queryClient = useQueryClient();
+  return () => {
+    // Their run threads went with them.
+    void queryClient.invalidateQueries({ queryKey: ["threads"] });
+    return invalidateExperiments(queryClient);
+  };
+}
+
 /** Shows a decision at once; the refetch brings the stored record. */
 function applyDecision(queryClient: QueryClient, summary: ExperimentSummary) {
   queryClient.setQueryData<ExperimentRecord>(
@@ -105,10 +121,12 @@ export function useAcceptResult() {
     mutationFn: ({
       experimentId,
       label,
+      allowIncomplete,
     }: {
       experimentId: string;
       label: string;
-    }) => acceptResult(experimentId, label),
+      allowIncomplete: boolean;
+    }) => acceptResult(experimentId, label, allowIncomplete),
     onSuccess: (summary) => {
       applyDecision(queryClient, summary);
       refreshDeliveredThread(queryClient, summary.source_thread_id);

@@ -7,6 +7,7 @@ import { GatewayApiError } from "@/core/api/errors";
 import { fetch } from "@/core/api/fetcher";
 import {
   acceptResult,
+  deleteExperiment,
   deleteLesson,
   fetchExperiments,
   fetchLessons,
@@ -28,12 +29,26 @@ beforeEach(() => {
 });
 
 describe("harness search api", () => {
+  it("deletes one experiment and passes on a refusal", async () => {
+    mockedFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await deleteExperiment("hx/1");
+    const [url, init] = mockedFetch.mock.calls[0]!;
+    expect(url).toBe("/api/harness-search/experiments/hx%2F1");
+    expect(init?.method).toBe("DELETE");
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ detail: "Busy" }, 409));
+    await expect(deleteExperiment("hx")).rejects.toMatchObject({
+      status: 409,
+      message: "Busy",
+    });
+  });
+
   it("posts the start payload unchanged", async () => {
     const payload = {
       source_thread_id: "t1",
       task: "Fix the report",
       k: 2,
       mode: "sequential" as const,
+      profile: "reference" as const,
       editor_model: null,
       context: { model_name: "big" },
     };
@@ -55,6 +70,7 @@ describe("harness search api", () => {
         task: "x",
         k: 1,
         mode: "parallel",
+        profile: "reference",
         editor_model: null,
         context: {},
       }),
@@ -70,6 +86,13 @@ describe("harness search api", () => {
     const [url, init] = mockedFetch.mock.calls[0]!;
     expect(url).toBe("/api/harness-search/experiments/hx%2F1/accept");
     expect(JSON.parse(init?.body as string)).toEqual({ label: "base1" });
+    // A result that is not whole is taken only when the owner said so.
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ experiment_id: "hx" }));
+    await acceptResult("hx", "base1", true);
+    expect(JSON.parse(mockedFetch.mock.calls[1]![1]?.body as string)).toEqual({
+      label: "base1",
+      allow_incomplete: true,
+    });
   });
 
   it("reports the files that changed in the conversation", async () => {
@@ -104,7 +127,10 @@ describe("harness search api", () => {
 
   it("fills in missing lists, filters lessons and removes one", async () => {
     mockedFetch.mockResolvedValueOnce(jsonResponse({}));
-    await expect(fetchExperiments()).resolves.toEqual([]);
+    await expect(fetchExperiments()).resolves.toEqual({
+      experiments: [],
+      busy: false,
+    });
     mockedFetch.mockResolvedValueOnce(jsonResponse({}));
     await expect(fetchLessons("p 1")).resolves.toEqual([]);
     expect(mockedFetch.mock.calls[1]![0]).toBe(

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -26,12 +28,23 @@ import { useHarnessSearchFeature } from "@/core/features/hooks";
 import {
   experimentCost,
   experimentRunContext,
+  isExperimentActive,
+  levelOf,
+  LEVELS,
+  pathList,
+  pathOfExperiment,
+  type Level,
+  type StartSource,
 } from "@/core/harness-search/experiment";
 import {
+  useExperiments,
   useLastUserRequest,
   useStartExperiment,
 } from "@/core/harness-search/hooks";
-import type { ExperimentMode } from "@/core/harness-search/types";
+import type {
+  ExperimentMode,
+  ExperimentProfile,
+} from "@/core/harness-search/types";
 import { useI18n } from "@/core/i18n/hooks";
 import { useModelChoices } from "@/core/models/use-model-choices";
 import { useThreadSettings } from "@/core/settings";
@@ -40,91 +53,73 @@ import {
   getSessionComposerDraftStorage,
   readComposerDraft,
 } from "@/core/threads/composer-draft";
-import { buildRunContext, useInfiniteThreads } from "@/core/threads/hooks";
+import { buildRunContext } from "@/core/threads/hooks";
 import type { AgentThread } from "@/core/threads/types";
-import {
-  agentNameOfThread,
-  projectIdOfThread,
-  titleOfThread,
-} from "@/core/threads/utils";
+import { projectIdOfThread } from "@/core/threads/utils";
 
+import { ChatPicker } from "./chat-picker";
+import { Fold } from "./fold";
 import { errorDescription } from "./improve-page-frame";
 
 const MAX_TASK_LENGTH = 20_000;
 /** Radix Select rejects an empty value. */
 const DEFAULT_MODEL = "__default__";
+const LEVEL_NAMES = Object.keys(LEVELS) as Level[];
 
-/** What the dialog starts from. Without a conversation it offers a list. */
-export interface StartSource {
-  threadId: string;
-  projectId: string | null;
-  task: string;
-  k?: number;
-  mode?: ExperimentMode;
-  editorModel?: string | null;
-}
-
-function ChatField({
-  id,
-  threads,
-  value,
-  onChange,
-  isLoading,
-  isError,
+function LevelCard({
+  level,
+  name,
+  checked,
+  onChoose,
 }: {
-  id: string;
-  threads: AgentThread[];
-  value: string;
-  onChange: (threadId: string) => void;
-  isLoading: boolean;
-  isError: boolean;
+  level: Level;
+  name: string;
+  checked: boolean;
+  onChoose: () => void;
 }) {
   const { t } = useI18n();
-  const s = t.improve.start;
+  const copy = t.improve.start.levels[level];
+  const { k, mode, profile } = LEVELS[level];
   return (
-    <Field
-      id={id}
-      label={s.chat}
-      hint={
-        isError
-          ? s.chatsFailed
-          : !isLoading && threads.length === 0
-            ? s.noChats
-            : s.chatHint
-      }
-    >
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger
-          id={id}
-          className="w-full min-w-0 *:data-[slot=select-value]:truncate"
-          disabled={threads.length === 0}
-          aria-describedby={`${id}-hint`}
-        >
-          <SelectValue
-            placeholder={isLoading ? t.common.loading : s.chatPlaceholder}
-          />
-        </SelectTrigger>
-        <SelectContent className="max-w-[calc(100vw-2rem)]">
-          {threads.map((thread) => (
-            <SelectItem key={thread.thread_id} value={thread.thread_id}>
-              <span className="truncate">
-                {titleOfThread(thread, t.pages.untitled)}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </Field>
+    <label className="has-checked:border-foreground has-checked:bg-accent/50 has-focus-visible:ring-ring/50 flex min-w-0 cursor-pointer gap-2 rounded-lg border p-3 has-focus-visible:ring-[3px]">
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        onChange={onChoose}
+        className="accent-foreground mt-0.5 size-4 shrink-0 outline-none"
+      />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm font-medium">{copy.name}</span>
+        <span className="text-muted-foreground text-xs">
+          {copy.hint(experimentCost(k, mode, profile).runs)}
+        </span>
+      </span>
+    </label>
   );
 }
 
-function useSavedChats(enabled: boolean) {
-  const query = useInfiniteThreads({ archived: false }, { enabled });
-  // The copies run with the default agent, so another agent's chat does not fit.
-  const threads = (query.data?.pages ?? [])
-    .flat()
-    .filter((thread) => !agentNameOfThread(thread));
-  return { threads, isLoading: query.isPending, isError: query.isError };
+/** The server takes one experiment at a time, so this is said before the start. */
+function BusyNotice({ running }: { running: string | null }) {
+  const { t } = useI18n();
+  const s = t.improve.start;
+  return (
+    <p
+      role="status"
+      data-testid="improve-busy"
+      className="rounded-lg border p-3 text-sm"
+    >
+      {running ? s.busyOwn : s.busyOther}{" "}
+      {running && (
+        <Link
+          href={pathOfExperiment(running)}
+          className="underline underline-offset-4"
+        >
+          {s.openRunning}
+        </Link>
+      )}
+    </p>
+  );
 }
 
 function StartForm({
@@ -141,17 +136,16 @@ function StartForm({
   const { user } = useAuth();
   const { maxK } = useHarnessSearchFeature();
   const start = useStartExperiment();
-  const chats = useSavedChats(source === null);
-  const [pickedThread, setPickedThread] = useState("");
-  const threadId = source?.threadId ?? pickedThread;
+  const experiments = useExperiments().data;
+  const running =
+    experiments?.experiments.find(isExperimentActive)?.experiment_id ?? null;
+  const busy = experiments?.busy === true;
+  const [picked, setPicked] = useState<AgentThread | null>(null);
+  const threadId = source?.threadId ?? picked?.thread_id ?? "";
   const [settings] = useThreadSettings(threadId);
   const projectId = source
     ? source.projectId
-    : projectIdOfThread(
-        chats.threads.find((thread) => thread.thread_id === threadId) ?? {
-          metadata: {},
-        },
-      );
+    : picked && projectIdOfThread(picked);
   const { models } = useModelChoices(projectId);
 
   // Null until the user types, so a prefill that loads late never replaces text.
@@ -171,16 +165,37 @@ function StartForm({
   const prefill = source ? source.task : draft || (lastRequest.data ?? "");
   const task = typed ?? prefill;
 
-  const [chosenK, setChosenK] = useState(source?.k ?? 1);
+  const [chosenK, setChosenK] = useState(source?.k ?? LEVELS.quick.k);
   const k = Math.min(chosenK, maxK);
-  const [mode, setMode] = useState<ExperimentMode>(source?.mode ?? "parallel");
+  const [chosenMode, setMode] = useState<ExperimentMode>(
+    source?.mode ?? LEVELS.quick.mode,
+  );
+  const [profile, setProfile] = useState<ExperimentProfile>(
+    // A record from before the two methods followed the published one.
+    source?.profile ?? (source?.mode ? "reference" : LEVELS.quick.profile),
+  );
+  const [required, setRequired] = useState("");
+  const [tokenCap, setTokenCap] = useState("");
+  const modes: ExperimentMode[] =
+    profile === "optimized"
+      ? ["parallel", "sequential", "focused"]
+      : ["parallel", "sequential"];
+  // One round is the same side by side or one after another.
+  const offered = k > 1 ? modes : modes.filter((name) => name !== "sequential");
+  const mode = offered.includes(chosenMode) ? chosenMode : "parallel";
   const [chosenEditor, setChosenEditor] = useState(
     source?.editorModel ?? DEFAULT_MODEL,
   );
   const editorModel = models.some((model) => model.name === chosenEditor)
     ? chosenEditor
     : DEFAULT_MODEL;
-  const cost = experimentCost(k);
+  const cost = experimentCost(k, mode, profile);
+  const level = levelOf({ k, mode, profile });
+  const chooseLevel = (name: Level) => {
+    setChosenK(LEVELS[name].k);
+    setMode(LEVELS[name].mode);
+    setProfile(LEVELS[name].profile);
+  };
   const context = experimentRunContext(
     buildRunContext({ settings: settings.context, threadId }),
   );
@@ -191,7 +206,7 @@ function StartForm({
 
   const baseId = useId();
   const id = (name: string) => `${baseId}-${name}`;
-  const ready = Boolean(threadId && task.trim());
+  const ready = Boolean(threadId && task.trim()) && !busy;
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -201,8 +216,15 @@ function StartForm({
         source_thread_id: threadId,
         task: task.trim(),
         k,
-        mode: k > 1 ? mode : "parallel",
+        mode,
+        profile,
         editor_model: editorModel === DEFAULT_MODEL ? null : editorModel,
+        ...(pathList(required).length > 0 && {
+          required_files: pathList(required),
+        }),
+        ...(Number(tokenCap) > 0 && {
+          limits: { experiment_tokens: Number(tokenCap) },
+        }),
         context,
       },
       { onSuccess: (experiment) => onStarted(experiment.experiment_id) },
@@ -211,124 +233,205 @@ function StartForm({
 
   return (
     <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
-      <ul className="bg-muted/50 list-disc space-y-1.5 rounded-lg border py-3 pr-4 pl-8 text-sm">
-        <li>{s.unchanged}</li>
-        <li>{s.filesOnly}</li>
-        <li>{s.takesLong}</li>
-      </ul>
+      {busy && <BusyNotice running={running} />}
       {source === null && (
-        <ChatField
-          id={id("chat")}
-          threads={chats.threads}
-          value={pickedThread}
-          onChange={setPickedThread}
-          isLoading={chats.isLoading}
-          isError={chats.isError}
-        />
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <p id={id("chat")} className="text-sm font-medium">
+            {s.chat}
+          </p>
+          <ChatPicker
+            labelId={id("chat")}
+            value={picked}
+            onChange={setPicked}
+          />
+        </div>
       )}
-      <Field id={id("task")} label={s.task}>
+      <Field id={id("task")} label={s.task} hint={s.taskHint}>
         <Textarea
           id={id("task")}
           value={task}
           maxLength={MAX_TASK_LENGTH}
           rows={5}
           required
+          aria-describedby={`${id("task")}-hint`}
           className="max-h-64"
           placeholder={s.taskPlaceholder}
           onChange={(event) => setTyped(event.target.value)}
         />
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {maxK > 1 && (
-          <Field id={id("size")} label={s.size} hint={s.sizeHint}>
-            <Select
-              value={String(k)}
-              onValueChange={(value) => setChosenK(Number(value))}
-            >
-              <SelectTrigger
-                id={id("size")}
-                className="w-full"
-                aria-describedby={`${id("size")}-hint`}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Array.from({ length: maxK }, (_, index) => index + 1).map(
-                  (size) => (
-                    <SelectItem key={size} value={String(size)}>
-                      {s.sizeOption(size, experimentCost(size).runs)}
-                    </SelectItem>
-                  ),
-                )}
-              </SelectContent>
-            </Select>
-          </Field>
+      <fieldset className="flex min-w-0 flex-col gap-1.5">
+        <legend className="mb-1.5 text-sm font-medium">{s.level}</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {LEVEL_NAMES.filter((name) => LEVELS[name].k <= maxK).map((name) => (
+            <LevelCard
+              key={name}
+              level={name}
+              name={id("level")}
+              checked={level === name}
+              onChoose={() => chooseLevel(name)}
+            />
+          ))}
+        </div>
+        {level === null && (
+          <p className="text-muted-foreground text-xs">{s.customLevel}</p>
         )}
-        {k > 1 && (
-          <Field id={id("mode")} label={s.mode} hint={s.modeHints[mode]}>
-            <Select
-              value={mode}
-              onValueChange={(value) => setMode(value as ExperimentMode)}
+      </fieldset>
+      <Fold
+        title={s.advanced}
+        bordered={false}
+        // An experiment that is run again may have been set up here.
+        defaultOpen={level === null}
+      >
+        <div className="flex min-w-0 flex-col gap-4 pt-2">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              id={id("profile")}
+              label={s.profile}
+              hint={s.profileHints[profile]}
             >
-              <SelectTrigger
-                id={id("mode")}
-                className="w-full"
-                aria-describedby={`${id("mode")}-hint`}
+              <Select
+                value={profile}
+                onValueChange={(value) =>
+                  setProfile(value as ExperimentProfile)
+                }
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="parallel">{s.modes.parallel}</SelectItem>
-                <SelectItem value="sequential">{s.modes.sequential}</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-        )}
-        {models.length > 1 && (
-          <Field
-            id={id("editor")}
-            label={s.editorModel}
-            hint={s.editorModelHint}
-          >
-            <Select value={editorModel} onValueChange={setChosenEditor}>
-              <SelectTrigger
-                id={id("editor")}
-                className="w-full min-w-0 *:data-[slot=select-value]:truncate"
-                aria-describedby={`${id("editor")}-hint`}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={DEFAULT_MODEL}>
-                  {s.editorModelDefault}
-                </SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.display_name || model.name}
+                <SelectTrigger
+                  id={id("profile")}
+                  className="w-full"
+                  aria-describedby={`${id("profile")}-hint`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="reference">
+                    {s.profiles.reference}
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        )}
-      </div>
-      <div className="flex flex-col gap-1 text-sm" aria-live="polite">
-        <p className="font-medium">{s.costTitle}</p>
-        <ul
-          className="text-muted-foreground list-disc pl-5"
-          data-testid="improve-cost"
-        >
-          <li>{s.costRuns(cost.runs)}</li>
-          <li>{s.costEditing(cost.editing)}</li>
-          {cost.picking > 0 && <li>{s.costPicking(cost.picking)}</li>}
-          <li>{s.costClosing(cost.closing)}</li>
-        </ul>
-        {threadId && (
-          <p className="text-muted-foreground text-xs">
-            {s.runModel(runModel)}
-          </p>
-        )}
-      </div>
+                  <SelectItem value="optimized">
+                    {s.profiles.optimized}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            {maxK > 1 && (
+              <Field id={id("size")} label={s.size} hint={s.sizeHint}>
+                <Select
+                  value={String(k)}
+                  onValueChange={(value) => setChosenK(Number(value))}
+                >
+                  <SelectTrigger
+                    id={id("size")}
+                    className="w-full"
+                    aria-describedby={`${id("size")}-hint`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Array.from({ length: maxK }, (_, index) => index + 1).map(
+                      (size) => (
+                        <SelectItem key={size} value={String(size)}>
+                          {s.sizeOption(
+                            size,
+                            experimentCost(size, mode, profile).runs,
+                          )}
+                        </SelectItem>
+                      ),
+                    )}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {offered.length > 1 && (
+              <Field id={id("mode")} label={s.mode} hint={s.modeHints[mode]}>
+                <Select
+                  value={mode}
+                  onValueChange={(value) => setMode(value as ExperimentMode)}
+                >
+                  <SelectTrigger
+                    id={id("mode")}
+                    className="w-full"
+                    aria-describedby={`${id("mode")}-hint`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {offered.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {s.modes[name]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {models.length > 1 && (
+              <Field
+                id={id("editor")}
+                label={s.editorModel}
+                hint={s.editorModelHint}
+              >
+                <Select value={editorModel} onValueChange={setChosenEditor}>
+                  <SelectTrigger
+                    id={id("editor")}
+                    className="w-full min-w-0 *:data-[slot=select-value]:truncate"
+                    aria-describedby={`${id("editor")}-hint`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={DEFAULT_MODEL}>
+                      {s.editorModelDefault}
+                    </SelectItem>
+                    {models.map((model) => (
+                      <SelectItem key={model.name} value={model.name}>
+                        {model.display_name || model.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id={id("files")} label={s.files} hint={s.filesHint}>
+              <Input
+                id={id("files")}
+                value={required}
+                placeholder="outputs/report.csv"
+                aria-describedby={`${id("files")}-hint`}
+                onChange={(event) => setRequired(event.target.value)}
+              />
+            </Field>
+            <Field id={id("cap")} label={s.tokenCap} hint={s.tokenCapHint}>
+              <Input
+                id={id("cap")}
+                type="number"
+                inputMode="numeric"
+                min={1000}
+                step={1000}
+                value={tokenCap}
+                placeholder={s.tokenCapNone}
+                aria-describedby={`${id("cap")}-hint`}
+                onChange={(event) => setTokenCap(event.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="flex flex-col gap-1 text-sm" aria-live="polite">
+            <p className="font-medium">{s.costTitle}</p>
+            <ul
+              className="text-muted-foreground list-disc pl-5"
+              data-testid="improve-cost"
+            >
+              <li>{s.costRuns(cost.runs)}</li>
+              <li>{s.costEditing(cost.editing)}</li>
+              {cost.picking > 0 && <li>{s.costPicking(cost.picking)}</li>}
+              <li>{s.costClosing(cost.closing)}</li>
+            </ul>
+          </div>
+        </div>
+      </Fold>
+      {threadId && (
+        <p className="text-muted-foreground text-xs">{s.runModel(runModel)}</p>
+      )}
       {start.isError && (
         <p role="alert" className="text-destructive text-sm break-words">
           {s.failed} {errorDescription(start.error)}

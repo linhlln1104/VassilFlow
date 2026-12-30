@@ -10,10 +10,23 @@ export type ExperimentOutcome =
   | "running"
   | "completed"
   | "no_result"
+  | "selection_failed"
   | "budget_exhausted"
   | "base_failed";
 
-export type ExperimentMode = "parallel" | "sequential";
+export type ExperimentMode = "parallel" | "sequential" | "focused";
+
+/** `reference` follows the published method; `optimized` compares every valid result. */
+export type ExperimentProfile = "reference" | "optimized";
+
+/** What the host found in a run's result. `none` is a run that left nothing. */
+export type ProductState = "valid" | "partial" | "invalid" | "none";
+
+export interface ProductProblem {
+  code: string;
+  path?: string;
+  detail?: string;
+}
 
 export type ExperimentDecision =
   | { action: "accepted"; label: string; files: string[]; at: string }
@@ -27,6 +40,8 @@ export interface ExperimentSummary {
   task: string;
   k: number;
   mode: ExperimentMode;
+  /** Absent on records from before the two profiles. */
+  profile?: ExperimentProfile | null;
   created_at: string | null;
   started_at?: string | null;
   finished_at?: string | null;
@@ -38,6 +53,21 @@ export interface ExperimentSummary {
   outcome?: ExperimentOutcome | null;
   /** Label of the offered final. It can be set while the state is still "running". */
   chosen?: string | null;
+  /** Runs with a whole result, offered or not. */
+  candidates?: string[];
+  /** Null or absent when the host kept no usage. */
+  total_tokens?: number | null;
+  /** Finished runs and sessions, for the progress of one that runs. */
+  steps_done?: number;
+  editor_model?: string | null;
+  /** Empty for an untitled conversation, null when it was deleted. */
+  source_title?: string | null;
+}
+
+export interface ExperimentList {
+  experiments: ExperimentSummary[];
+  /** The server works on an experiment, perhaps another user's, and takes no second one. */
+  busy: boolean;
 }
 
 /** One run of the request on its own copy of the conversation's files. */
@@ -51,12 +81,21 @@ export interface Rollout {
   verification: unknown;
   /** Paths below `/mnt/user-data`, for example `workspace/a.py`. */
   changed: string[];
+  /** Those of `changed` that the run removed. */
+  deleted?: string[];
   final_text: string;
   artifacts: string[];
   error: string;
   seconds: number;
   /** 0 when the host keeps no usage for the run. */
   tokens: number;
+  /** Absent on records from before the host checked results. */
+  product?: ProductState;
+  problems?: ProductProblem[];
+  /** The host's own checks passed on the final files. */
+  verified?: boolean;
+  /** The run whose result this is, when an equal harness was not run again. */
+  reused?: string | null;
 }
 
 export interface RolloutFile {
@@ -92,8 +131,55 @@ export interface ExperimentSelection {
   pool: string[];
   dropped: string[];
   chosen: string | null;
-  method: "trivial" | "selector" | "fallback" | "none";
+  method: SelectionMethod;
   why: string;
+  /** The letters under which a session saw the candidates. */
+  id_map?: Record<string, string>;
+  /** True only when a session read more than one candidate. */
+  compared?: boolean;
+}
+
+export type SelectionMethod =
+  | "trivial"
+  | "only_valid"
+  | "selector"
+  | "identical"
+  | "verified_base"
+  | "failed"
+  | "none"
+  /** Only on older records. */
+  | "fallback";
+
+export type CostRole =
+  | "executor"
+  | "inv"
+  | "dom"
+  | "compose"
+  | "select"
+  | "reflect";
+
+export interface CostSum {
+  runs: number;
+  calls: number;
+  failed_calls: number;
+  total_tokens: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+}
+
+export interface ExperimentCost {
+  total: CostSum;
+  to_result: CostSum;
+  roles: Partial<Record<CostRole, CostSum>>;
+  fallbacks: {
+    label: string;
+    role: string;
+    attempt: number;
+    reason: string;
+  }[];
+  /** False when some call reported no usage: the totals are a lower bound. */
+  complete: boolean;
 }
 
 export interface LessonExperience {
@@ -128,6 +214,8 @@ export interface ExperimentResult {
   rollouts?: Record<string, Rollout>;
   stages?: Record<string, ExperimentStage>;
   selection?: ExperimentSelection;
+  candidates?: string[];
+  cost?: ExperimentCost;
   reflection?: ExperimentReflection;
   ledger?: ExperimentLedger;
 }
@@ -144,10 +232,9 @@ export interface ExperimentRunContext {
 /** The full record; `result` is absent before the first step. */
 export interface ExperimentRecord extends Omit<
   ExperimentSummary,
-  "step" | "outcome" | "chosen"
+  "step" | "outcome" | "chosen" | "candidates" | "total_tokens" | "steps_done"
 > {
   run_context?: ExperimentRunContext | null;
-  editor_model?: string | null;
   seed?: { files: number; bytes: number } | null;
   result?: ExperimentResult | null;
 }
@@ -157,7 +244,11 @@ export interface ExperimentCreatePayload {
   task: string;
   k: number;
   mode: ExperimentMode;
+  profile: ExperimentProfile;
   editor_model: string | null;
+  /** Files below `workspace/` or `outputs/` that a result must hold. */
+  required_files?: string[];
+  limits?: { experiment_tokens: number };
   context: ExperimentRunContext;
 }
 

@@ -12,8 +12,10 @@ import {
 import { useCancelExperiment } from "@/core/harness-search/hooks";
 import type { ExperimentRecord } from "@/core/harness-search/types";
 import { useI18n } from "@/core/i18n/hooks";
+import { formatTokens } from "@/core/work-board/board";
 import { cn } from "@/lib/utils";
 
+import { Elapsed } from "./elapsed";
 import { errorDescription } from "./improve-page-frame";
 
 function PhaseRow({ phase }: { phase: PhaseProgress }) {
@@ -54,7 +56,8 @@ function PhaseRow({ phase }: { phase: PhaseProgress }) {
 }
 
 export function ProgressCard({ record }: { record: ExperimentRecord }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const tokens = record.result?.cost?.total.total_tokens;
   const copy = t.improve.progress;
   const cancel = useCancelExperiment();
   const progress = experimentProgress(record);
@@ -94,8 +97,22 @@ export function ProgressCard({ record }: { record: ExperimentRecord }) {
         aria-label={copy.title}
         aria-valuetext={copy.count(progress.done, progress.total)}
       />
-      <p className="text-muted-foreground text-xs" aria-live="polite">
-        {copy.count(progress.done, progress.total)}
+      <p className="text-muted-foreground flex flex-wrap gap-x-1.5 text-xs">
+        <span aria-live="polite">
+          {copy.count(progress.done, progress.total)}
+        </span>
+        {record.started_at && (
+          <span>
+            <span aria-hidden>· </span>
+            <Elapsed since={record.started_at} />
+          </span>
+        )}
+        {Boolean(tokens) && (
+          <span>
+            <span aria-hidden>· </span>
+            {t.improve.tokensUsed(formatTokens(tokens ?? 0, locale))}
+          </span>
+        )}
       </p>
       <ol className="flex flex-col gap-2">
         {progress.phases.map((phase) => (

@@ -10,6 +10,7 @@ import {
   WorkspaceContainer,
   WorkspaceHeader,
 } from "@/components/workspace/workspace-container";
+import { WorkspacePage } from "@/components/workspace/workspace-page";
 import { useHarnessSearchFeature } from "@/core/features/hooks";
 import type { ExperimentStatus } from "@/core/harness-search/experiment";
 import { useI18n } from "@/core/i18n/hooks";
@@ -77,7 +78,7 @@ export function ImprovePageFrame({ children }: { children: React.ReactNode }) {
       <WorkspaceHeader />
       <WorkspaceBody className="overflow-y-auto">
         {feature.isLoading ? (
-          <div className="flex w-full max-w-6xl flex-col gap-3 px-4 py-5 sm:px-6">
+          <div className="flex w-full flex-col gap-3 px-4 py-5 sm:px-6">
             <Skeleton className="h-8 w-48" />
             <Skeleton className="h-4 w-96 max-w-full" />
             <Skeleton className="h-64 w-full" />
@@ -85,9 +86,7 @@ export function ImprovePageFrame({ children }: { children: React.ReactNode }) {
         ) : !feature.enabled || isStaticWebsiteOnly() ? (
           <ImproveDisabled />
         ) : (
-          <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-5 px-4 py-5 sm:px-6">
-            {children}
-          </div>
+          <WorkspacePage>{children}</WorkspacePage>
         )}
       </WorkspaceBody>
     </WorkspaceContainer>

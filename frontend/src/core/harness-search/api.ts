@@ -8,6 +8,7 @@ import { getBackendBaseURL } from "@/core/config";
 
 import type {
   ExperimentCreatePayload,
+  ExperimentList,
   ExperimentRecord,
   ExperimentSummary,
   Lesson,
@@ -51,12 +52,15 @@ export class FilesChangedError extends GatewayApiError {
   }
 }
 
-export async function fetchExperiments(): Promise<ExperimentSummary[]> {
-  const body = await readJson<{ experiments?: ExperimentSummary[] }>(
+export async function fetchExperiments(): Promise<ExperimentList> {
+  const body = await readJson<Partial<ExperimentList>>(
     await fetch(searchUrl("/experiments")),
     "Failed to load the improvements",
   );
-  return Array.isArray(body.experiments) ? body.experiments : [];
+  return {
+    experiments: Array.isArray(body.experiments) ? body.experiments : [],
+    busy: body.busy === true,
+  };
 }
 
 export async function fetchExperiment(
@@ -97,11 +101,14 @@ export async function fetchRollout(
 export async function acceptResult(
   experimentId: string,
   label: string,
+  allowIncomplete = false,
 ): Promise<ExperimentSummary> {
   const response = await fetch(experimentUrl(experimentId, "/accept"), {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ label }),
+    body: JSON.stringify(
+      allowIncomplete ? { label, allow_incomplete: true } : { label },
+    ),
   });
   if (response.ok) return (await response.json()) as ExperimentSummary;
   const body: unknown = await response.json().catch(() => ({}));
@@ -137,6 +144,19 @@ export async function cancelExperiment(experimentId: string): Promise<void> {
     await fetch(experimentUrl(experimentId, "/cancel"), { method: "POST" }),
     "Failed to stop the improvement",
   );
+}
+
+/** Removes its copies, results and run threads; the conversation and the lesson stay. */
+export async function deleteExperiment(experimentId: string): Promise<void> {
+  const response = await fetch(experimentUrl(experimentId), {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    await throwGatewayApiError(
+      response,
+      `Failed to delete the improvement: ${response.statusText}`,
+    );
+  }
 }
 
 export async function fetchLessons(

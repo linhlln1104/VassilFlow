@@ -1,17 +1,11 @@
 "use client";
 
-import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDeleteLesson, useLessons } from "@/core/harness-search/hooks";
 import type {
@@ -23,8 +17,9 @@ import { formatRunDuration } from "@/core/messages/run-duration";
 import { pathOfThread } from "@/core/threads/utils";
 
 import { ConfirmDialog } from "./confirm-dialog";
+import { Fold } from "./fold";
 import { errorDescription } from "./improve-page-frame";
-import { runName } from "./result-card";
+import { runName } from "./run-parts";
 
 function Section({
   title,
@@ -227,6 +222,10 @@ function RecordBody({ record }: { record: ExperimentRecord }) {
           [copy.size, String(record.k)],
           [copy.mode, t.improve.start.modes[record.mode]],
           [
+            copy.profile,
+            record.profile && t.improve.start.profiles[record.profile],
+          ],
+          [
             copy.runModel,
             record.run_context?.model_name ?? t.improve.start.runModelAutomatic,
           ],
@@ -250,7 +249,10 @@ function RecordBody({ record }: { record: ExperimentRecord }) {
       />
       {selection && (
         <Section title={copy.selection}>
-          <p className="text-sm">{copy.selectionMethods[selection.method]}</p>
+          <p className="text-sm">
+            {copy.selectionMethods[selection.method]}
+            {selection.compared === false && ` ${copy.notCompared}`}
+          </p>
           <Facts
             items={[
               [copy.pool, names(selection.pool)],
@@ -314,20 +316,8 @@ function RecordBody({ record }: { record: ExperimentRecord }) {
 export function TechnicalRecord({ record }: { record: ExperimentRecord }) {
   const { t } = useI18n();
   return (
-    <Collapsible
-      className="min-w-0 rounded-lg border"
-      data-testid="improve-technical"
-    >
-      <CollapsibleTrigger className="group hover:bg-accent focus-visible:ring-ring/50 flex min-h-11 w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium focus-visible:ring-[3px] focus-visible:outline-none">
-        <ChevronRightIcon
-          aria-hidden
-          className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90"
-        />
-        {t.improve.technical.title}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <RecordBody record={record} />
-      </CollapsibleContent>
-    </Collapsible>
+    <Fold title={t.improve.technical.title} data-testid="improve-technical">
+      <RecordBody record={record} />
+    </Fold>
   );
 }

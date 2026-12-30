@@ -28,6 +28,7 @@ rs.mock("@/core/features/hooks", () => ({
   useHarnessSearchFeature: () => ({
     enabled: mocks.enabled,
     maxK: 4,
+    profile: "reference",
     isLoading: false,
   }),
 }));
@@ -43,6 +44,15 @@ rs.mock("@/components/workspace/workspace-container", () => {
 });
 rs.mock("@/components/workspace/harness-search/start-dialog", () => ({
   StartDialog: () => null,
+}));
+rs.mock("@/core/artifacts/hooks", () => ({
+  useStandaloneArtifactContent: ({
+    filepath,
+    threadId,
+  }: {
+    filepath: string;
+    threadId: string;
+  }) => ({ content: `${threadId}:${filepath}` }),
 }));
 rs.mock("@/components/workspace/messages/markdown-content", () => ({
   MarkdownContent: ({ content }: { content: string }) => <p>{content}</p>,
@@ -105,6 +115,7 @@ const finished: ExperimentRecord = {
       dom1: rollout("dom1", { final_text: "" }),
       agg1: rollout("agg1", {
         changed: ["workspace/a.py", "outputs/old.bin"],
+        deleted: ["outputs/old.bin"],
         verification: {
           verdict: "success",
           files_written: 1,
@@ -209,36 +220,78 @@ test("calls nothing while the feature is off", () => {
 test("shows the offered result beside the plain one", async () => {
   show();
   const offered = await screen.findByTestId("improve-result-agg1");
-  expect(within(offered).getByText("Answer of agg1")).toBeTruthy();
-  expect(within(offered).getByText("1.2K")).toBeTruthy();
+  expect(within(offered).getByText(/1\.2K tokens/)).toBeTruthy();
   expect(within(offered).getByText(copy.run.tests(2, 0))).toBeTruthy();
   const plain = screen.getByTestId("improve-result-base1");
-  expect(within(plain).getByText(copy.run.noChecks)).toBeTruthy();
+  // Checks that found nothing to say are left out.
+  expect(within(plain).queryByText(copy.run.checks)).toBeNull();
 
-  const file = await within(offered).findByRole("button", {
-    name: /workspace\/a\.py/,
-  });
-  fireEvent.click(file);
-  expect(within(offered).getByText("+new line")).toBeTruthy();
-  const open = within(offered).getAllByRole<HTMLAnchorElement>("link");
-  // A deleted file has nothing to open; the other one lies in the run's thread.
-  expect(open).toHaveLength(1);
-  expect(open[0]!.href).toContain("/threads/t-agg1/artifacts/");
-  expect(open[0]!.href).toContain("workspace/a.py");
+  // Both sides show the same file, each from its own run.
+  expect(
+    within(offered).getByText("t-agg1:mnt/user-data/workspace/a.py", {
+      normalizer: (text) => text.replace(":/", ":"),
+    }),
+  ).toBeTruthy();
+  expect(within(plain).getByText(copy.results.missingFile)).toBeTruthy();
+  const open = within(offered).getByRole<HTMLAnchorElement>("link");
+  expect(open.href).toContain("/threads/t-agg1/artifacts/");
+  expect(open.href).toContain("workspace/a.py");
+
+  fireEvent.click(screen.getByRole("radio", { name: copy.results.changes }));
+  expect(await within(offered).findByText("+new line")).toBeTruthy();
+  // A deleted file has nothing to open.
+  fireEvent.click(button("old.bin"));
+  expect(within(offered).getByText(copy.results.deletedFile)).toBeTruthy();
+  expect(within(offered).queryByRole("link")).toBeNull();
+  fireEvent.click(button(copy.run.answer));
+  expect(within(offered).getByText("Answer of agg1")).toBeTruthy();
+  expect(within(plain).getByText("Answer of base1")).toBeTruthy();
+});
+
+test("says why a result is offered and which run each letter was", async () => {
+  record = {
+    ...finished,
+    result: {
+      ...finished.result,
+      selection: {
+        method: "selector",
+        pool: ["base1", "agg1"],
+        dropped: [],
+        chosen: "agg1",
+        why: "B has the right totals.",
+        id_map: { A: "base1", B: "agg1" },
+      },
+    },
+  };
+  show();
+  const why = await screen.findByTestId("improve-why");
+  expect(within(why).getByText("B has the right totals.")).toBeTruthy();
+  expect(why.textContent).toContain(
+    copy.results.letter("B", copy.results.offered),
+  );
+});
+
+test("a deleted conversation cannot take a result", async () => {
+  record = { ...finished, source_title: null };
+  show();
+  await screen.findByTestId("improve-result-agg1");
+  expect(screen.getByText(copy.results.sourceDeleted)).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: copy.results.accept }),
+  ).toBeNull();
+  expect(screen.queryByRole("link", { name: copy.openChat })).toBeNull();
 });
 
 test("accepts the offered result and refreshes the conversation", async () => {
   const { invalidate } = show();
   await screen.findByTestId("improve-result-agg1");
   fireEvent.click(button(copy.results.accept));
-  const decision = await screen.findByTestId("improve-decision");
+  await screen.findByTestId("improve-decision");
   expect(JSON.parse(calls("/accept")[0]![1]!.body as string)).toEqual({
     label: "agg1",
   });
   expect(
-    within(decision)
-      .getByRole("link", { name: copy.openChat })
-      .getAttribute("href"),
+    screen.getByRole("link", { name: copy.openChat }).getAttribute("href"),
   ).toBe("/workspace/chats/chat");
   const keys = invalidate.mock.calls.map(([filter]) =>
     JSON.stringify(filter?.queryKey),
@@ -260,20 +313,118 @@ test("accepts another run's result instead", async () => {
   show();
   await screen.findByTestId("improve-result-agg1");
   const picker = screen.getByRole("combobox", {
-    name: copy.results.pickOther,
+    name: copy.results.compareWith,
   });
   fireEvent.keyDown(picker, { key: "Enter" });
-  // The run that left nothing cannot be used.
-  expect(screen.getAllByRole("option")).toHaveLength(1);
-  fireEvent.keyDown(screen.getByRole("option"), { key: "Enter" });
-  const other = await screen.findByTestId("improve-result-inv1");
-  fireEvent.click(
-    within(other).getByRole("button", { name: copy.results.acceptOther }),
-  );
+  // The plain run and one more; the run that left nothing cannot be used.
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  fireEvent.keyDown(screen.getAllByRole("option")[1]!, { key: "Enter" });
+  await screen.findByTestId("improve-result-inv1");
+  fireEvent.click(button(copy.results.acceptRun(copy.run.names.habits(1, 1))));
   await screen.findByTestId("improve-decision");
   expect(JSON.parse(calls("/accept")[0]![1]!.body as string)).toEqual({
     label: "inv1",
   });
+});
+
+test("a result that is not whole is named and needs a confirmation", async () => {
+  record = {
+    ...finished,
+    state: "failed",
+    result: {
+      outcome: "selection_failed",
+      chosen: null,
+      candidates: ["base1", "agg1"],
+      rollouts: {
+        base1: rollout("base1", { product: "valid", verified: true }),
+        agg1: rollout("agg1", { product: "valid" }),
+        inv1: rollout("inv1", {
+          product: "partial",
+          problems: [{ code: "missing_file", path: "outputs/a.csv" }],
+        }),
+      },
+    },
+  };
+  show();
+  // No result stands in for the choice that failed.
+  await screen.findByTestId("improve-failure-selection_failed");
+  expect(screen.queryByText(copy.results.offered)).toBeNull();
+  expect(screen.getByTestId("improve-product-base1").textContent).toBe(
+    copy.run.verified,
+  );
+  fireEvent.keyDown(
+    screen.getByRole("combobox", { name: copy.results.compareWith }),
+    { key: "Enter" },
+  );
+  fireEvent.keyDown(
+    screen.getByRole("option", { name: copy.run.names.habits(1, 1) }),
+    { key: "Enter" },
+  );
+  const card = await screen.findByTestId("improve-result-inv1");
+  expect(within(card).getByText(copy.run.products.partial)).toBeTruthy();
+  expect(
+    within(card).getByTestId("improve-problems-inv1").textContent,
+  ).toContain("outputs/a.csv");
+  fireEvent.click(button(copy.results.acceptRun(copy.run.names.habits(1, 1))));
+  expect(calls("/accept")).toHaveLength(0);
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: copy.results.acceptAnyway,
+    }),
+  );
+  await screen.findByTestId("improve-decision");
+  expect(JSON.parse(calls("/accept")[0]![1]!.body as string)).toEqual({
+    label: "inv1",
+    allow_incomplete: true,
+  });
+});
+
+test("shows what each role cost and what makes it uncertain", async () => {
+  const sum = (runs: number, calls: number, tokens: number) => ({
+    runs,
+    calls,
+    failed_calls: runs === 5 ? 1 : 0,
+    total_tokens: tokens,
+    input_tokens: tokens,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+  });
+  record = {
+    ...finished,
+    result: {
+      ...finished.result,
+      cost: {
+        total: sum(5, 30, 250_000),
+        to_result: sum(4, 25, 200_000),
+        roles: { executor: sum(4, 25, 200_000), reflect: sum(1, 5, 0) },
+        fallbacks: [
+          // A session and the run of its harness share a label.
+          ...["inv", "executor"].map((role) => ({
+            label: "inv1",
+            role,
+            attempt: 1,
+            reason: "the host used small",
+          })),
+        ],
+        complete: false,
+      },
+    },
+  };
+  show();
+  const cost = await screen.findByTestId("improve-spent");
+  fireEvent.click(button(copy.cost.title));
+  expect(
+    within(cost).getByText(copy.cost.summary("250K", "200K")),
+  ).toBeTruthy();
+  const row = within(cost)
+    .getByRole("rowheader", { name: copy.cost.roles.reflect })
+    .closest("tr")!;
+  // Use that nobody recorded is not zero.
+  expect(row.textContent).toContain(copy.run.unknown);
+  for (const text of [copy.cost.incomplete, copy.cost.failedCalls(1)]) {
+    expect(within(cost).getByText(text)).toBeTruthy();
+  }
+  expect(within(cost).getByText(/the host used small/)).toBeTruthy();
 });
 
 test("says that nothing was written when files changed meanwhile", async () => {
@@ -335,7 +486,7 @@ test.each([
   expect(within(notice).getByText(copy.chatUnchanged)).toBeTruthy();
   expect(within(notice).getByText(copy.plainUsable)).toBeTruthy();
   expect(within(notice).getByText(/server text/)).toBeTruthy();
-  fireEvent.click(button(copy.results.accept));
+  fireEvent.click(button(copy.results.acceptPlain));
   await screen.findByTestId("improve-decision");
   expect(JSON.parse(calls("/accept")[0]![1]!.body as string)).toEqual({
     label: "base1",
@@ -362,7 +513,7 @@ test("offers nothing when no run left a result", async () => {
   expect(screen.queryByText(copy.plainUsable)).toBeNull();
   expect(screen.getByText(/No model/)).toBeTruthy();
   expect(
-    screen.queryByRole("button", { name: copy.results.accept }),
+    screen.queryByRole("button", { name: copy.results.acceptPlain }),
   ).toBeNull();
 });
 

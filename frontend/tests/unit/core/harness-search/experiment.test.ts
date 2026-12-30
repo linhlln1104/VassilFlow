@@ -9,14 +9,22 @@ import {
   experimentsRefetchInterval,
   experimentStatus,
   HARNESS_SEARCH_POLL_MS,
+  groupOfExperiment,
   leftResult,
+  levelOf,
+  pathList,
+  previewableFirst,
+  productOf,
   resultLabels,
   runOfLabel,
+  shortTask,
+  stepCount,
 } from "@/core/harness-search/experiment";
 import { lastUserRequest } from "@/core/harness-search/last-request";
 import type {
   ExperimentState,
   ExperimentStage,
+  ExperimentSummary,
   Rollout,
 } from "@/core/harness-search/types";
 
@@ -40,6 +48,48 @@ function rollout(label: string, over: Partial<Rollout> = {}): Rollout {
 
 const rolloutsOf = (...items: Rollout[]) =>
   Object.fromEntries(items.map((item) => [item.label, item]));
+
+describe("list", () => {
+  it("makes a title from the first sentence", () => {
+    expect(shortTask("Fix the report. Then send it.")).toBe("Fix the report");
+    expect(shortTask("Build version 2.5 of it\nwith tests")).toBe(
+      "Build version 2.5 of it",
+    );
+    // A list number is no title.
+    expect(shortTask("1. Read the notes")).toBe("1. Read the notes");
+    const long = shortTask("word ".repeat(60));
+    expect(long.length).toBeLessThanOrEqual(91);
+    expect(long.endsWith("word…")).toBe(true);
+  });
+
+  it("puts an experiment where the user looks for it", () => {
+    const group = (over: Partial<ExperimentSummary>) =>
+      groupOfExperiment({ state: "succeeded", ...over } as ExperimentSummary);
+    expect(group({ chosen: "agg1" })).toBe("waiting");
+    // The result may be chosen while the closing note is written.
+    expect(group({ chosen: "agg1", state: "running" })).toBe("waiting");
+    expect(group({ outcome: "selection_failed", candidates: ["base1"] })).toBe(
+      "waiting",
+    );
+    expect(group({ state: "queued" })).toBe("active");
+    expect(group({ chosen: "agg1", source_title: null })).toBe("done");
+    expect(group({ outcome: "no_result" })).toBe("done");
+  });
+
+  it("knows the two levels and how many steps they take", () => {
+    const quick = { profile: "optimized", mode: "focused", k: 1 } as const;
+    expect(levelOf(quick)).toBe("quick");
+    expect(levelOf({ ...quick, k: 2 })).toBe("thorough");
+    expect(levelOf({ ...quick, k: 3 })).toBeNull();
+    expect(stepCount({ ...quick, k: 2 })).toBeGreaterThan(stepCount(quick));
+  });
+
+  it("shows what can be looked at before source files", () => {
+    expect(
+      previewableFirst(["a.py", "b.csv", "c.html", "d.js", "e.png"]),
+    ).toEqual(["c.html", "e.png", "b.csv", "a.py", "d.js"]);
+  });
+});
 
 describe("polling", () => {
   it.each<[ExperimentState, number | false]>([
@@ -73,6 +123,54 @@ describe("cost and run settings", () => {
       picking: 1,
       closing: 1,
     });
+  });
+
+  it("counts the optimized profile's choice and the focused mode's runs", () => {
+    expect(experimentCost(1, "parallel", "optimized").picking).toBe(1);
+    expect(experimentCost(2, "focused", "optimized")).toEqual({
+      runs: 5,
+      editing: 2,
+      picking: 1,
+      closing: 1,
+    });
+    const { phases, total } = experimentProgress({
+      k: 1,
+      mode: "focused",
+      profile: "optimized",
+      state: "running",
+      result: { rollouts: rolloutsOf(rollout("base1"), rollout("base2")) },
+    });
+    // Three runs, one editing session, the choice and the closing note.
+    expect(total).toBe(6);
+    expect(phases.map((phase) => phase.phase)).toEqual([
+      "plain",
+      "combine",
+      "final",
+      "choose",
+      "learn",
+    ]);
+    expect(phases.find((phase) => phase.current)?.phase).toBe("combine");
+    expect(runOfLabel("fix1")).toEqual({ kind: "final", index: 1 });
+  });
+
+  it("reads the host's check of a result and an older record without one", () => {
+    expect(productOf(rollout("base1", { product: "partial" }))).toBe("partial");
+    expect(productOf(rollout("base1"))).toBe("valid");
+    expect(productOf(rollout("base1", { final_text: " " }))).toBe("none");
+    // The whole plain run is shown, not the one that broke off.
+    const record = {
+      result: {
+        rollouts: rolloutsOf(
+          rollout("base1", { product: "partial" }),
+          rollout("base2", { product: "valid" }),
+        ),
+      },
+    };
+    expect(resultLabels(record).plain).toBe("base2");
+    expect(pathList(" outputs/a.csv,\noutputs/b.md, outputs/a.csv,")).toEqual([
+      "outputs/a.csv",
+      "outputs/b.md",
+    ]);
   });
 
   it("passes on only the run settings an experiment accepts", () => {
