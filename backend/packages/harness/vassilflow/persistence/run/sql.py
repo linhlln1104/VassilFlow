@@ -100,7 +100,10 @@ class RunRepository(RunStore):
             return [self._row_to_dict(row) for row in rows.scalars()]
 
     async def agent_activity(self, *, user_id: str) -> dict[str, dict[str, Any]]:
-        """Per ``assistant_id`` of one owner: run count, active and failed runs, last activity."""
+        """Per ``assistant_id`` of one owner: run count, active and failed runs, last activity.
+
+        ``failing`` says that its last three finished runs all failed.
+        """
         active = case((RunRow.status.in_(("pending", "running")), 1), else_=0)
         failed = case((RunRow.status.in_(("error", "timeout")), 1), else_=0)
         stmt = (
@@ -108,27 +111,41 @@ class RunRepository(RunStore):
             .where(RunRow.user_id == user_id, RunRow.operation_kind == "run")
             .group_by(RunRow.assistant_id)
         )
+        newest = (
+            select(RunRow.assistant_id, failed.label("failed"), func.row_number().over(partition_by=RunRow.assistant_id, order_by=(RunRow.created_at.desc(), RunRow.run_id.desc())).label("rank"))
+            .where(RunRow.user_id == user_id, RunRow.operation_kind == "run", RunRow.status.not_in(("pending", "running")))
+            .subquery()
+        )
+        failing = select(newest.c.assistant_id).where(newest.c.rank <= 3).group_by(newest.c.assistant_id).having(func.sum(newest.c.failed) == 3)
         async with self._sf() as session:
-            rows = await session.execute(stmt)
+            rows = (await session.execute(stmt)).all()
+            stuck = set((await session.execute(failing)).scalars())
             return {
-                assistant_id or "lead_agent": {"runs": int(count or 0), "active": int(running or 0), "failed": int(errors or 0), "last_run_at": coerce_iso(last) if last else None, "total_tokens": int(tokens or 0)}
+                assistant_id or "lead_agent": {
+                    "runs": int(count or 0),
+                    "active": int(running or 0),
+                    "failed": int(errors or 0),
+                    "failing": assistant_id in stuck,
+                    "last_run_at": coerce_iso(last) if last else None,
+                    "total_tokens": int(tokens or 0),
+                }
                 for assistant_id, count, running, errors, last, tokens in rows
             }
 
     async def thread_usage(self, thread_ids: Iterable[str], *, user_id: str) -> dict[str, list[dict[str, Any]]]:
-        """The runs of the owner's ``thread_ids``, oldest first, with their model and token total."""
+        """The runs of the owner's ``thread_ids``, oldest first, with their model, model calls and token total. A running one shows what it reported last."""
         wanted = sorted(set(thread_ids))
         usage: dict[str, list[dict[str, Any]]] = {}
         async with self._sf() as session:
             # One statement binds at most 32,767 values on PostgreSQL.
             for start in range(0, len(wanted), 1000):
                 stmt = (
-                    select(RunRow.thread_id, RunRow.run_id, RunRow.model_name, RunRow.total_tokens)
+                    select(RunRow.thread_id, RunRow.run_id, RunRow.model_name, RunRow.llm_call_count, RunRow.total_tokens)
                     .where(RunRow.thread_id.in_(wanted[start : start + 1000]), RunRow.user_id == user_id, RunRow.operation_kind == "run")
                     .order_by(RunRow.created_at.asc(), RunRow.run_id.asc())
                 )
-                for thread_id, run_id, model, tokens in await session.execute(stmt):
-                    usage.setdefault(thread_id, []).append({"run_id": run_id, "model": model, "total_tokens": int(tokens or 0)})
+                for thread_id, run_id, model, calls, tokens in await session.execute(stmt):
+                    usage.setdefault(thread_id, []).append({"run_id": run_id, "model": model, "llm_calls": int(calls or 0), "total_tokens": int(tokens or 0)})
         return usage
 
     async def latest_statuses(self, thread_ids: list[str], *, user_id: str) -> dict[str, LatestRunStatus]:

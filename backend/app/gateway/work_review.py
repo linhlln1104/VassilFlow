@@ -2,7 +2,8 @@
 
 A reviewer names points and sorts each into a kind; the host decides from the
 kinds, so a small remark cannot send work back and a broken wish of the owner
-cannot pass. Work goes on while the reviewer's points get solved. It stops when
+cannot pass. A fault that needs a coincidence passes too, so that nobody waits
+for it, and is fixed in one ``tidy`` round after the review. Work goes on while the reviewer's points get solved. It stops when
 one point still holds after ``max_review_rounds`` fixes, or when
 ``max_work_rounds`` runs are used up.
 
@@ -18,8 +19,10 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-NOTE, ELSEWHERE = "note", "elsewhere"
-KINDS = ("request", "broken", "contract", ELSEWHERE, NOTE)
+NOTE, LATER, ELSEWHERE = "note", "later", "elsewhere"
+KINDS = ("request", "broken", "contract", ELSEWHERE, LATER, NOTE)
+# The entry that opens the one round for the points that did not block.
+TIDY = "tidy"
 REVIEWS = ("review", "combined_review")
 # Characters of a review in a card's reason; its points hold everything.
 MAX_NOTES = 6000
@@ -29,7 +32,7 @@ _NOTES = re.compile(r"<notes>(.*?)</notes>", re.DOTALL | re.IGNORECASE)
 _POINTS = re.compile(r"```points\s*", re.IGNORECASE)
 # After these the open points and the rounds count from the start again: the owner
 # said something, the lead changed the plan, or the files moved under the work.
-_FRESH_START = ("feedback", "continued", "merge_conflict")
+_FRESH_START = ("feedback", "continued", "merge_conflict", TIDY)
 
 
 def _points_block(text: str) -> list[dict[str, Any]] | None:
@@ -77,7 +80,21 @@ def parse_review(text: str) -> tuple[str | None, str, list[dict[str, Any]] | Non
 
 
 def blocking(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    return [dict(p) for p in points or [] if p.get("kind") not in (NOTE, LATER)]
+
+
+def to_fix(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    """What a worker who gets the work back has to fix: the rare faults too, because the run is spent anyway."""
     return [dict(p) for p in points or [] if p.get("kind") != NOTE]
+
+
+def rare(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    return [dict(p) for p in points or [] if p.get("kind") == LATER]
+
+
+def lesser(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    """What does not send work back: rare faults and small remarks."""
+    return [dict(p) for p in points or [] if p.get("kind") in (NOTE, LATER)]
 
 
 def small(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
@@ -95,7 +112,7 @@ def points_text(points: Sequence[Mapping[str, Any]]) -> str:
 
 def review_text(review: Mapping[str, Any]) -> str:
     """Everything a stored review asks for; its ``notes`` may be cut."""
-    points = blocking(review.get("points"))
+    points = to_fix(review.get("points"))
     return points_text(points) if points else review.get("notes") or ""
 
 
@@ -105,10 +122,13 @@ def finished(entry: Mapping[str, Any]) -> bool:
 
 
 def _entries(history: Sequence[Mapping[str, Any]] | None, kind: str) -> tuple[Mapping[str, Any] | None, bool]:
-    """The last review of ``kind`` that decided something, and whether the count started again after it."""
+    """The last review of ``kind`` that decided something, and whether the count started again after it.
+
+    A round for the rare faults stands for the review that left them.
+    """
     fresh = False
     for entry in reversed(history or []):
-        if entry.get("kind") == kind and entry.get("decision"):
+        if entry.get("kind") == kind and entry.get("decision") or entry.get("kind") == TIDY and kind == "review":
             return entry, fresh
         if entry.get("kind") == "taken":
             # The owner took what was open, so nothing of it is left to answer.
@@ -118,18 +138,32 @@ def _entries(history: Sequence[Mapping[str, Any]] | None, kind: str) -> tuple[Ma
 
 
 def standing(history: Sequence[Mapping[str, Any]] | None, kind: str = "review") -> list[dict[str, Any]]:
-    """The blocking points of the last review, each with ``tries``: how many reviews in a row raised it since the count last started."""
+    """What the last review asked for, each point with ``tries``: how many reviews in a row raised it since the count last started."""
     entry, fresh = _entries(history, kind)
-    if entry is None or entry.get("decision") != "CHANGES":
+    if entry is None or entry.get("decision") != "CHANGES" and entry.get("kind") != TIDY:
         return []
-    points = blocking(entry.get("points")) or [{"kind": "request", "file": "", "problem": entry.get("notes") or "", "proof": "", "fix": "", "tries": entry.get("tries") or 1}]
+    points = to_fix(entry.get("points")) or [{"kind": "request", "file": "", "problem": entry.get("notes") or "", "proof": "", "fix": "", "tries": entry.get("tries") or 1}]
     return [{**p, "tries": 0 if fresh else p.get("tries") or 1} for p in points]
 
 
 def remarks(history: Sequence[Mapping[str, Any]] | None, kind: str = "review") -> list[dict[str, Any]]:
-    """The small points of the last review."""
+    """The points of the last review that nobody was asked to fix."""
     entry, _ = _entries(history, kind)
-    return small((entry or {}).get("points"))
+    entry = entry or {}
+    return (lesser if entry.get("decision") == "APPROVE" else small)(entry.get("points"))
+
+
+def tidied(history: Sequence[Mapping[str, Any]] | None) -> bool:
+    """Whether the work had its round for rare faults since the owner last said something about it."""
+    return next((entry.get("kind") == TIDY for entry in reversed(history or []) if entry.get("kind") in (TIDY, "feedback")), False)
+
+
+def to_tidy(history: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    """The points of an approved result that holds rare faults and had no round for them yet."""
+    entry, _ = _entries(history, "review")
+    if entry is None or entry.get("decision") != "APPROVE" or not rare(entry.get("points")) or tidied(history):
+        return []
+    return [dict(point) for point in entry["points"]]
 
 
 def count_tries(points: Sequence[Mapping[str, Any]], earlier: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -140,7 +174,9 @@ def count_tries(points: Sequence[Mapping[str, Any]], earlier: Sequence[Mapping[s
         again = point.pop("again", None)
         if point["kind"] != NOTE:
             held = again is not None and 1 <= again <= len(earlier)
-            point |= {"again": True, "tries": earlier[again - 1]["tries"] + 1} if held else {"tries": 1}
+            # A rare fault may stand for long. Its count starts when it begins to block.
+            before = earlier[again - 1]["tries"] if held and earlier[again - 1].get("kind") != LATER else 0
+            point |= {**({"again": True} if held else {}), "tries": before + 1}
         counted.append(point)
     return counted
 
@@ -155,13 +191,13 @@ def rounds_used(history: Sequence[Mapping[str, Any]] | None) -> int:
     return used
 
 
-def solved(history: Sequence[Mapping[str, Any]] | None, still_open: int) -> int:
+def solved(history: Sequence[Mapping[str, Any]] | None, still_open: int, kind: str = "review") -> int:
     """How many of the points that the reviews of an item raised no longer hold."""
-    raised = sum(1 for entry in history or [] if entry.get("kind") == "review" for point in blocking(entry.get("points")) if not point.get("again"))
+    raised = sum(1 for entry in history or [] if entry.get("kind") == kind for point in blocking(entry.get("points")) if not point.get("again"))
     return max(0, raised - still_open)
 
 
-def review_rules(*, subtask: bool, siblings: bool, earlier: bool, limits: str | None) -> list[str]:
+def review_rules(*, subtask: bool, siblings: bool, earlier: bool, limits: str | None, rare: bool = True, waited_for: bool = False) -> list[str]:
     """How a reviewer looks, sorts and answers. Measure on saved reviews before you change it; see WORK_BOARD.md."""
     if subtask:
         source = (
@@ -171,6 +207,31 @@ def review_rules(*, subtask: bool, siblings: bool, earlier: bool, limits: str | 
     else:
         source = "Check the result against the owner's words below, not against your taste. Where the owner said something later that differs, the later words hold."
     subject = "this subtask" if subtask else "the result"
+    firm = "four" if subtask else "three"
+    clash = "" if rare else " Two users who act at the same moment are a real case when money, stock or access ends up wrong; any other clash between them is a `note`."
+    if rare:
+        broken = (
+            "- `broken`: one person who uses it as intended, step by step, gets a wrong result, loses or exposes data, is locked out or cannot finish; "
+            "or the program or its tests do not start, or a host check fails because of this work. Give the steps and what happens."
+        )
+        later = [
+            "- `later`: a true fault that shows only when two things meet in time: two windows or people at the same moment, a click or an answer that comes while another is still on its way, "
+            "a connection or a read that fails at one certain moment, "
+            "or data that another window changed or restored in between. Also a step of a guide that is unclear, wrong or cannot be repeated, unless the reader loses data by it. "
+            "It is `later` also when money or stock is at stake. The work passes with it, and the worker fixes all of them in one round soon after, so name each one here. "
+            "A fault that is reached by steps one after another, with every answer there before the next step, is never `later`, however seldom the steps are: "
+            "something overdue, a part of an order, a change of mind, a date in the past, a second try after an error, a list that is drawn again, or one click that does its work twice."
+        ]
+        unsure = [
+            f"When you are not sure that a point is one of the first {firm} or `later`, it is a `note`. A `note` never sends the work back: the host keeps it for the owner.",
+            *(["Open subtasks wait for this one. A fault whose repair would change how they have to call it, or the data that they read, is `contract`, also when it is rare."] if waited_for else []),
+        ]
+    else:
+        broken = "- `broken`: it fails or loses, mixes up or exposes data when it is used as intended, or a host check fails because of this work. Give the steps and what happens."
+        later = []
+        unsure = [
+            f"When you are not sure that a point is one of the first {firm}, it is a `note`. A `note` never sends the work back: the host keeps it for the owner.",
+        ]
     return [
         source,
         "Look twice, for two different things: first what the owner asked for and is missing or different; "
@@ -187,17 +248,22 @@ def review_rules(*, subtask: bool, siblings: bool, earlier: bool, limits: str | 
         "",
         "Sort every point you raise into one kind:",
         f"- `request`: {subject + "'s work" if subtask else subject} breaks something the owner asked for. Quote the owner's words.",
-        "- `broken`: it fails or loses, mixes up or exposes data when it is used as intended, or a host check fails because of this work. Give the steps and what happens.",
+        broken,
         "- `contract`: it does not fit how another part of the program calls it or is called, so that call fails.",
         *(["- `elsewhere`: this subtask needs something from files that its task does not let it change, or the owner's words are broken there."] if subtask else []),
-        "- `note`: everything else, such as a function that nobody asked for, an unlikely input, a missing convenience, an old database that does not exist, a test that failed before this work, wording, or style.",
-        f"When you are not sure that a point is one of the first {'four' if subtask else 'three'}, it is a `note`. A `note` never sends the work back: the host keeps it for the owner.",
+        *later,
+        "- `note`: everything else, such as a function that nobody asked for, an unlikely input"
+        + (" (a price of sixteen digits)" if rare else "")
+        + ", a missing convenience, an old database that does not exist, a test that failed before this work, wording, or style.",
+        "A case that you thought of yourself blocks only when the owner's words, or the code, tests or data that were there before this work, already deal with it. "
+        "A value that a function takes only because nobody refuses it, such as a price below zero, is not such a case: that point is a `note`, also when you can quote words of the owner that it would touch." + clash,
+        *unsure,
         *(["What belongs to an open subtask of another agent is not a point at all."] if siblings else []),
         *([f"{limits} A run that could not happen is not a point, even when the task asks for it. Follow the code by reading it instead."] if limits else []),
         "",
         "End your reply with the points, exactly in this form, and `[]` when there are none:",
         "```points",
-        '[{"kind": "' + "|".join(k for k in KINDS if subtask or k != ELSEWHERE) + '", "file": "...", "problem": "...", "proof": "the owner\'s words, or the steps and what happens", "fix": "..."}]',
+        '[{"kind": "' + "|".join(k for k in KINDS if (subtask or k != ELSEWHERE) and (rare or k != LATER)) + '", "file": "...", "problem": "...", "proof": "the owner\'s words, or the steps and what happens", "fix": "..."}]',
         "```",
         "Write them in the language of the work item.",
     ]

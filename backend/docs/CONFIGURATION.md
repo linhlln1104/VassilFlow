@@ -40,14 +40,14 @@ support configured custom subagents and never mutate the shared built-in
 registry. Explicit application snapshots remain isolated; subsequent assemblies
 use new settings, while already-built graphs retain their prompt.
 
-DeerMem's current `memory_update` chat prompt handles both summary updates and
+VassilMem's current `memory_update` chat prompt handles both summary updates and
 fact extraction; the historical `FACT_EXTRACTION_PROMPT` constant is not a
 separate live extraction call. Its extensions wrap the first system message
 after template rendering, leaving memory and conversation data in their original
 human message. They also work with `prompts_dir` templates, which must include
 a system message when overlays are used. Restart the memory backend/Gateway after
 changing its configuration. Other memory backends do not consume these
-DeerMem-specific fields. Existing external memory templates remain the mechanism
+VassilMem-specific fields. Existing external memory templates remain the mechanism
 for complete template replacement; this feature adds no editing endpoint or UI.
 
 ## DeepSeek cache accounting
@@ -385,7 +385,7 @@ With `data_policy: local_only`:
   reason.
 - Provider fallbacks that are not `local` are skipped, so an outage never moves
   a local-only run to another kind of model.
-- A memory backend's own `model` block (DeerMem builds it outside the factory)
+- A memory backend's own `model` block (VassilMem builds it outside the factory)
   takes the same `locality` key. Without `locality: local` the block is dropped
   and memory extraction stops with an error; it is not replaced by another
   model. The memory backend is built once, so restart the Gateway after
@@ -1084,7 +1084,7 @@ Notes:
 - The declaration also drives the `agent_storage.backend: file` divergence warning, the inbound webhook dedupe warning, the `auth.local.throttle_storage: memory` warning, and the WeChat QR-login guard, which otherwise only look at the worker count.
 - Login lockouts are shared through the database: `auth.local.throttle_storage` (startup-only) defaults to `auto`, which keeps the per-IP failed-login counters for `POST /api/v1/auth/login/local` in the `login_throttle` table whenever `database.backend` is `sqlite` or `postgres`, so every instance enforces one `max_login_attempts` limit per client IP and a lockout on one instance holds on all of them. `memory` keeps the historical per-process counter (N instances give an attacker N × `max_login_attempts` guesses; a declared multi-instance deployment logs a warning), and `db` forces the table (it falls back to memory with a warning when the database backend is `memory`, and refuses to start when the configured database's engine is unavailable; `auto` falls back with a warning in that case). `max_login_attempts` and `lockout_seconds` stay live-read.
 - IM chat-to-thread bindings are shared through the database too: with `database.backend: sqlite` or `postgres` the `ChannelManager` keeps the `channel_name:chat_id[:topic_id]` → thread mapping of unbound IM conversations in the `channel_thread_bindings` table (migration `0038_channel_thread_bindings`), so a conversation created on one instance continues on the same thread when its next message lands on another. On the first start after upgrading, an existing `{base_dir}/channels/store.json` is imported once — only into an empty table, with `INSERT … ON CONFLICT DO NOTHING` so concurrently starting instances cannot duplicate a binding — and renamed `store.json.migrated`; a populated table leaves the file untouched. `memory` keeps the per-process JSON file.
-- With the default DeerMem backend, the declaration also warns when the derived SQLite retrieval index sits inside the shared `storage_path` (the default `{storage_path}/.retrieval`). Set `memory.backend_config.retrieval_index_path` to an instance-local directory (relative values resolve against `storage_path`): SQLite WAL is unsupported on network filesystems, and the index is rebuilt from the Markdown facts at startup and re-synced per user scope after a peer writes. DeerMem's extraction watermark lives in the shared `storage_path` too (`users/{user}/agents/{agent}/.metadata/watermarks.json`), so a thread whose next turn lands on another instance, or on a restarted one, does not send already-extracted turns to the memory LLM again.
+- With the default VassilMem backend, the declaration also warns when the derived SQLite retrieval index sits inside the shared `storage_path` (the default `{storage_path}/.retrieval`). Set `memory.backend_config.retrieval_index_path` to an instance-local directory (relative values resolve against `storage_path`): SQLite WAL is unsupported on network filesystems, and the index is rebuilt from the Markdown facts at startup and re-synced per user scope after a peer writes. VassilMem's extraction watermark lives in the shared `storage_path` too (`users/{user}/agents/{agent}/.metadata/watermarks.json`), so a thread whose next turn lands on another instance, or on a restarted one, does not send already-extracted turns to the memory LLM again.
 - A declared multi-instance deployment that enables a feature storing credentials (`channel_connections.enabled: true`, or an enabled MCP server whose `oauth.grant_type` is `refresh_token`) also needs one shared `VASSILFLOW_CREDENTIALS_KEY`; see [Credentials encryption key](#credentials-encryption-key-vassilflow_credentials_key).
 - IM channels: the gate refuses `channels.leader_lease.enabled: false` while a provider other than GitHub is enabled (under `channels.*`, or connectable from the web UI through `channel_connections.<provider>.enabled`), because every instance would otherwise open the platform connection with the same bot credentials. With `auto` (the default) or `true` the instances share each provider's connection through the `channel_leases` table; see [IM channel leader lease](#im-channel-leader-lease-channelsleader_lease).
 - Restart-required: the gate runs once at startup. Restart all Gateway instances together after changing it.
@@ -1095,8 +1095,8 @@ Notes:
 
 - Throwaway `postgres:17-alpine` and `redis:7-alpine` containers (`vassilflow-mi-postgres`, `vassilflow-mi-redis`) on `127.0.0.1:55432` and `127.0.0.1:56379`, Gateway A on `127.0.0.1:8001` and Gateway B on `127.0.0.1:8011` (8002 stays free for the provisioner). When nginx is installed, `http://localhost:2027` round-robins `/api` over both Gateways, names the Gateway that answered in an `X-VassilFlow-Upstream` response header, and forwards `/` to a frontend on port 3000 if you start one. Ports, container names and images are overridable; see `--help`.
 - The generated `config.yaml` is your own `config.yaml` (otherwise `config.example.yaml`; `VASSILFLOW_MI_BASE_CONFIG` picks another file) plus `deployment.multi_instance: true`, `database.backend: postgres`, `run_events.backend: db`, `run_ownership.heartbeat_enabled: true` and `stream_bridge.type: redis`. Settings the startup gate refuses are changed and reported: process-local browser tools are removed and an enabled scheduler gets `scheduler.multi_instance: true`. Enabled IM providers under both `channels.*` and the UI-connectable `channel_connections.*` are disabled so the harness never connects your bots unasked; `VASSILFLOW_MI_KEEP_CHANNELS=1` keeps them, and the leader lease then gives each platform connection to one Gateway. The `channels.leader_lease` block and connection metadata stay unchanged.
-- Everything the pair writes stays in the harness, never in your own deployment: any `checkpointer` section is removed (it would win over `database` for checkpoints and the Store), an explicit `sandbox.ownership` and a Redis `database.checkpoint_cache` point at the harness Redis (ownership timing settings are kept), a DeerMem `storage_path` (either spelling) and `blob_storage.backend_config.root` are dropped so their data lands in the harness home, and a local AIO sandbox gets a `container_prefix` derived from the state dir, so the harness never adopts or reaps sandbox containers it did not start. A non-DeerMem memory backend is used as configured, and the harness says so.
-- Both processes share one `VASSILFLOW_HOME`, one copy of `extensions_config.json` (MCP and skill edits never reach your own file), and generated `AUTH_JWT_SECRET`, `VASSILFLOW_INTERNAL_AUTH_TOKEN` and `VASSILFLOW_CREDENTIALS_KEY` values. Each process keeps its own DeerMem `retrieval_index_path`, which the shared config reads from `$VASSILFLOW_MI_RETRIEVAL_INDEX_PATH`.
+- Everything the pair writes stays in the harness, never in your own deployment: any `checkpointer` section is removed (it would win over `database` for checkpoints and the Store), an explicit `sandbox.ownership` and a Redis `database.checkpoint_cache` point at the harness Redis (ownership timing settings are kept), a VassilMem `storage_path` (either spelling) and `blob_storage.backend_config.root` are dropped so their data lands in the harness home, and a local AIO sandbox gets a `container_prefix` derived from the state dir, so the harness never adopts or reaps sandbox containers it did not start. A non-VassilMem memory backend is used as configured, and the harness says so.
+- Both processes share one `VASSILFLOW_HOME`, one copy of `extensions_config.json` (MCP and skill edits never reach your own file), and generated `AUTH_JWT_SECRET`, `VASSILFLOW_INTERNAL_AUTH_TOKEN` and `VASSILFLOW_CREDENTIALS_KEY` values. Each process keeps its own VassilMem `retrieval_index_path`, which the shared config reads from `$VASSILFLOW_MI_RETRIEVAL_INDEX_PATH`.
 - Gateway B starts only after A answers `/health`. Alembic migrations are serialized by an advisory lock, but the LangGraph checkpointer and store `setup()` that runs next is not, so two cold starts against an empty database could race.
 - State lives in `.vassilflow/multi-instance/` (gitignored). `down` stops the Gateways and nginx, removes the containers together with their anonymous data volumes and deletes everything there except `logs/`. Each container is labelled with the state dir that created it, and only that state dir removes it: a harness started from another checkout or `VASSILFLOW_MI_STATE_DIR` refuses to start rather than remove them (give it its own `VASSILFLOW_MI_*_CONTAINER` names and ports). If `up` fails partway, everything it already started is torn down. Do not run `make dev` or `make stop` alongside the harness: both reclaim port 8001 and this checkout's Gateway processes.
 
@@ -2266,7 +2266,7 @@ hibernation wake on the call. Downloads are restricted to `/mnt/user-data` and
 capped while streaming. Like the other remote providers, `replicas` is a
 per-Gateway-process soft cap.
 
-**BytePlus veFaaS Cloud Sandbox** (runs each thread sandbox in a serverless [BytePlus veFaaS](https://www.byteplus.com/en/product/vefaas?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow) AIO sandbox; see the [veFaaS documentation](https://docs.byteplus.com/en/docs/vefaas/what-is-vefaas?utm_campaign=vassilflow&utm_content=vassilflow&utm_medium=devrel&utm_source=OWO&utm_term=vassilflow)):
+**BytePlus veFaaS Cloud Sandbox** (runs each thread sandbox in a serverless [BytePlus veFaaS](https://www.byteplus.com/en/product/vefaas) AIO sandbox; see the [veFaaS documentation](https://docs.byteplus.com/en/docs/vefaas/what-is-vefaas)):
 
 ```yaml
 sandbox:
@@ -2375,9 +2375,27 @@ The general tool approval mode cannot authorize these actions in advance.
 
 ### Offline project tests and ZIP export
 
-The default local sandbox has no project runner. To grant a project's owner
-offline pytest and ZIP export, set the Gateway process environment variable
-`VASSILFLOW_PROJECT_TEST_RUNNERS` to a JSON array, then restart the Gateway.
+The default local sandbox has no project runner. There are two ways to give
+projects one.
+
+**Let owners choose.** List the images that projects may use. Each project's
+owner then switches the checks on in the project's settings and picks one by its
+name. It holds from the next run on, and removing an entry switches it off for
+every project that uses it. Nobody can enter an image, a command or a path in the
+interface or through the API. The list is empty by default.
+
+```yaml
+project_checks:
+  environments:
+    - name: Python 3.11 with FastAPI
+      description: pytest, httpx, SQLAlchemy
+      image_id: sha256:FULL_LOCAL_IMAGE_ID
+  # browser: chrome
+```
+
+**Grant one project.** To also grant ZIP export, set the Gateway process
+environment variable `VASSILFLOW_PROJECT_TEST_RUNNERS` to a JSON array, then
+restart the Gateway. Such a grant wins over the owner's choice.
 
 ```json
 [{"user_id":"OWNER_ID","project_id":"PROJECT_ID","image_id":"sha256:FULL_LOCAL_IMAGE_ID"}]
@@ -2391,12 +2409,13 @@ this Dockerfile. Keep application data and secrets out of the image.
 
 ```dockerfile
 FROM python:3.11-slim
-RUN python -m pip install --no-cache-dir pytest fastapi httpx sqlalchemy pydantic-settings
+RUN python -m pip install --no-cache-dir pytest fastapi uvicorn httpx sqlalchemy pydantic-settings python-multipart jinja2
 USER 65534:65534
 ```
 
-The Gateway requires access to the local Docker Engine. The default agent
-in an interactive project chat can call `run_project_tests` on a directory
+The Gateway requires access to the local Docker Engine. The work board also
+[runs these tests itself](WORK_BOARD.md#the-servers-own-check) after every step.
+The default agent in an interactive project chat can call `run_project_tests` on a directory
 under the chat's `outputs` or `workspace`. The workers and reviewers of the
 [work board](WORK_BOARD.md) and the rollouts of
 [harness search](HARNESS_SEARCH.md) can too, when their item or source thread
@@ -2414,6 +2433,48 @@ except `.env.example` and `.gitignore`, common dependency and cache folders,
 database files, archives and common key files are skipped. Review the source
 before sharing it. File filters cannot detect secrets embedded in source code.
 Remove the owner/project grant and restart the Gateway to revoke access.
+
+#### Opening the project's pages
+
+With `project_checks.browser` the Gateway also opens the pages of a project, on
+the work board and for the tool `try_project_page`. Without it no page is opened.
+
+| Value | Browser |
+| --- | --- |
+| `chrome`, `msedge` | the one installed on the Gateway's machine |
+| `chromium` | Playwright's own, after `playwright install chromium` |
+
+It needs the Python package of the `browser` extra
+(`cd backend && uv sync --extra browser`); `make dev` keeps the extra while the
+setting is there. The Gateway never downloads a browser.
+
+The program runs in the same offline container as the tests, with
+`DATABASE_URL=sqlite:////tmp/program.db` (a new, empty file) and `APP_ENV=test`.
+Only the browser runs on the Gateway's machine: headless, in its own sandbox,
+with an empty profile and without downloads. It reaches nothing but the program.
+Every other address, also of this machine and its network, is closed, and it
+opens no files of the machine. The page's code was written by an agent and does
+run in that browser, so keep the browser up to date. To judge a new browser
+version, run `test_live_nothing_of_a_page_reaches_a_listener_on_this_machine`
+in `tests/test_sandbox_tools_security.py`, which looks at real sockets.
+
+#### Running a program from a chat
+
+With an environment and `project_checks.browser`, people can also run a program
+themselves, in the **Try it** tab of the
+[side panel](../../docs/guide/workspace.md#side-panel). The project's own
+environment is used. A chat without a project, or whose project has none, uses
+the first entry of `project_checks.environments`: here a person starts the
+program with a click, so the project's grant for unasked runs does not apply. To
+turn the tab off, remove `project_checks.browser`.
+
+The limits differ from a test run. A program runs until its tab is closed, until
+nobody has used it for 15 minutes, or for three hours at most. A user has one
+run and a server three. One run takes about 0.5 GB of memory: the container, up
+to its cap of 512 MiB, and the browser on the Gateway's machine. The tab needs
+`LocalSandboxProvider` and a single Gateway worker (`GATEWAY_WORKERS=1`),
+because the run lives in the process that started it.
+
 
 When `LocalSandboxProvider` runs under `make up`, it runs inside the `vassilflow-gateway` container. In that mode, `sandbox.mounts[].host_path` is resolved from the gateway container's filesystem, not from your Docker host. If you need a local-sandbox custom mount in production Docker, bind the host directory into the gateway service first, then use the in-container path in `config.yaml`:
 
@@ -2651,11 +2712,23 @@ scheduler:
 
 `harness_search` turns on experiments that improve one request: they run it
 several times on copies of a conversation's files, improve the agent's
-instructions from those runs, and offer the last result. It is off by default,
-needs the local sandbox, and runs one experiment at a time. `max_k` bounds the
-size of an experiment, `editor_model` names another model for the editing
-sessions, and `max_parallel` (default 1) lets the runs of one phase overlap. See
+instructions from those runs, and offer a result. It is off by default,
+needs the local sandbox, and runs one experiment at a time. See
 [HARNESS_SEARCH.md](HARNESS_SEARCH.md) for the loop, its cost and the API.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `max_k` | `2` | Largest size of an experiment, up to 5 |
+| `profile` | `reference` | What the web app preselects: the published method, or `optimized` |
+| `max_parallel` | `1` | How many runs or sessions of one phase overlap |
+| `editor_model` | none | Model of the editing, choosing and closing sessions |
+| `roles` | none | `model`, `reasoning_effort` and `thinking_enabled` for `executor`, `inv`, `dom`, `compose`, `select`, `reflect`; wins over `editor_model` |
+| `light_sessions` | unset | File tools and a short prompt for the sessions; unset means in the optimized profile only |
+| `components` | none | Which of `scripts`, `agents`, `hooks` a session may write |
+| `script_environment` | none | `project_checks` environment whose image runs scripts; without it none run |
+| `reuse_unchanged`, `stop_when_verified`, `stop_when_identical` | `false` | Savings of the optimized profile; the record says when one was used |
+| `library_scope` | `project` | `setup` shares lessons only between experiments of the same profile, mode, size and model |
+| `max_run_tokens`, `max_run_calls`, `max_experiment_tokens`, `max_experiment_calls` | none | Caps; a request can lower them |
 
 `confirm_rollouts` and `apply_approved` no longer exist. A `config.yaml` that
 still has them loads, and they do nothing.
@@ -2669,9 +2742,13 @@ time. While it is on, the agent of a chat can propose work items; the user
 approves each one before anything runs, and accepts the result before its files
 reach the chat. `max_review_rounds` (default 2) is the number of fixes a worker
 gets for one point of the reviewer, and `max_work_rounds` (default 6) the number
-of runs altogether, before the item waits for the user. `max_replans` (default 3)
+of runs altogether, before the item waits for the user. `fix_later` (default
+`true`) lets work pass whose only faults need a coincidence, and fixes them in
+one round at the end; `false` sends it back for each of them. `max_replans` (default 3)
 bounds how often per start a team lead may change the plan after a subtask
-stopped; the subtask keeps its files. See [WORK_BOARD.md](WORK_BOARD.md).
+stopped; the subtask keeps its files. `keep_session_steps` (default `false`) keeps
+every step of finished runs in the agents' sessions, which fills the database on
+long work. See [WORK_BOARD.md](WORK_BOARD.md).
 
 ## Harness settings in the web app
 
@@ -3191,8 +3268,8 @@ unresumable child.
 
 Work board steps and Harness² rollouts run on a private copy of the files, which
 nobody watches. There the built-in `write_file` and `str_replace` on paths below
-`/mnt/user-data/`, and `run_project_tests`, run without a card, because starting
-the item or the experiment covers them. A path on a host mount is not covered.
+`/mnt/user-data/`, `run_project_tests` and `try_project_page` run without a card,
+because starting the item or the experiment covers them. A path on a host mount is not covered.
 The Gateway sets this for its own runs; a client cannot ask for it. `deny_tools`,
 `always_ask_tools` and `tools` still apply.
 

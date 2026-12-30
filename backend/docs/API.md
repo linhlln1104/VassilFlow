@@ -183,7 +183,7 @@ the scopes and permissions below.
 |---|---|---|
 | `GET /api/v1/auth/me` | any | — |
 | `GET /api/agents`, `GET /api/agents/check`, `GET /api/agents/{name}` | `agents:read` | — |
-| `POST /api/agents`, `PUT`/`DELETE /api/agents/{name}` | `agents:write` | — |
+| `POST /api/agents`, `PUT`/`DELETE /api/agents/{name}` (`409` `agent_in_use`, see [Delete a Custom Agent](#delete-a-custom-agent)) | `agents:write` | — |
 | `GET /api/scheduled-tasks`, `GET /api/scheduled-tasks/{task_id}`, `GET .../{task_id}/runs`, `POST /api/scheduled-tasks/preview-cron` | `schedules:read` | `threads:read` |
 | `POST /api/scheduled-tasks`, `PATCH /api/scheduled-tasks/{task_id}`, `POST .../{task_id}/resume`, `POST .../{task_id}/trigger` | `schedules:write` | `threads:write`, `runs:create` |
 | `DELETE /api/scheduled-tasks/{task_id}`, `POST .../{task_id}/pause` | `schedules:write` | `threads:write` |
@@ -520,7 +520,7 @@ stored verdict. See [write check and run verification](RUN_VERIFICATION.md).
 **Client Context:**
 
 Top-level `context.locale` accepts `en-US`, `zh-CN` or `vi-VN` as the current run's
-preferred response and automatic DeerMem-writing language. Explicit user
+preferred response and automatic VassilMem-writing language. Explicit user
 language requests take precedence. Unsupported values are ignored. The value
 is runtime-only and is not a checkpoint `configurable` default; legacy
 `config.context.locale` is also validated, with an explicit null/invalid
@@ -849,6 +849,23 @@ the existing Agent. Import is create-only and never restores runtime state.
   }
 }
 ```
+
+### Draft a Custom Agent
+
+`POST /api/agents/draft` turns a short text into the fields of the create form
+with one model call. It saves nothing. The body is `{"text", "model_name"}`;
+without `model_name` the default model answers. The response is
+`{"display_name", "description", "soul"}`, in the language of the text. An empty
+text or an unknown model returns 422, a model that the data policy forbids 400,
+and 503 means that the model gave no usable draft.
+
+### Delete a Custom Agent
+
+`DELETE /api/agents/{name}` removes the definition and the agent's memory; its
+chats stay. While the work board is on, it returns 409 when the agent works on
+or reviews an unfinished item, or leads or reviews for a team:
+`{"detail": {"code": "agent_in_use", "message", "items": ["VF-12"], "teams": ["Web"]}}`.
+An ordinary member is taken out of its teams together with the deletion.
 
 ### Custom Agent errors
 
@@ -1796,6 +1813,13 @@ of the project's chats to models declared `local`, and `"any"` (the default)
 follows the deployment's policy. Project responses and `POST /api/projects` carry
 the field too. See [one project only](CONFIGURATION.md#one-project-only).
 
+It also accepts `checks`: `{"environment", "entry"}` lets the project's code run in
+one of the operator's environments, by its name, and `{"environment": null}`
+switches that off. `entry` is optional: `module:app` or `static`. An unknown name
+answers `422`. `GET /api/projects/config` lists the names in
+`check_environments`. See
+[offline project tests](CONFIGURATION.md#offline-project-tests-and-zip-export).
+
 ### Project Documents
 
 Per-project document shelf (Projects Phase 2). All routes fail closed: a missing or foreign project/document is `404` (never `403`); uploads and individual trash require an active project — archived projects answer `404` for those while keeping reads; a memory-backend deployment answers `503` `"Projects not available"`. Trashed rows are invisible to every route.
@@ -1938,6 +1962,28 @@ GET /api/threads/{thread_id}/artifacts/{path}
 
 **Response:** File content with appropriate Content-Type. HTML and XML documents (`.html`, `.xml`, `.xhtml`, `.svg`, and other `+xml` types) are always returned as attachments, regardless of `download`, so generated markup never renders in the application origin.
 
+#### Files and changes of a thread
+
+| Method and path | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/threads/{thread_id}/files` | `threads:read` | Name, size and time of the files in `workspace` and `outputs`, without their contents |
+| `GET /api/threads/{thread_id}/workspace-changes?limit=` | `runs:read` | The runs that changed files, newest first, each with its summary; `has_more` says that older ones are left out |
+| `GET /api/threads/{thread_id}/runs/{run_id}/workspace-changes` | `runs:read` | The files that one run changed, with their diffs unless `include_diff=false` |
+
+#### Run a program of a thread
+
+A copy of the program runs offline in the operator's
+[`project_checks` environment](CONFIGURATION.md#running-a-program-from-a-chat),
+and a browser on the server opens its pages. A user has one run at a time.
+
+| Method and path | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/threads/{thread_id}/preview` | `threads:read` | `{lacks, programs, run, outdated}`: what the server lacks (`environment`, `browser`, `files`, `workers` or `null`), the programs found, the caller's current or last run (`thread_id` may name another thread), and whether files changed since this thread's run took its copy |
+| `POST /api/threads/{thread_id}/preview` | `threads:write` | Start `{folder, entry}`, one of `programs`, or the first one without a body. The caller's run before it ends. `404` for a program that is not there, `409` when the server lacks something, `429` when too many programs run |
+| `GET /api/threads/{thread_id}/preview/output` | `threads:read` | `{log, errors}`: what the program printed, and the errors of its pages |
+| `DELETE /api/threads/{thread_id}/preview` | `threads:write` | End the thread's run |
+| `WS /api/threads/{thread_id}/preview/stream?run=` | `threads:write` | JPEG pictures as binary messages and news as JSON; the client sends mouse, keyboard and navigation events. Close code `4404` means that this run is gone |
+
 ---
 
 ### Harness search
@@ -1947,12 +1993,13 @@ and the loop are in [HARNESS_SEARCH.md](HARNESS_SEARCH.md).
 
 | Method and path | Permission | Purpose |
 | --- | --- | --- |
-| `POST /api/harness-search/experiments` | `runs:create` | Start an experiment from `{source_thread_id, task, k, mode, editor_model, context}` (`mode`: `parallel` or `sequential`; `context`: the chat's run settings `model_name`, `thinking_enabled`, `reasoning_effort`, `is_plan_mode`, `subagent_enabled`, `mode_default_fields`); `202`, `409` while another runs or without the local sandbox, `413` for a source thread over the copy cap, `422` for a `k` or a model that is not allowed |
-| `GET /api/harness-search/experiments` | `runs:read` | The caller's experiments, newest first |
-| `GET /api/harness-search/experiments/{id}` | `runs:read` | The full record: rollouts, stages, selection, reflection, ledger |
+| `POST /api/harness-search/experiments` | `runs:create` | Start an experiment from `{source_thread_id, task, k, mode, profile, editor_model, context}` (`mode`: `parallel`, `sequential`, or `focused` with the optimized profile; `profile`: `reference` or `optimized`; also optional: `roles` with a model and effort per role, `required_files`, `limits` that only lower the operator's caps, `prompt_wording`, `reflect`, `library`, `library_tag`; `context`: the chat's run settings `model_name`, `thinking_enabled`, `reasoning_effort`, `is_plan_mode`, `subagent_enabled`, `mode_default_fields`); `202`, `409` while another runs or without the local sandbox, `413` for a source thread over the copy cap, `507` when the disk is nearly full, `422` for a `k` or a model that is not allowed |
+| `GET /api/harness-search/experiments` | `runs:read` | `{experiments, busy}`: the caller's experiments, newest first, with `steps_done`, `editor_model` and `source_title` (`null` when the conversation was deleted); `busy` says that the server works on an experiment, perhaps another user's |
+| `GET /api/harness-search/experiments/{id}` | `runs:read` | The full record: rollouts with `product`, `problems` and `components`, stages, selection, reflection, ledger, `cost` per role |
 | `GET /api/harness-search/experiments/{id}/rollouts/{label}` | `runs:read` | One rollout with the diff of each file it changed |
-| `POST /api/harness-search/experiments/{id}/accept` | `runs:create` | Put the chosen result, or that of `{label}`, into the source conversation; `409` while the conversation is busy, after a decision, or with `detail.code: files_changed` and the files that changed meanwhile |
+| `POST /api/harness-search/experiments/{id}/accept` | `runs:create` | Put the chosen result, or that of `{label}`, into the source conversation; `409` while the conversation is busy, after a decision, with `detail.code: files_changed` and the files that changed meanwhile, or with `detail.code: result_incomplete` and the problems, unless `allow_incomplete` is `true` |
 | `POST /api/harness-search/experiments/{id}/decline` | `runs:create` | Keep the conversation as it is |
+| `DELETE /api/harness-search/experiments/{id}` | `threads:delete` | Remove the experiment, its copies and its run threads; the conversation and the library entry stay; `409` while it runs or is being delivered |
 | `POST /api/harness-search/experiments/{id}/cancel` | `runs:create` | Cancel the running experiment |
 | `GET /api/harness-search/lessons?project_id=` | `runs:read` | Library entries with harness, lesson and evidence |
 | `DELETE /api/harness-search/lessons/{id}` | `runs:create` | Remove a library entry |
@@ -1965,19 +2012,21 @@ without a database. Details are in [WORK_BOARD.md](WORK_BOARD.md).
 | Method and path | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/work/items?project_id=` | `runs:read` | Every item of the caller, subtasks included, each with its `usage` per model, and `agents_working` |
-| `POST /api/work/items` | `runs:create` | Create an item: `title`, `description`, `project_id`, `status` (`backlog` or `todo`), `priority`, `assignee_kind` (`agent`, `team`, `user`), `assignee` (`lead_agent` is the default agent), `reviewer_agent`, `source_thread_id`, `acceptance` (default `true`), `model_name` |
-| `GET /api/work/items/{id}` | `runs:read` | One item with its `usage`, `subtasks`, `history`, and the `assignee_model` that it and each subtask run on; history entries of a run carry its `model` and `total_tokens` |
+| `POST /api/work/items` | `runs:create` | Create an item: `title`, `description`, `project_id`, `status` (`backlog` or `todo`), `priority`, `assignee_kind` (`agent`, `team`, `user`), `assignee` (`lead_agent` is the default agent), `reviewer_agent`, `source_thread_id`, `acceptance` (default `true`), `model_name`. With `follows` (`{"item_id", "points"}`) it goes on from a finished item and starts from that item's files, in the same project: `points` are IDs from its `left`, and `source_thread_id` must be left out; `409` unless that item is `done` and top-level every point is still free, and its project is active. The new item cannot be moved to another project |
+| `GET /api/work/items/{id}` | `runs:read` | One item with its links (`follows`, `followed_by`, and `waits_for` with the `state` `open`, `ready` or `gone` of each item it builds on), the unfinished items it `could_wait_for`, the points that it `left` when it is done (`given_to` names the item that took one), whether a follow-up starts from the chat's files (`files_in_chat`), its `usage`, `subtasks`, `history`, and the `assignee_model` that it and each subtask run on; history entries of a run carry its `model` and `total_tokens` |
 | `PATCH /api/work/items/{id}` | `runs:create` | Edit it, or move it to `backlog`, `todo`, `done` or `cancelled`; `409` while it or its parent runs, and for a new status while its result waits for `acceptance` |
 | `DELETE /api/work/items/{id}` | `runs:create`, `threads:delete` | Delete it, its subtasks, and the threads and files of their agents |
-| `POST /api/work/items/{id}/start` | `runs:create` | Run the assigned agent or team, or approve a proposal; `202`, `409` when running or not startable |
+| `POST /api/work/items/{id}/start` | `runs:create` | Run the assigned agent or team, or approve a proposal. While an item in its `depends_on` is unfinished it only waits (`waiting_on: "items"`) and starts by itself. The optional body has `acceptance`, and `after`: the IDs of the items of the same conversation to wait for, `[]` to run now; `202`, `409` when running or not startable |
 | `POST /api/work/items/{id}/redo` | `runs:create` | Send a result back, or answer a stopped item: `{"notes"}`; `202` |
+| `POST /api/work/items/{id}/checks` | `runs:create` | Run the project's tests on a result that waits, and open its pages; returns the item with a `checks` entry in its history; `409` with the reason when it cannot run |
 | `POST /api/work/items/{id}/take` | `runs:create` | Take a blocked subtask as it is; the item it belongs to goes on and is returned; `202`, `409` unless the subtask has `can_take: true` |
 | `POST /api/work/items/{id}/accept` | `runs:create` | Accept the result and put its files into the source thread: `{"keep_both"}`; `409` with `detail.code` `files_changed` and `detail.files` when the owner changed the same files |
 | `POST /api/work/items/{id}/decline` | `runs:create` | Drop a proposal or a result; the item is `cancelled` |
 | `POST /api/work/items/{id}/stop` | `runs:create` | Cancel the current run; the item returns to `todo` |
 | `GET`, `POST /api/work/teams`; `PATCH`, `DELETE /api/work/teams/{id}` | `runs:read`, `runs:create` | Agent teams: `name`, `description`, `lead_agent`, `reviewer_agent`, `members[{agent, role}]` |
-| `GET /api/work/agents` | `runs:read` | Custom agents with run counts, last activity, current items and team roles |
+| `GET /api/work/agents` | `runs:read` | Custom agents with run counts, last activity, current items, team roles, and `failing` when the last three finished runs all failed |
 | `GET /api/work/inbox` | `runs:read` | Blocked items (`waiting_on`: `approval`, `acceptance`, `user`, `subtask`), threads waiting for an answer, harness search results to review |
+| `PUT /api/work/inbox/chats/{thread_id}/hidden` | `threads:write` | `{"run_id"}` of a chat's entry leaves its question out of the inbox until the chat asks again; `null` shows it again |
 
 ### Scheduled Tasks
 

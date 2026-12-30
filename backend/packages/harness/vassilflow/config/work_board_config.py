@@ -21,6 +21,10 @@ class WorkBoardConfig(BaseModel):
     enabled: bool = Field(default=False, description="Expose the work board, agent teams, the agent roster and the inbox")
     max_review_rounds: int = Field(default=2, ge=0, le=10, description="Fixes a worker gets for one point of the reviewer before the work stops; 0 skips agent review")
     max_work_rounds: int = Field(default=6, ge=1, le=20, description="Runs of a worker on one item or subtask before the work stops, also when every point so far was solved")
+    fix_later: bool = Field(
+        default=True,
+        description="Let work pass a review whose only faults need a coincidence, such as two windows at the same moment, and fix all of them in one round once every subtask is merged; false sends work back for each of them",
+    )
     max_subtasks: int = Field(default=8, ge=1, le=30, description="Most subtasks a team lead may create in one plan")
     max_replans: int = Field(default=3, ge=0, le=5, description="Times per start a team lead may change the plan after a subtask failed its review, its checks or its budget; 0 blocks the item at once")
     max_parallel_subtasks: int = Field(
@@ -34,3 +38,7 @@ class WorkBoardConfig(BaseModel):
     # One model call takes about 20 graph steps, so the Gateway default of 100 ends a worker after five calls.
     worker_recursion_limit: int | None = Field(default=1000, ge=50, le=5000, description="Step budget of a worker run, as in the web chat; None uses the Gateway default")
     reviewer_recursion_limit: int = Field(default=300, ge=50, le=5000, description="Step budget of a reviewer or lead run")
+    keep_session_steps: bool = Field(
+        default=False,
+        description="Keep every step of a finished run in the agents' sessions. Each step stores the whole session again, so long work fills the database; the messages, the files and the run's events stay either way",
+    )

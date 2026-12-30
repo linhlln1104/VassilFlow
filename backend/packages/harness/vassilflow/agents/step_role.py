@@ -22,10 +22,18 @@ from vassilflow.runtime.context_keys import STEP_ROLE_CONTEXT_KEY
 
 WORK_STEP: Final = "work"
 READ_STEP: Final = "read"
-STEP_ROLES: Final[frozenset[str]] = frozenset({WORK_STEP, READ_STEP})
+# A harness-search session has one mission over files that the host laid out. It
+# needs none of the chat's instructions, skills or memory, so it gets the file
+# tools and a short prompt of its own (``SESSION_PROMPT`` in the lead prompt).
+EDIT_STEP: Final = "edit"
+INSPECT_STEP: Final = "inspect"
+SESSION_STEPS: Final[frozenset[str]] = frozenset({EDIT_STEP, INSPECT_STEP})
+STEP_ROLES: Final[frozenset[str]] = frozenset({WORK_STEP, READ_STEP}) | SESSION_STEPS
 
 _CHAT_TOOLS: Final[frozenset[str]] = frozenset({"present_files", "present_shared_artifact", "list_uploaded_files", "inspect_run_status", "review_skill_package"})
 _WRITE_TOOLS: Final[frozenset[str]] = frozenset({"write_file", "str_replace", "image_search", ASK_CLARIFICATION_TOOL_NAME})
+_INSPECT_TOOLS: Final[frozenset[str]] = frozenset({"ls", "read_file", "glob", "grep"})
+_SESSION_TOOLS: Final[dict[str, frozenset[str]]] = {INSPECT_STEP: _INSPECT_TOOLS, EDIT_STEP: _INSPECT_TOOLS | {"write_file", "str_replace"}}
 
 
 def step_role(context: object) -> str | None:
@@ -35,5 +43,7 @@ def step_role(context: object) -> str | None:
 
 
 def tools_for_step(tools: Iterable[BaseTool | Any], role: str | None) -> list[BaseTool | Any]:
+    if role in SESSION_STEPS:
+        return [tool for tool in tools if getattr(tool, "name", None) in _SESSION_TOOLS[role]]
     dropped = _CHAT_TOOLS | _WRITE_TOOLS if role == READ_STEP else _CHAT_TOOLS if role == WORK_STEP else frozenset()
     return [tool for tool in tools if getattr(tool, "name", None) not in dropped]

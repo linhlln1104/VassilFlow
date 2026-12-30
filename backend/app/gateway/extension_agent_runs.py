@@ -20,6 +20,7 @@ from vassilflow_extension_api.agent_runs import AgentRun, AgentRunError, Executi
 
 from app.gateway.auth_disabled import AUTH_SOURCE_AUTH_DISABLED, AUTH_SOURCE_SESSION, get_auth_disabled_user, is_auth_disabled
 from app.gateway.authz import AuthContext, resolve_route_permissions
+from vassilflow.projects.context import pinned_checks
 from vassilflow.runtime.run_origin import VASSILFLOW_ORIGIN_KEY, make_origin
 from vassilflow.runtime.user_context import reset_current_user, set_current_user
 from vassilflow.utils.thread_id import ThreadId
@@ -422,12 +423,13 @@ class _BoundAgentRuns:
     async def start(self, *, thread_id, input, context=None, idempotency_key=None, execution_fence=None, artifact_imports=None) -> AgentRun:
         return await self._start(thread_id=thread_id, input=input, context=context, idempotency_key=idempotency_key, execution_fence=execution_fence, artifact_imports=artifact_imports)
 
-    async def start_harness_run(self, *, thread_id, input, harness_overlay, context=None, recursion_limit=None, idempotency_key=None, project_tests=None) -> AgentRun:
+    async def start_harness_run(self, *, thread_id, input, harness_overlay, context=None, recursion_limit=None, idempotency_key=None, project_tests=None, step_role=None) -> AgentRun:
         """Host-only: start a run whose lead prompt carries a validated harness overlay.
 
         Harness search uses it for rollouts and sessions. The overlay travels on
         ``request.state`` and admission pins it server-side, so no request body
-        can carry one.
+        can carry one. A session gets ``step_role`` ``edit`` or ``inspect`` to
+        leave out the chat's instructions and tools; a rollout never has one.
         """
         return await self.start_host_run(
             thread_id=thread_id,
@@ -439,6 +441,7 @@ class _BoundAgentRuns:
             idempotency_prefix="harness-search",
             project_tests=project_tests,
             private_workspace=True,
+            step_role=step_role,
         )
 
     async def start_host_run(self, *, thread_id, input, context=None, recursion_limit=None, idempotency_key=None, idempotency_prefix="host", harness_overlay=None, project_tests=None, private_workspace=False, step_role=None) -> AgentRun:
@@ -446,11 +449,12 @@ class _BoundAgentRuns:
 
         It is not part of the ``AgentRuns`` protocol that plugins are given.
         ``project_tests`` names the project whose offline test runner this run
-        may use. The operator's grant for this owner and project still decides,
-        and a deleted or archived project gives nothing. ``private_workspace``
+        may use. The operator's grant, or the owner's choice of one of the
+        operator's environments, still decides, and a deleted or archived project
+        gives nothing. ``private_workspace``
         says that the thread holds a copy made for this work, so tools that
         change only its files run without a tool approval. ``step_role``
-        (``work`` or ``read``) leaves out the tools such a step has no use for.
+        (see ``agents/step_role.py``) leaves out the tools such a step has no use for.
         """
         from app.gateway.routers.thread_runs import create_run
         from app.gateway.run_models import RunCreateRequest
@@ -472,6 +476,7 @@ class _BoundAgentRuns:
                 project = await projects.get(project_tests, user_id=self._user_id) if projects is not None else None
                 if project is not None and project.get("status") == "active":
                     request.state.project_test_run = project_tests
+                    request.state.project_checks = pinned_checks(project)
             assistant_id = await resolve_thread_assistant_id(request, thread_id, fail_closed=True)
             body = RunCreateRequest(assistant_id=assistant_id, input=run_input, context=run_context, config={"recursion_limit": recursion_limit} if recursion_limit else None, on_disconnect="continue")
             response = await create_run(thread_id, body, request, idempotency_key=f"{idempotency_prefix}:{idempotency_key}" if idempotency_key is not None else None)
