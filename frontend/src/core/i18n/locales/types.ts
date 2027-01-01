@@ -3704,6 +3704,7 @@ export interface WorkBoardTranslations {
     openChat: string;
     partOf: string;
     openParent: string;
+    answerInParent: string;
     subtasks: string;
     noSubtasks: string;
     history: string;

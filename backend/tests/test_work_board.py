@@ -421,7 +421,8 @@ async def board(runtime, repos, monkeypatch):  # noqa: F811
         workspace = get_paths().sandbox_user_data_dir(rt.context["thread_id"], user_id=user_id) / "workspace"
         written.append((prompt.splitlines()[0], sorted(p.name for p in workspace.glob("*.html"))))
         name = "backend.html" if "API" in prompt.splitlines()[0] else "page.html"
-        footer = "<footer></footer>" if "Add a footer" in prompt else ""
+        # Only its own task counts, not that of a subtask that builds on it.
+        footer = "<footer></footer>" if "Add a footer" in prompt.split("## What to do")[-1] else ""
         (workspace / name).write_text(f"<p>{name}</p>{footer}\n", encoding="utf-8", newline="\n")
 
     state.observe_model_request = observe
@@ -1081,6 +1082,20 @@ async def test_a_stopped_subtask_goes_on_with_its_files_after_the_lead_changed_t
 
 
 @pytest.mark.asyncio
+async def test_a_subtask_fixes_its_own_points_before_the_lead_gets_the_rest(board):
+    _, state, user_id, _, _ = board
+    own = {"kind": "broken", "file": "page.html", "problem": "It has no total"}
+    elsewhere = {"kind": "elsewhere", "file": "api.py", "problem": "The API has no total"}
+    replans = [_replan({"key": "VF-2", "description": "Use the total that is there"})]
+    state.chat_model = Script([[own, elsewhere], [elsewhere]], plan=_plan(("Page", "builder"), ("Polish", "builder")), replans=replans)
+    item = await _team_item(state, user_id)
+    _, [page, _] = await _run_item(board, item["id"])
+    assert [h["kind"] for h in page["history"]][:5] == ["work", "review"] * 2 + ["blocked"]
+    stop = page["history"][4]["stop"]
+    assert stop["code"] == "elsewhere" and [p["problem"] for p in stop["points"]] == ["The API has no total"]
+
+
+@pytest.mark.asyncio
 async def test_a_subtask_can_go_to_another_agent_with_its_files_or_be_dropped_with_a_reason(board):
     from vassilflow.config.paths import get_paths
 
@@ -1727,6 +1742,7 @@ async def test_what_the_owner_says_while_a_team_works_enters_the_plan(board):
     assert "says now\nWith history\n" in adding[1] and "In blue" in adding[1] and "- VF-2 API layer" in adding[1]
     # Nobody but the lead reads words that are not planned yet; afterwards everybody does, and sees whose part they are.
     work, review = [p for p in seen if p.startswith(("# Work item", "You review")) and "API layer" in p.split("\n")[0]]
+    assert "It builds on the result of VF-2" in work and "UI in blue" in work
     assert "In blue" in work and "With history" not in work
     # The review can start before the new plan is there or after it.
     assert "In blue" in review and ("With history" not in review or "VF-4 History (`backend`)" in review)

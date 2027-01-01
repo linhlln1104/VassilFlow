@@ -131,6 +131,8 @@ _REVIEW_BRIEF = "workspace/.review/brief.md"
 _SUBTASKS = re.compile(r"```subtasks\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _NEEDS_USER = re.compile(r"```needs_user\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _MERGE_UPLOADS = "uploads/merge"
+# How much of a later subtask's task the subtask before it sees.
+_BUILDS_ON_CHARS = 2000
 _WORK_HEADING = "# Work item"
 # Paths a prompt lists, so that an agent can open files without searching first.
 _MAX_LISTED_FILES = 80
@@ -672,6 +674,13 @@ def _size_rules(parallel: int) -> list[str]:
         "Keep in one subtask what edits the same files, and what is only a small change: every subtask costs its own work run and its own review. One subtask is right for a small item, unless the item asks for more.",
         "Give each subtask to a member whose role fits it. Several members can have the same role: give subtasks that run at the same time to different members.",
     ]
+
+
+def _builds_on(other: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    """Whether ``other``, a subtask of the same item, starts only on the result of ``item``."""
+    if other.get("depends_on") is not None:
+        return item["id"] in other["depends_on"]
+    return other["position"] > item["position"]
 
 
 def worker_prompt(
@@ -2134,19 +2143,26 @@ class WorkBoardService:
         """Whether another subtask starts only on the result of this one."""
         if tidied(item.get("history")):
             return False
-        return any(item["id"] in c["depends_on"] if c.get("depends_on") is not None else c["position"] > item["position"] for c in await self._away(user_id, item))
+        return any(_builds_on(c, item) for c in await self._away(user_id, item))
 
     async def _siblings(self, user_id: str, item: Mapping[str, Any], away: Sequence[Mapping[str, Any]]) -> list[str]:
         """The subtasks whose results this one does not have: those ``away`` when it got its files, also when they have ended since, and those planned later."""
         parts = {c["id"]: c for c in (*away, *await self._away(user_id, item))}
-        return [f"- {item_key(c)} {c['title']} (`{c['assignee']}`)" for c in sorted(parts.values(), key=lambda c: c["number"])]
+        lines = []
+        for c in sorted(parts.values(), key=lambda c: c["number"]):
+            lines.append(f"- {item_key(c)} {c['title']} (`{c['assignee']}`)")
+            # The lead wrote these tasks at the same time. Only their text tells which names they will look for.
+            if c.get("description") and _builds_on(c, item):
+                lines.append(f"  It builds on the result of {item_key(item)}, which therefore has to fit the file names and calls in its task: {' '.join(c['description'].split())[:_BUILDS_ON_CHARS]}")
+        return lines
 
     def _stopped(self, item: Mapping[str, Any], review: Mapping[str, Any], *, subtask: bool, kind: str = "review") -> _Blocked | None:
         """Whether the work ends at this review, or run of the tests, that asked for changes, and why."""
         settings, history, still = self.settings(), item.get("history"), blocking(standing(item.get("history"), kind))
         used, reviewer, notes = rounds_used(history), review["agent"], review["notes"]
         rounds = max(settings.max_review_rounds, 1 if kind == CHECKS else 0)
-        if subtask and any(point["kind"] == ELSEWHERE for point in still):
+        # The worker first fixes what it can, so the lead gets only what is left.
+        if subtask and still and all(point["kind"] == ELSEWHERE for point in still):
             code, reason = "elsewhere", f"{reviewer} found something that this subtask cannot change itself:\n{notes}"
         # Without a reviewer the limit can be 0. What the server finds still gets one fix.
         elif any(point["tries"] > rounds for point in still):

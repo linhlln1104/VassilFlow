@@ -625,7 +625,7 @@ describe("WorkProposalCard", () => {
     expect(row).toContain("Trái yêu cầu");
     expect(row).toContain("The picker shows ids.");
     expect(row).toContain("web/picker.tsx");
-    expect(row).toContain("Bạn đã viết: “Pick from a list, no pasting”");
+    expect(row).toContain("Theo yêu cầu của bạn: Pick from a list, no pasting");
     expect(row).toContain(
       "Trưởng nhóm sửa kế hoạch: thêm VF-80 làm trước, giữ nguyên 9 tệp của phần này",
     );

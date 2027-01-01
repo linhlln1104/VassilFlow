@@ -392,7 +392,7 @@ The reviewer sorts every point into a kind, and the host decides from the kinds:
 | `request` | breaks something the owner asked for, quoted | goes back to the worker |
 | `broken` | fails, loses, mixes up or exposes data in normal use | goes back to the worker |
 | `contract` | does not fit how another part of the program calls it | goes back to the worker |
-| `elsewhere` | a subtask needs a change in files it may not touch | goes to the lead at once |
+| `elsewhere` | a subtask needs a change in files it may not touch | goes to the lead as soon as no other point is open; until then the worker fixes the others |
 | `later` | a true fault that shows only when things meet in time, such as two windows at the same moment, or an unclear step of a guide | is fixed in one round at the end |
 | `note` | everything else, such as a function nobody asked for | is kept for the owner |
 
@@ -492,6 +492,9 @@ because every piece is one subtask.
 
 - Every subtask still works on its own copy, so agents cannot overwrite each
   other while they work.
+- An agent sees the titles of the open subtasks, and the task of each one that
+  builds on its result. The lead wrote them together, so a contract that is
+  written first has to use the file names that the later tasks already give.
 - Results are merged one at a time. If another subtask changed one of the same
   files in the meantime, nothing is merged: the subtask's copy moves onto the
   current files, and its worker gets its own version back with the request to

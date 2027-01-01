@@ -432,7 +432,7 @@ function ItemDetail({
               href={pathOfWorkItem(item.parent_id)}
               className="font-medium underline-offset-2 hover:underline"
             >
-              {s.openParent}
+              {waitOf(item) === "user" ? s.answerInParent : s.openParent}
             </Link>
           </p>
         </>

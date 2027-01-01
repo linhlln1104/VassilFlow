@@ -306,7 +306,7 @@ test("changes whether the result waits, and leaves that to the item of a subtask
   expect(screen.queryByTestId("work-item-actions")).toBeNull();
   expect(
     screen
-      .getByRole("link", { name: enUS.workBoard.sheet.openParent })
+      .getByRole("link", { name: enUS.workBoard.sheet.answerInParent })
       .getAttribute("href"),
   ).toBe("/workspace/work?item=parent");
 });
