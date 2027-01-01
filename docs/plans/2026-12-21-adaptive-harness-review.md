@@ -1504,3 +1504,170 @@ Người dùng muốn người xem thấy ngay rằng một nhóm có thể gồ
 - *Kiểm tra đỏ trên GitHub.* Phần lớn test còn mô tả giao diện và cách chạy cũ, nên test được sửa. Một ca bắt đúng lỗi: mô tả agent phụ bị ẩn trong form agent, đã sửa trong mã. Các ca cần PostgreSQL, Helm hoặc POSIX chỉ xác nhận được trên GitHub.
 - *Video.* Khoảng 1 phút 35, quay trên bản riêng: agent và nhóm ba nguồn, đề xuất, nhóm làm song song, nói thêm giữa chừng, Hộp thư, chạy thử và chỉ chỗ sửa, Improve requests, token theo model. Việc trong video (quầy cho mượn thiết bị) gồm 11 phần, xong sau khoảng 9 phút; 21 test của nó đạt khi chạy riêng. Nhóm không tự chạy được test vì bản riêng tắt lệnh shell.
 - *Chưa làm.* Claude Code và Codex (ACP) làm thành viên của nhóm.
+
+### 6.38 Dùng thử bằng việc khó (người dùng yêu cầu 2027-01-01)
+
+Chạy trên bản riêng, cấu hình chép từ bản thật (bỏ Qwen, thêm GPT-6.2 Sol làm trưởng nhóm), dữ liệu bịa. Đáp án và bài kiểm tra viết trước khi giao việc.
+
+**Đã sửa**
+
+- *Nút Dừng bị khóa khi có thẻ xin phép.* Nay dừng được bất cứ lúc nào.
+- *Mở lại trang thì tác vụ phụ đang chạy hiện "thất bại".* Nay hiện đang chạy; đoán sai thì tự rút lại.
+- *Thẻ xin phép giấu nội dung.* Nay ghi rõ từ khóa, địa chỉ, đường dẫn hoặc lệnh, và nói khi nào thẻ còn phải chờ tác vụ phụ.
+- *Câu trả lời bị cắt do máy chủ khởi động lại mà không báo gì.* Nay có thông báo và cách làm tiếp.
+- *Một điểm nằm ngoài phần việc làm dừng cả tác vụ con.* Nay agent sửa hết phần của mình trước, trưởng nhóm chỉ nhận phần còn lại.
+- *Người viết hợp đồng chung không biết tên tệp mà các phần sau đã được giao.* Nay agent thấy nội dung của những phần dựa vào kết quả của mình.
+- *Lời nhắc sai khi đọc tệp nhị phân.* Nay nói đúng là cần công cụ chạy mã, không có thì nói với người dùng.
+- *Dự án không có test Python bị ghi "không đạt".* Pytest trả mã 5 (không thấy test) từng bị tính là hỏng, nên trang nghiệm thu ghi "không đạt" cho 11 phần JavaScript chạy tốt. Nay không tính, và công cụ nói rõ nó chỉ chạy test Python.
+- *Dấu tiếng Việt bị vỡ ở tiêu đề.* Georgia thiếu chữ Việt có dấu. Kỹ năng thiết kế giao diện nay bắt chọn phông có đủ chữ của ngôn ngữ trang; trang thử sau đó hiện đúng.
+- *Nhãn.* Lý do của người duyệt không còn mang chữ "Bạn đã viết"; tác vụ con đang hỏi có đường dẫn "Trả lời ở hạng mục lớn"; hai chỗ tiếng Anh còn sót đã dịch.
+
+**Còn mở**
+
+- Người kiểm duyệt nghĩ thêm tình huống ngoài yêu cầu (thiết kế ở 6.39). Việc "báo cáo quý" đúng số ngay vòng đầu nhưng vẫn bị trả lại ba vòng; tổng cộng khoảng 2,9 triệu token, tính cả hai vòng trước khi có công cụ.
+- Image văn phòng không có phần mềm Word hoặc Excel, nên agent không tự đếm được số trang Word và không tính lại được công thức bằng Excel; nó nói rõ điều này trong câu trả lời.
+- Ở chế độ Hỏi, mỗi đoạn mã khác nhau hiện một thẻ. Chế độ Tự động bớt được việc này.
+- Agent sửa xong thì không xem lại được bản gốc trước khi sửa, và không mở được tệp zip. Trong lần thử, tôi phải đặt bản gốc vào cho nó. Tệp zip nay mở được bằng `run_python`.
+- Tác vụ con hỏi những câu mà trưởng nhóm trả lời được, nhưng câu hỏi lại đến thẳng người dùng.
+- Agent trong chat đề xuất cả việc mà môi trường không làm được; bảng công việc vẫn lặp đủ số vòng dù agent đã nói không làm được. Thiết kế A bỏ nguyên nhân chính.
+- Sau khi máy chủ khởi động lại, việc đang chạy phải bấm "Bắt đầu lại" từng cái. Không mất gì.
+- Số token hiện ba kiểu viết khác nhau (`9,3 N`, `62.9K`, `1.343`).
+
+**Thiết kế A: agent chạy mã an toàn (đã duyệt và làm xong 2027-01-01)**
+
+Dùng lại công cụ `run_python` đang có cho phần Harness², vốn chạy trong container không mạng, không khóa, giới hạn CPU và RAM.
+
+1. Mở công cụ cho chat và cho agent của bảng công việc khi chủ máy khai một môi trường trong `project_checks.environments`; mặc định vẫn tắt.
+2. Tệp mà mã tạo ra được mang về. Mã chỉ ghi vào một thư mục kết quả trong container; máy chủ kiểm tra đường dẫn, số tệp và dung lượng rồi mới chép vào `outputs` hoặc `workspace`. Không nhận liên kết, không ghi đè tệp của dự án ngoài phần việc.
+3. Một image có sẵn thư viện văn phòng: openpyxl, python-docx, matplotlib, pandas, Pillow. Cần tải thư viện một lần để dựng image, nên phải có sự đồng ý riêng.
+4. Giải nén, đọc tệp UTF-16 và chạy test của chính mình cũng đi qua công cụ này.
+5. Đạt khi: việc "báo cáo quý" ra đúng tệp Excel và Word khớp đáp án; mã cố ra mạng, đọc tệp ngoài hoặc ghi ngoài thư mục kết quả đều bị chặn.
+
+**Thiết kế B: bớt thẻ xin phép khi tra cứu web (đã duyệt và làm xong 2027-01-01)**
+
+1. Thẻ của công cụ tra cứu có thêm lựa chọn "Cho phép tra cứu web trong cuộc trò chuyện này", áp dụng cho mọi từ khóa và địa chỉ. Các công cụ khác giữ cách cũ: chỉ đúng thao tác đã duyệt.
+2. Nhiều thẻ cùng công cụ gộp thành một thẻ có danh sách, duyệt một lần.
+3. Rủi ro nói rõ trên thẻ: địa chỉ mà agent mở có thể mang theo nội dung cuộc trò chuyện. Chủ máy tắt lựa chọn này được.
+4. Cách có ngay, không cần viết mã: thêm `web_search` và `web_fetch` vào `hitl_approval.allow_tools`, áp dụng cho mọi cuộc trò chuyện; hoặc dùng chế độ "Tự động", đã thử và không hỏi thẻ nào.
+
+**Thiết kế C: cho agent xóa tệp (đã duyệt và làm xong 2027-01-01)**
+
+1. Công cụ `delete_file` xóa từng tệp trong `workspace` hoặc `outputs`, không nhận thư mục, liên kết hay ký tự đại diện.
+2. Trên bảng công việc, agent làm trên bản chép riêng, nên tệp thật chỉ mất khi người dùng nhận kết quả; trang nghiệm thu đã có chỗ liệt kê tệp bị xóa. Trong chat thường, mỗi lần xóa hiện thẻ xin phép.
+3. Tệp bị xóa trong chat vào thùng rác của dự án để lấy lại được.
+
+**Khác thiết kế**
+
+- Thùng rác nằm trong mục "Đã xóa" ở thẻ Tệp của chính cuộc trò chuyện, không phải thùng rác dự án: thùng rác dự án cần có dự án và không trả tệp về cuộc trò chuyện được. Tệp được giữ tới khi cuộc trò chuyện bị xóa.
+- Công cụ chạy mã chỉ dành cho agent chính và agent của bảng công việc. Tác vụ phụ không có.
+- Nội dung chính sách phê duyệt đổi, nên quyền đã cấp và thẻ đang chờ từ trước hết hiệu lực một lần sau khi cập nhật.
+
+**Dùng thử A, B, C với mô hình thật**
+
+| Thử | Kết quả |
+| --- | --- |
+| Báo cáo quý trong chat | Ra Excel (công thức) và Word; doanh thu, lãi gộp, hoa hồng và năm món bán chạy khớp đáp án, bốn dòng bất thường để riêng |
+| Báo cáo quý trên bảng | Khớp 8/8 con số đối chiếu; tôi dừng ở vòng năm vì người kiểm duyệt đi quá yêu cầu |
+| Mã cố ra mạng, đọc thư mục ngoài, ghi ngoài thư mục kết quả, tạo liên kết | Cả bốn bị chặn hoặc không được lưu, và agent được báo rõ |
+| Xóa tệp trong chat, khôi phục; xóa trên bảng rồi nhận | Đúng; trên bảng tệp thật chỉ mất khi nhận kết quả |
+| Tra cứu web | Năm lượt gộp một thẻ; sau một lần cho phép, 33 bước và hai tác vụ phụ không hỏi lại; thu hồi thì hỏi lại |
+
+Lần thử lộ hai lỗi, đã sửa: tham số tên `args` bị LangChain đổi tên nên mọi lời gọi `run_python` đều hỏng (bài kiểm tra cũ gọi thẳng hàm nên không thấy), và thẻ xin phép không hiện đoạn mã sắp chạy. Lần thử này tốn khoảng 1,3 USD.
+
+**Kết quả từng việc**
+
+| Việc | Kết quả |
+| --- | --- |
+| Tra cứu thuế cho quán cà phê | Đạt; có nguồn, tự đính chính |
+| Chat 11 lượt đổi ý | Đúng hết so với đáp án |
+| Nâng cấp tiệm sửa xe hai cơ sở | Đạt; 124 test, chẩn đoán đúng cả ba lời phàn nàn, báo cáo cũ giống hệt phần mềm gốc. Có trợ giúp: tôi giải nén mã nguồn và đặt bản gốc vào cho agent |
+| Bảng tính không cần mạng | Đạt sau một lần góp ý; 102/106 bài kiểm tra viết trước, 4 chỗ lệch là chỗ đề bài không nói rõ |
+| Trang bấm giờ nấu ăn, nhóm chia năm phần rồi làm lại một lần | Đạt sau một lần góp ý |
+| Hướng dẫn bảng tính, chờ bảng tính xong | Tự bắt đầu khi bảng tính được nhận; cả năm ví dụ công thức đúng |
+| Báo cáo quý ra Excel và Word | Không làm được; làm được sau thiết kế A, xem trên |
+| Tắt đột ngột máy chủ khi bốn lượt đang chạy | Không mất gì, bấm một lần để làm tiếp |
+
+Chi phí khoảng 30,6 USD, trong đó Claude (kiểm duyệt và một kỹ sư) khoảng 26 USD.
+
+### 6.39 Người kiểm duyệt chỉ trả bài vì điều thuộc yêu cầu (đã duyệt, làm xong và lên cổng 2026 ngày 2027-01-02)
+
+**Chuyện đã xảy ra.** VF-1, báo cáo quý: các con số đúng ngay khi có tệp. Người kiểm duyệt vẫn trả lại ba lần liên tiếp, mỗi lần ba điểm hoàn toàn mới. Đọc lại 9 điểm đó: 1 điểm đáng trả lại (làm theo đúng hướng dẫn của tệp mà dòng 200 cái vẫn không vào tổng), 1 điểm lưng chừng (sắp xếp bằng bộ lọc làm lệch trang dòng để riêng), 7 điểm là tình huống tự nghĩ ra, như đổi mã hàng, đổi tên cửa hàng, gõ số trả nhiều hơn số bán. Một điểm ở lần cuối là lỗi trong chính cột mà agent thêm vào để chiều điểm của lần trước. Từ khi có tệp, việc này tốn khoảng 2,6 triệu token.
+
+**Nguyên nhân.** Lời dặn đã có câu "tình huống tự nghĩ ra thì không chặn", nhưng:
+
+- Lời dặn cũng bảo người kiểm duyệt thử đổi lựa chọn, lặp thao tác và tìm cho ra lỗi, rồi để chính người đó tự xếp loại. Loại `broken` không cần trích lời chủ việc.
+- Một câu rộng của chủ việc như "để tôi sửa số thì tự tính lại" bị hiểu thành mọi kiểu sửa.
+- Máy chủ chỉ dừng khi *cùng một* điểm còn lại sau hai lần sửa. Điểm mới mỗi vòng thì đi tới hết sáu lượt.
+- Việc chạy được mã (6.38) giúp tìm ra nhiều tình huống hơn nhưng không phải gốc. Giữ công cụ đó, vì nhờ nó người kiểm duyệt mở được Excel và Word.
+
+**Không cắt bớt vòng duyệt.** Ở các việc khác của bản thử, 7 điểm mới chỉ lộ ra từ vòng hai trở đi đều là lỗi thật, ví dụ dán từ Excel làm mất ô bên cạnh. Cắt theo số vòng sẽ bỏ lọt chúng.
+
+**Đã đo trước khi viết** (trên các lần duyệt đã lưu của bản thử, dữ liệu giả, mỗi cách hai lượt, tổng khoảng 1,2 USD):
+
+| Cách | 9 điểm của VF-1 | 56 điểm chặn của các việc khác |
+| --- | --- | --- |
+| Người đọc thứ hai đánh giá "có thuộc yêu cầu không" | Chỉ gạt 2 | Gạt 1 |
+| Hỏi sự việc: "phải làm gì với kết quả thì lỗi mới hiện ra", `gpt-6.1-terra` | Gạt 7, giữ điểm đáng trả lại; hai lượt giống nhau | Gạt 2 |
+| Cùng câu hỏi, `gpt-6-luna` | Gạt 5, thêm 1 điểm hai lượt khác nhau | Hai lượt khác nhau ở 2 điểm |
+
+Hỏi ý kiến thì model nào cũng dễ đồng tình với lỗi được mô tả khéo. Hỏi sự việc thì không.
+
+**Quy tắc.**
+
+1. Khi người kiểm duyệt muốn trả bài, máy chủ gọi model của người đó thêm một lần ngắn, không công cụ, không kèm lời xếp loại cũ. Chỉ hỏi cho từng điểm `request` và `broken`: phải làm gì với kết quả thì lỗi mới hiện ra?
+   - `nothing`: không làm gì, mở ra hoặc chạy là thấy; phần còn thiếu cũng thuộc loại này.
+   - `named`: thao tác mà lời chủ việc nhắc tới, kèm trích dẫn. Lời về một thao tác chỉ tính cho thao tác đó.
+   - `offered`: thao tác mà kết quả cố ý đưa ra (nút, biểu mẫu, lệnh, bước trong hướng dẫn), với dữ liệu nhập đúng.
+   - `other`: còn lại, gồm dữ liệu tự nó đã sai, hoặc đổi cách tổ chức dữ liệu mà cả chủ việc lẫn hướng dẫn không nói tới.
+2. **Máy chủ quyết định theo câu trả lời.** Ba loại đầu trả bài như hiện nay. `other` thành loại điểm mới `extra`, tức "Gợi ý ngoài yêu cầu". Chỉ còn `extra` thì bài được cho qua.
+3. **`extra` không giao cho agent sửa**, kể cả khi bài bị trả vì điểm khác. Khác với `later`: sửa chúng làm kết quả phình ra và sinh điểm mới.
+4. Không mất gì: mọi `extra` nằm ở phần kết quả của thẻ, kèm "Hiện ra khi…". Chủ việc chọn điểm nào thì nhờ làm điểm đó. Việc con dồn `extra` lên việc chính.
+5. `contract`, `elsewhere`, `later`, `note`, kiểm tra của máy chủ và các giới hạn vòng giữ nguyên. Việc được đặt tự nhận không dừng vì `extra`.
+6. Lần gọi thêm bị lỗi hoặc trả lời không đọc được thì trả bài như hiện nay.
+7. Điểm đã bị gạt được đưa vào bản tóm tắt cho lần duyệt sau kèm câu "chủ việc sẽ quyết định, không nêu lại".
+
+**Ước tính.** Một lần hỏi thêm tốn khoảng 2.200 token; một vòng làm lại của VF-1 tốn 600.000 đến 880.000. Nếu quy tắc này có sẵn, VF-1 dừng ở khoảng 1,5 triệu token thay vì 2,6. Điểm "gõ số trả nhiều hơn số bán" hiện vẫn bị xếp là `named`; nếu không chỉnh được câu hỏi thì việc này mất thêm một vòng, khoảng 2,4 triệu.
+
+**Rủi ro.**
+
+- Gạt nhầm lỗi thật. Trong 56 điểm có 2 điểm bị gạt: một điểm đi cùng lỗi khác nên bài vẫn bị trả, nhưng điểm đó không được giao sửa; một điểm là lỗi thật (bấm Back thì đồng hồ không chạy lại). Cả hai vẫn hiện cho chủ việc.
+- Bộ đo có ít điểm thuộc loại cần gạt, và cả 9 đều từ một việc. Bước 1 dưới đây phải thêm trường hợp khác.
+- Câu trả lời của Luna kém ổn định hơn Terra.
+
+**Thứ tự làm và điều kiện dừng.**
+
+1. Chỉnh câu hỏi để "dữ liệu tự nó đã sai" được xét trước, thêm ít nhất 10 điểm loại cần gạt từ hai việc khác, đo lại. Chỉ đi tiếp khi vẫn giữ điểm đáng trả lại của VF-1, gạt ít nhất 6 trong 7 điểm tự nghĩ ra, và gạt nhầm không quá 2 trong 56.
+2. Máy chủ, giao diện, tài liệu, test trong bộ kiểm tra của bảng công việc.
+3. Chạy thật lại VF-1 và một việc có lỗi cài sẵn trên bản riêng. Cả hai bước đo dự kiến 2 đến 4 USD.
+4. Cập nhật cổng 2026 khi người dùng đồng ý.
+
+**Tắt được:** `work_board.weigh_points: false` trở về cách hiện nay.
+
+**Đã làm (2027-01-02).** Câu hỏi và cách đọc trả lời ở `work_review.py` (`WEIGH_RULES`, `weigh_text`, `weighed`), lần gọi ở `WorkBoardService._weigh`, công tắc `work_board.weigh_points`, nhóm "Gợi ý ngoài yêu cầu" trên thẻ kết quả và trên thẻ đã xong. Model và quyền dùng model lấy theo đúng lượt chạy của người kiểm duyệt.
+
+**Đo lại bằng chính mã sản phẩm**, câu hỏi bản cuối:
+
+| Điểm | `gpt-6.1-terra` | `gpt-6-luna` |
+| --- | --- | --- |
+| Điểm đáng giữ của VF-1 | Giữ 8/8 lượt | Giữ 8/8 lượt |
+| 7 điểm tự nghĩ ra của VF-1 | Gạt cả 7, 8/8 lượt | 6 điểm bị gạt ở đa số lượt, 1 điểm chỉ 1/8 |
+| 56 điểm thật của các việc khác | Gạt nhầm 0, hai lượt | Gạt nhầm 0, hai lượt |
+| 13 điểm thuộc loại cần gạt, từ 8 việc khác | 10 gạt cả hai lượt | 12 gạt cả hai lượt |
+
+13 điểm ở hàng cuối do người làm tự viết theo đề bài của các việc đó, vì các lần duyệt đã lưu không có đủ điểm loại này. Chúng cho biết ít hơn điểm của người kiểm duyệt thật.
+
+Chạy thật làm đổi câu hỏi hai lần, mỗi lần đều đo lại:
+
+- Mã phụ mà agent để lại trong thư mục làm việc không chạy được ở nơi khác: trả bài vì một tệp chủ việc không xin. Nay thuộc `other`.
+- Chủ việc chọn một gợi ý, bản sửa chưa đủ, và lần duyệt sau lại xếp điểm đó thành gợi ý. Nay điều chủ việc đã chọn là `named`.
+
+**Chạy thật trên bản riêng.**
+
+- Việc có lỗi cài sẵn (agent được dặn lặng lẽ bỏ sót yêu cầu cuối): bị trả lại ngay vòng đầu, sửa xong, qua ở vòng hai.
+- Làm lại VF-1 từ đầu (VF-36): tự kết thúc sau bốn lượt làm, thẻ có 4 gợi ý, doanh thu, lãi gộp, top 5 và hoa hồng khớp đáp án tính sẵn. VF-1 cũ đến vòng ba sau khi có tệp vẫn bị trả và phải dừng tay. Mỗi bên chỉ một lần chạy, nên đây là dấu hiệu, chưa phải bằng chứng. Trong ba lần trả bài, hai lần là lỗi đáng trả (đổi loại hợp đồng mà hoa hồng không theo; làm đúng hướng dẫn mà dòng 200 cái không vào tổng), một lần là mã phụ nói trên.
+- **Chọn một gợi ý thì vòng lặp quay lại.** Điểm được chọn đã sửa, nhưng hai lần duyệt sau trả thêm ba điểm mới kiểu "sửa dữ liệu cho thành trùng hoặc sai rồi xem có tính lại đúng không". Việc được dừng tay khi đang làm vòng ba.
+- **Không tiết kiệm token như ước tính.** VF-36 tốn khoảng 2,5 triệu token đến lần sẵn sàng đầu, thêm 1,5 triệu sau khi chọn gợi ý. VF-1 khoảng 2,6 triệu mà chưa xong. Người kiểm duyệt vẫn tìm ra lỗi thật rải qua nhiều vòng; quy tắc này không chữa điều đó.
+
+**Giới hạn còn lại.** Khi yêu cầu nói rộng, như "sửa dữ liệu có thể tính lại", điểm tự nghĩ ra vẫn lọt vì nối được với lời chủ việc: sửa mã hóa đơn để tạo hai dòng trùng (Terra giữ 6/8 lượt). Đã thử ba cách viết câu về lời chủ việc nói sau trên hai báo cáo: không cách nào chặn được hết, và bỏ câu đó thì điểm chủ việc đã chọn bị xếp thành gợi ý 7/8 lượt. Giữ bản đã đo đầy đủ, không chỉnh thêm theo một việc. Luna phân loại kém ổn định hơn Terra. Token của lần gọi thêm (khoảng 2.600 đến 3.300) không nằm trong số token của thẻ.
+
+**Cân nhắc nhưng không làm.** Giới hạn số vòng hoặc token (bỏ lọt lỗi thật, và người dùng không muốn trần token). Chỉ sửa lời dặn người kiểm duyệt (câu cấm đã có mà không giữ được). Lấy lại công cụ chạy mã của người kiểm duyệt.
