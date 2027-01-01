@@ -752,6 +752,15 @@ export const viVN: Translations = {
       emptyDescription: "Tệp do agent viết sẽ hiện ở đây.",
       noMatch: "Không có tệp nào khớp.",
       truncated: (count) => `Chỉ liệt kê ${count} tệp đầu tiên.`,
+      deleted: "Đã xóa",
+      restore: "Khôi phục",
+      restored: (name) => `Đã khôi phục ${name}`,
+      restoreBusy:
+        "Agent đang làm việc trong cuộc trò chuyện này. Hãy khôi phục tệp khi agent làm xong.",
+      restoreTaken:
+        "Đã có tệp khác mang tên này. Hãy đổi tên hoặc xóa tệp đó trước.",
+      restoreFailed: "Không khôi phục được tệp.",
+      deletedLoadFailed: "Không tải được danh sách tệp đã xóa.",
     },
     log: {
       filter: "Chọn loại bước cần xem",

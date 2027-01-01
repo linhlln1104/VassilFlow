@@ -40,10 +40,12 @@ export interface StepTurn {
 const KINDS: Record<string, StepKind> = {
   bash: "command",
   run_project_tests: "command",
+  run_python: "command",
   try_project_page: "command",
   export_project_zip: "command",
   write_file: "edit",
   str_replace: "edit",
+  delete_file: "edit",
   read_file: "read",
   ls: "read",
   glob: "read",
@@ -73,6 +75,7 @@ function marked(value: unknown, sign: "+" | "-"): string[] {
 function diffOf(name: string, args: Record<string, unknown>): string {
   let lines: string[] = [];
   if (name === "write_file") lines = marked(args.content, "+");
+  if (name === "run_python" && args.code) lines = text(args.code).split("\n");
   if (name === "str_replace") {
     const edits = Array.isArray(args.edits) ? args.edits : [args];
     lines = edits.flatMap((edit: unknown) => {

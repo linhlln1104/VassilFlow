@@ -109,12 +109,16 @@ background while you look at another tab.
 | --- | --- |
 | **Changes** | The lines that the newest request changed. The list at the top selects an earlier request or all of them. |
 | **Try it** | A program or page of this chat, running, for you to use. |
-| **Files** | The files in the chat's `workspace` and `outputs` folders. |
+| **Files** | The files in the chat's `workspace` and `outputs` folders, and below them those that an agent deleted. |
 | **Activity** | Each step of the agent with its command, its edit and what came back. |
 
 Side chats, the agent's browser, step details and background workers open as
 tabs too. When a request changed files, a card below the answer lists them and
 leads to **Changes** and **Try it**.
+
+An agent deletes one file at a time, and in Ask mode you approve each. **Files**
+keeps them under **Deleted** until you delete the chat; **Restore** puts a file
+back where it was, unless another file has its name now.
 
 To ask for a change, click the number of a line in **Changes**, or use the
 pointer button in **Try it** and click the place on the page. Write what

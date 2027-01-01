@@ -7,8 +7,11 @@ import {
   FolderIcon,
   RefreshCwIcon,
   SearchIcon,
+  Trash2Icon,
+  Undo2Icon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -30,7 +33,14 @@ import {
 } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/core/i18n/hooks";
-import { threadFilesQueryKey, useThreadFiles } from "@/core/workbench/api";
+import { formatTimeAgo } from "@/core/utils/datetime";
+import {
+  deletedFilesQueryKey,
+  threadFilesQueryKey,
+  useDeletedFiles,
+  useRestoreFile,
+  useThreadFiles,
+} from "@/core/workbench/api";
 import {
   buildFileTree,
   type FileNode,
@@ -67,6 +77,9 @@ export function FilesTab() {
     if (wasRunning.current && !running) {
       void queryClient.invalidateQueries({
         queryKey: threadFilesQueryKey(threadId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: deletedFilesQueryKey(threadId),
       });
     }
     wasRunning.current = running;
@@ -157,9 +170,87 @@ export function FilesTab() {
               {t.workbench.files.truncated(data.files.length)}
             </p>
           )}
+          <DeletedFiles threadId={threadId} running={running} />
         </section>
       )}
     </div>
+  );
+}
+
+/** What an agent deleted. It stays until the conversation is deleted. */
+function DeletedFiles({
+  threadId,
+  running,
+}: {
+  threadId: string;
+  running: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const copy = t.workbench.files;
+  const { data, isError } = useDeletedFiles(threadId, true);
+  const restore = useRestoreFile(threadId);
+  if (isError) {
+    return (
+      <p className="text-muted-foreground mt-4 text-xs">
+        {copy.deletedLoadFailed}
+      </p>
+    );
+  }
+  if (!data?.files.length) return null;
+  return (
+    <Collapsible className="mt-4">
+      <CollapsibleTrigger className="group text-muted-foreground hover:bg-muted/60 focus-visible:ring-ring flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium outline-none focus-visible:ring-2">
+        <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+        <Trash2Icon className="size-4 shrink-0" />
+        {copy.deleted}
+        <span className="tabular-nums">{data.files.length}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="flex flex-col">
+          {data.files.map((file) => {
+            const path = file.path.replace("/mnt/user-data/", "");
+            return (
+              <li
+                key={file.id}
+                className="flex min-h-10 items-center gap-2 py-1 pr-1 pl-8 text-sm"
+              >
+                <span className="min-w-0 flex-1" title={path}>
+                  <span className="block truncate">{path}</span>
+                  <span className="text-muted-foreground block text-xs tabular-nums">
+                    {formatArtifactBytes(file.size)} ·{" "}
+                    {formatTimeAgo(file.deleted_at * 1000, locale)}
+                  </span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`${copy.restore}: ${path}`}
+                  title={running ? copy.restoreBusy : undefined}
+                  disabled={running || restore.isPending}
+                  onClick={() =>
+                    restore.mutate(file.id, {
+                      onSuccess: (outcome) => {
+                        if (outcome === null)
+                          toast.success(copy.restored(path));
+                        else if (outcome === "busy")
+                          toast.error(copy.restoreBusy);
+                        else if (outcome === "taken")
+                          toast.error(copy.restoreTaken);
+                        else toast.error(copy.restoreFailed);
+                      },
+                      onError: () => toast.error(copy.restoreFailed),
+                    })
+                  }
+                >
+                  <Undo2Icon />
+                  {copy.restore}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

@@ -644,6 +644,13 @@ export interface Translations {
       emptyDescription: string;
       noMatch: string;
       truncated: (count: number) => string;
+      deleted: string;
+      restore: string;
+      restored: (name: string) => string;
+      restoreBusy: string;
+      restoreTaken: string;
+      restoreFailed: string;
+      deletedLoadFailed: string;
     };
     log: {
       filter: string;

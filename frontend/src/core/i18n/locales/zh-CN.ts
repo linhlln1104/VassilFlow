@@ -693,6 +693,13 @@ export const zhCN: Translations = {
       emptyDescription: "智能体写入的文件会显示在这里。",
       noMatch: "没有匹配的文件。",
       truncated: (count) => `仅列出前 ${count} 个文件。`,
+      deleted: "已删除",
+      restore: "恢复",
+      restored: (name) => `已恢复 ${name}`,
+      restoreBusy: "智能体正在此对话中工作。请在其完成后再恢复文件。",
+      restoreTaken: "已有同名文件。请先重命名或删除它。",
+      restoreFailed: "无法恢复文件。",
+      deletedLoadFailed: "无法加载已删除的文件。",
     },
     log: {
       filter: "选择要显示的步骤",

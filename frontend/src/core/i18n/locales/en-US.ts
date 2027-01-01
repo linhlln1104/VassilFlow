@@ -743,6 +743,15 @@ export const enUS: Translations = {
       emptyDescription: "Files that the agent writes appear here.",
       noMatch: "No file matches.",
       truncated: (count) => `Only the first ${count} files are listed.`,
+      deleted: "Deleted",
+      restore: "Restore",
+      restored: (name) => `Restored ${name}`,
+      restoreBusy:
+        "The agent is working in this conversation. Restore the file when it is done.",
+      restoreTaken:
+        "Another file has this name now. Rename or delete it first.",
+      restoreFailed: "The file could not be restored.",
+      deletedLoadFailed: "The deleted files could not be loaded.",
     },
     log: {
       filter: "Which steps to show",
