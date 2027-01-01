@@ -34,7 +34,7 @@ export function WorkPointText({
 }) {
   const { t } = useI18n();
   const p = t.workBoard.points;
-  const { kind, file, proof, fix } = point;
+  const { kind, file, proof, fix, when } = point;
   const title = pointTitle(point);
   const label =
     withKind && Object.hasOwn(p.kinds, kind)
@@ -57,6 +57,11 @@ export function WorkPointText({
           {file}
         </span>
       )}
+      {when?.trim() && (
+        <span className="text-muted-foreground block text-xs break-words whitespace-pre-wrap">
+          {p.when}: {when}
+        </span>
+      )}
       {withProof && proof.trim() && proof !== title && (
         <span className="text-muted-foreground block text-xs break-words whitespace-pre-wrap">
           {kind === "request"
@@ -73,7 +78,7 @@ export function WorkPointText({
   );
 }
 
-/** A point to pick. A small one shows its proof and fix only when opened, so a long list stays short. */
+/** A point to pick. A small one or a suggestion shows its proof and fix only when opened, so a long list stays short. */
 export function PickablePoint({
   point,
   partKey,
@@ -87,7 +92,8 @@ export function PickablePoint({
 }) {
   const { t } = useI18n();
   const p = t.workBoard.points;
-  const small = point.kind === "note";
+  // The group's title says what these are.
+  const small = point.kind === "note" || point.kind === "extra";
   const title = pointTitle(point);
   const more = [
     [p.proof, point.proof],

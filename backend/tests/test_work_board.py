@@ -74,8 +74,28 @@ def test_the_kinds_of_the_points_decide_a_review():
     assert "- `later`" in rules[True] and "wait for this one" in rules[True] and "later" not in rules[False].split("Sort every point")[1]
     merged = {"history": [{"kind": "merged", "subtask": "a"}, {"kind": work_review.TIDY, "subtasks": ["a"]}]}
     assert work_board._unmerged(merged, [{"id": "a", "status": "done", "home_thread_id": "t"}])
+    # What needs a step that nobody spoke of stays with the owner: no worker fixes it, and only the host sorts it so.
+    beyond = {**rare, "kind": "extra", "when": "A shop is renamed"}
+    assert not work_review.blocking([beyond]) and work_review.to_fix([beyond, rare]) == [rare] and "tries" not in work_review.count_tries([beyond], [])[0]
+    for decision in ("APPROVE", "CHANGES"):
+        assert work_review.remarks([{"kind": "review", "decision": decision, "points": [beyond]}]) == [beyond]
+    with pytest.raises(ValueError, match="kind extra"):
+        work_review.parse_review(_points(beyond))
     # A reply that has both forms counts by the one that can be read.
     assert work_review.parse_review("```points\n[{oops\n```\n```verdict\nCHANGES\n```")[0] == "CHANGES"
+
+
+def test_the_second_look_sorts_out_what_needs_a_step_nobody_spoke_of():
+    points = [{"kind": kind, "problem": kind, "again": 1} for kind in ("note", "request", "contract", "broken")]
+    assert work_review.to_weigh(points) == [1, 3]
+    found = work_review.weighed(points, 'Here:\n```json\n[{"n": 1, "is": "nothing", "why": "It is opened"}, {"n": 2, "is": "other", "why": "A shop is renamed"}]\n```')
+    assert found == [*points[:3], {**points[3], "kind": "extra", "when": "A shop is renamed"}]
+    assert points[3]["kind"] == "broken"
+    for answer in ("none", "{}", '[{"n": 1, "is": "other"}]', '[{"n": 2, "is": "other"}, {"n": 1, "is": "nothing"}]', '[{"n": 1, "is": "other"}, {"n": 2, "is": "maybe"}]'):
+        with pytest.raises(ValueError):
+            work_review.weighed(points, answer)
+    text = work_review.weigh_text([{"file": "a.py", "problem": "It fails", "proof": "Open it", "kind": "broken"}], words="The words", task="The part")
+    assert "The words" in text and "The part" in text and "1. a.py: It fails\n   Proof: Open it" in text and "broken" not in text
 
 
 def test_a_new_plan_keeps_the_unfinished_subtasks_it_does_not_drop():
@@ -504,6 +524,80 @@ async def test_rare_faults_get_one_round_and_what_is_left_goes_to_the_owner(boar
     await service.accept(None, user_id=user_id, item_id=item["id"])
     left = work_follow.left_over((await state.work_item_repo.get(item["id"], user_id=user_id))["history"])
     assert [p["kind"] for p in left] == ["later"]
+
+
+def _weigh(monkeypatch, *answers):
+    """Answers the second look at a review's points with one word for each; None for a model that fails."""
+    asked, left = [], list(answers)
+
+    async def call(**kwargs):
+        asked.append(kwargs)
+        words = left.pop(0)
+        if words is None:
+            raise RuntimeError("provider down")
+        return SimpleNamespace(text=json.dumps([{"n": n, "is": word, "why": "A shop is renamed"} for n, word in enumerate(words, 1)]))
+
+    monkeypatch.setattr(work_board, "run_oneshot_llm_detailed", call)
+    return asked
+
+
+_FAULT, _BEYOND = {"kind": "request", "file": "a.py", "problem": "No total"}, {"kind": "broken", "file": "a.py", "problem": "The renamed shop is gone"}
+
+
+@pytest.mark.asyncio
+async def test_a_fault_beyond_the_request_goes_to_the_owner_and_not_to_the_worker(board, monkeypatch):
+    from vassilflow.config.paths import get_paths
+
+    runs, state, user_id, service, _ = board
+    asked = _weigh(monkeypatch, ["nothing", "other"], ["named"])
+    state.chat_model = Script([[_FAULT, _BEYOND], [], [_BEYOND], []])
+    item = await state.work_item_repo.create(user_id=user_id, title="Page", description="Totals for each shop", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker")
+    done, _ = await _run_item(board, item["id"])
+    reviews = [h for h in done["history"] if h["kind"] == "review"]
+    assert [h["decision"] for h in reviews] == ["CHANGES", "APPROVE"] and "Totals for each shop" in asked[0]["user_content"]
+    works = [p for p in state.chat_model.seen if p.startswith("# Work item")]
+    assert "No total" in works[1] and "renamed shop" not in works[1]
+    # The next reviewer is told to leave it alone, and the owner still gets it.
+    brief = (get_paths().sandbox_user_data_dir(reviews[1]["thread_id"], user_id=user_id) / work_board._REVIEW_BRIEF).read_text(encoding="utf-8")
+    assert "left to the owner" in brief and "The renamed shop is gone" in brief
+    [point] = done["history"][-1]["points"]
+    assert (point["kind"], point["when"], point["key"]) == ("extra", "A shop is renamed", "VF-1")
+    # The owner picks it, and now it is asked for.
+    await service.start(runs, user_id=user_id, item_id=item["id"], notes="Fix this: The renamed shop is gone")
+    await _settle(service, item["id"])
+    done = await state.work_item_repo.get(item["id"], user_id=user_id)
+    reviews = [h for h in done["history"] if h["kind"] == "review"]
+    assert [h["decision"] for h in reviews[2:]] == ["CHANGES", "APPROVE"] and "Fix this" in asked[1]["user_content"]
+    brief = (get_paths().sandbox_user_data_dir(reviews[2]["thread_id"], user_id=user_id) / work_board._REVIEW_BRIEF).read_text(encoding="utf-8")
+    assert "left to the owner" not in brief and "points" not in done["history"][-1]
+
+
+@pytest.mark.parametrize("answers, on, decision, calls", [([["other"]], True, "APPROVE", 1), ([None], True, "CHANGES", 1), ([[], []], True, "CHANGES", 2), ([], False, "CHANGES", 0)])
+@pytest.mark.asyncio
+async def test_a_second_look_that_fails_or_is_off_drops_nothing(board, monkeypatch, answers, on, decision, calls):
+    _, state, user_id, service, _ = board
+    service.settings().weigh_points = on
+    asked = _weigh(monkeypatch, *answers)
+    state.chat_model = Script([[_BEYOND]])
+    item = await state.work_item_repo.create(user_id=user_id, title="Page", status="todo", assignee_kind="agent", assignee="builder", reviewer_agent="checker", acceptance=False)
+    done, _ = await _run_item(board, item["id"])
+    assert next(h["decision"] for h in done["history"] if h["kind"] == "review") == decision and len(asked) == calls
+    # A suggestion alone does not stop an item that needs nobody's yes.
+    assert done["status"] == "done"
+    assert [p["kind"] for p in work_follow.left_over(done["history"])] == (["extra"] if decision == "APPROVE" else [])
+
+
+@pytest.mark.asyncio
+async def test_the_whole_item_gathers_what_the_reviews_of_its_parts_left_to_the_owner(board, monkeypatch):
+    _, state, user_id, _, _ = board
+    _weigh(monkeypatch, ["other"])
+    team = await state.agent_team_repo.create(user_id=user_id, name="Web", lead_agent="lead", reviewer_agent="checker", members=[{"agent": "builder", "role": "UI"}, {"agent": "backend", "role": "API"}])
+    plan = [{"title": "API", "description": "a", "assignee": "backend"}, {"title": "Page", "description": "b", "assignee": "builder"}]
+    state.chat_model = Script([[_BEYOND], [], []], plan="```subtasks\n" + json.dumps(plan) + "\n```")
+    item = await state.work_item_repo.create(user_id=user_id, title="App", status="todo", assignee_kind="team", assignee=team["id"])
+    done, parts = await _run_item(board, item["id"])
+    assert [p["status"] for p in parts] == ["done", "done"] and any(h["kind"] == "combined_review" for h in done["history"])
+    assert [(p["kind"], p["key"]) for p in done["history"][-1]["points"]] == [("extra", "VF-2")]
 
 
 @pytest.mark.asyncio

@@ -1342,12 +1342,16 @@ describe("work that goes on from a finished item", () => {
       raw("", { kind: "broken" }),
       raw("e", { problem: "" }),
       raw("f", { kind: "later", given_to: "next" }),
+      raw("g", { kind: "extra", when: "A shop is renamed" }),
       null,
     ];
-    const { open, before, rare, small } = groupLeft(leftPoints(done(left)));
+    const { open, before, rare, extra, small } = groupLeft(
+      leftPoints(done(left)),
+    );
     expect(
-      [open, rare, before, small].map((of) => of.map(({ id }) => id)),
-    ).toEqual([["a", "b"], ["f"], ["c"], ["d"]]);
+      [open, rare, before, extra, small].map((of) => of.map(({ id }) => id)),
+    ).toEqual([["a", "b"], ["f"], ["c"], ["g"], ["d"]]);
+    expect(extra[0]?.when).toBe("A shop is renamed");
     expect(openErrors(done(left))).toBe(2);
     expect(leftPoints(done("broken"))).toEqual([]);
   });

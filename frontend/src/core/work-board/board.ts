@@ -489,6 +489,7 @@ export function workPoints(value: unknown): WorkPoint[] {
       problem: textOf(raw.problem),
       proof: textOf(raw.proof),
       fix: textOf(raw.fix),
+      ...(textOf(raw.when) && { when: textOf(raw.when) }),
     }))
     .filter(({ problem, proof, fix }) =>
       [problem, proof, fix].some((text) => text.trim()),
@@ -1195,6 +1196,8 @@ export interface LeftGroups {
   before: WorkLeftPoint[];
   /** Show only when things meet in time. */
   rare: WorkLeftPoint[];
+  /** Show only after a step that nobody spoke of. */
+  extra: WorkLeftPoint[];
   small: WorkLeftPoint[];
 }
 
@@ -1206,18 +1209,20 @@ export function rarePoints<T extends WorkPoint>(points: readonly T[]): T[] {
 export function groupLeft(points: readonly WorkLeftPoint[]): LeftGroups {
   return {
     open: points.filter(
-      ({ kind }) => kind !== "before" && kind !== "later" && kind !== "note",
+      ({ kind }) => !["before", "later", "extra", "note"].includes(kind),
     ),
     rare: rarePoints(points),
+    extra: points.filter(({ kind }) => kind === "extra"),
     before: points.filter(({ kind }) => kind === "before"),
     small: points.filter(({ kind }) => kind === "note"),
   };
 }
 
-/** The errors that no other item took over; small points do not count. */
+/** The errors that no other item took over; suggestions and small points do not count. */
 export function openErrors(item: Pick<WorkItem, "left">): number {
   return leftPoints(item).filter(
-    ({ kind, given_to }) => kind !== "note" && given_to === null,
+    ({ kind, given_to }) =>
+      kind !== "note" && kind !== "extra" && given_to === null,
   ).length;
 }
 

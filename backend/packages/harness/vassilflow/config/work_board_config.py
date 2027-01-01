@@ -25,6 +25,10 @@ class WorkBoardConfig(BaseModel):
         default=True,
         description="Let work pass a review whose only faults need a coincidence, such as two windows at the same moment, and fix all of them in one round once every subtask is merged; false sends work back for each of them",
     )
+    weigh_points: bool = Field(
+        default=True,
+        description="Before a review sends work back, ask its model once more what has to be done before each fault shows, and leave faults that need a step nobody spoke of to the owner; false sends work back for each of them",
+    )
     max_subtasks: int = Field(default=8, ge=1, le=30, description="Most subtasks a team lead may create in one plan")
     max_replans: int = Field(default=3, ge=0, le=5, description="Times per start a team lead may change the plan after a subtask failed its review, its checks or its budget; 0 blocks the item at once")
     max_parallel_subtasks: int = Field(

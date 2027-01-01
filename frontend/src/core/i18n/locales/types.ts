@@ -3444,11 +3444,18 @@ export interface WorkBoardTranslations {
   /** What a reviewer raised. */
   points: {
     kinds: Record<
-      "request" | "broken" | "contract" | "elsewhere" | "later" | "note",
+      | "request"
+      | "broken"
+      | "contract"
+      | "elsewhere"
+      | "later"
+      | "extra"
+      | "note",
       string
     >;
     /** The user's own words, for a point that breaks a request. */
     youWrote: (words: string) => string;
+    when: string;
     proof: string;
     file: string;
     fix: string;
@@ -3530,6 +3537,8 @@ export interface WorkBoardTranslations {
     objection: string;
     rare: (count: number) => string;
     rareHint: string;
+    extra: (count: number) => string;
+    extraHint: string;
     points: (count: number) => string;
     pointsHint: string;
     notRun: string;
@@ -3547,6 +3556,7 @@ export interface WorkBoardTranslations {
     open: (count: number) => string;
     before: (count: number) => string;
     rare: (count: number) => string;
+    extra: (count: number) => string;
     small: (count: number) => string;
     pickHint: string;
     /** On a card of the board: errors only. */

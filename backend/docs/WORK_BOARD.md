@@ -240,7 +240,7 @@ it together with the approval (`POST /api/work/items/{id}/start` with
 
 ## Work that goes on from a finished item
 
-A finished card keeps what its last result leaves, in four groups:
+A finished card keeps what its last result leaves, in five groups:
 
 - **Not fixed**: points that still blocked when the user took the result or one
   of its subtasks as it was, and what broke when the user ran the checks on it.
@@ -248,10 +248,12 @@ A finished card keeps what its last result leaves, in four groups:
   after its one round.
 - **Broken before this work**: tests and pages that the server's own check found
   broken before the agents started.
+- **Suggestions beyond the request**: what shows only after a step that nobody
+  spoke of.
 - **Small points**: what the reviewer named without sending the work back.
 
-On the board a finished card shows only how many errors are left. Small points
-are listed on the opened card, because nobody asked for them. The list is worked
+On the board a finished card shows only how many errors are left. Suggestions and
+small points are listed on the opened card, because nobody asked for them. The list is worked
 out from the item's history (`app/gateway/work_follow.py`), so nothing has to
 keep it up to date. Work from before reviews had points has no list. A failing
 test or page leaves the list when a later run of the checks passes it. Nothing
@@ -395,6 +397,7 @@ The reviewer sorts every point into a kind, and the host decides from the kinds:
 | `elsewhere` | a subtask needs a change in files it may not touch | goes to the lead as soon as no other point is open; until then the worker fixes the others |
 | `later` | a true fault that shows only when things meet in time, such as two windows at the same moment, or an unclear step of a guide | is fixed in one round at the end |
 | `note` | everything else, such as a function nobody asked for | is kept for the owner |
+| `extra` | a `request` or `broken` point that shows only after a step nobody spoke of | is kept for the owner; the server gives this kind, never the reviewer |
 
 The prompt asks for two looks in one review: at what the owner asked for, and at
 the result in use, step by step. A reply whose points cannot be read gets one
@@ -404,6 +407,43 @@ understood and counts as one point.
 The text is in `app/gateway/work_review.py`. Before you change it, measure it on
 saved reviews: how often it names a known fault, and how often it passes a
 result that has only small ones.
+
+### What goes beyond the request stays with the owner
+
+A reviewer is told to hunt for faults, and it finds some in every round: a report
+that breaks when a shop is renamed, or when the rows are sorted. Each is real, and
+nobody spoke of doing that. A repair makes the result larger, and the next review
+finds faults in the repair.
+
+So before the points of a review send work back, the model that raised them gets
+one more short call without tools. It sees the owner's words and the `request` and
+`broken` points without their kind, and answers one question for each: what has to
+be done to the result before the fault shows?
+
+| Answer | Meaning |
+| --- | --- |
+| `nothing` | it shows when the result is opened, read, run or tested; also a part that is missing |
+| `named` | an action that the owner's words name, or a case that they picked before |
+| `offered` | what the result offers on purpose: a button, a form, a step of its guide, a reload |
+| `other` | an entry that cannot be true, data that is renamed or rebuilt, a file changed behind the program's back, a helper script that nobody asked for |
+
+The first three block as before. With `other` the point becomes `extra`:
+
+- It is never given to the worker, also when another point sends the work back.
+  When only such points are left, the work passes, and an item that is accepted
+  by itself does not stop for them.
+- The result lists it under **Suggestions beyond the request**, with the action
+  that makes it show. A subtask's points go to the whole item. The owner picks
+  those to have done, and from then on they are asked for like anything else.
+- The next reviewer is told to leave it to the owner.
+
+When the call fails or its answer cannot be read, every point blocks.
+`work_board.weigh_points: false` leaves the call out.
+
+The question asks for a fact on purpose. Asked whether a point belongs to the
+request, models sided with the reviewer. Measure a change of `WEIGH_RULES` on
+saved reviews too: a real fault that it drops costs the owner more than a round
+that it saves.
 
 ### Rare faults wait for one round at the end
 
@@ -576,6 +616,8 @@ start there yourself is included. A parent includes its subtasks. The item
 detail also adds `model` and `total_tokens` to the history entries that name a
 run.
 
+The short second look at a review's points is no run, so `usage` leaves it out.
+
 A run counts for the model it was started with. If its subagents used another
 model, their tokens are in that same row.
 
@@ -629,7 +671,7 @@ a project without checks is one click away.
 ### Reviews see the last review
 
 Every review is a new thread. Its brief holds the open points of the last review
-with their numbers, and its small ones. The reviewer checks the open ones first
+with their numbers, its small ones, and those left to the owner. The reviewer checks the open ones first
 and raises again what still holds. This also holds when you start a blocked item
 again without changing anything.
 

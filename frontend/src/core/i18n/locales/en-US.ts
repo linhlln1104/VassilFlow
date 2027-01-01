@@ -4314,9 +4314,11 @@ export const enUS: Translations = {
         contract: "Does not fit another part",
         elsewhere: "Needs a change in another part",
         later: "Rare fault",
+        extra: "Beyond the request",
         note: "Small point",
       },
       youWrote: (words) => `From your request: ${words}`,
+      when: "Shows when",
       proof: "Proof",
       file: "File",
       fix: "Fix",
@@ -4427,6 +4429,9 @@ export const enUS: Translations = {
       rare: (count) => `Rare faults left (${count})`,
       rareHint:
         "They show only when things happen to meet, such as two windows saving at once. Pick those you want fixed, or accept the result as it is.",
+      extra: (count) => `Suggestions beyond the request (${count})`,
+      extraHint:
+        "They show only when the result is used in a way you did not speak of. Pick those you want done as well, or accept the result as it is.",
       points: (count) => `Points that do not block (${count})`,
       pointsHint:
         "Pick points to have them fixed now, or accept the result and fix them later.",
@@ -4450,6 +4455,7 @@ export const enUS: Translations = {
       open: (count) => `Not fixed (${count})`,
       before: (count) => `Broken before this work (${count})`,
       rare: (count) => `Rare faults (${count})`,
+      extra: (count) => `Suggestions beyond the request (${count})`,
       small: (count) => `Small points (${count})`,
       pickHint: "Pick what a new item should fix.",
       openErrors: (count) =>

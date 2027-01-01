@@ -64,16 +64,19 @@ from app.gateway import conversation_delivery
 from app.gateway.conversation_delivery import ResultUnavailableError
 from app.gateway.conversation_reader import read_visible_message_page
 from app.gateway.extension_agent_runs import start_when_free
-from app.gateway.project_model_policy import thread_policy_projects
+from app.gateway.project_model_policy import thread_model_policy, thread_policy_projects
 from app.gateway.work_checks import CHECKS, SERVER, checks_entry, checks_text, shown_checks, unchecked
 from app.gateway.work_follow import FOLLOWED, FOLLOWS, base_state, bases, in_chat, link_view, linked_items
 from app.gateway.work_review import (
     ELSEWHERE,
+    EXTRA,
     MAX_NOTES,
     REVIEWS,
     TIDY,
+    WEIGH_RULES,
     blocking,
     count_tries,
+    extra,
     finished,
     lesser,
     parse_review,
@@ -89,6 +92,9 @@ from app.gateway.work_review import (
     tidied,
     to_fix,
     to_tidy,
+    to_weigh,
+    weigh_text,
+    weighed,
 )
 from vassilflow.agents.human_input import extract_unanswered_human_input_request, read_human_input_response
 from vassilflow.agents.step_role import READ_STEP, WORK_STEP
@@ -110,6 +116,7 @@ from vassilflow.sandbox.script_tool import script_image, script_libraries
 from vassilflow.sandbox.security import is_host_bash_allowed, uses_local_sandbox_provider
 from vassilflow.utils.file_io import await_drained
 from vassilflow.utils.messages import get_original_user_content_text
+from vassilflow.utils.oneshot_llm import run_oneshot_llm_detailed
 from vassilflow.utils.time import now_iso
 
 logger = logging.getLogger(__name__)
@@ -139,6 +146,8 @@ _MAX_LISTED_FILES = 80
 _MAX_LISTED_EXTRAS = 20
 # Characters of the owner's later words in one prompt; the newest stay.
 _MAX_OWNER_CHARS = 24_000
+# The second look at a review's points is one short answer.
+_WEIGH_SECONDS = 300
 # Messages of the owner that a proposal takes from its chat.
 _MAX_CHAT_MESSAGES = 20
 # Characters of what earlier items of a chain were asked for; the newest item comes first.
@@ -1009,6 +1018,7 @@ def addition_prompt(
 
 _LEFT = "Raise one again as `later` when it still holds, without a number. Leave out what is solved."
 _NOTED = "Raise one again as a `note` when it still holds, without a number. Leave out what is solved, and write one point for one fault, also when several below name it."
+_EXTRAS = "They show only after a step that nobody spoke of. The owner decides about them, so do not raise one again, in any kind and in no other words."
 
 
 def review_brief(
@@ -1033,6 +1043,7 @@ def review_brief(
             *(["## What the last review asked for", points_text(earlier), ""] if earlier else []),
             *(["## Rare faults that the last review left", _LEFT, "", points_text(rare(noted)), ""] if rare(noted) else []),
             *(["## Small points the last review noted", _NOTED, "", points_text(small(noted)), ""] if small(noted) else []),
+            *(["## Faults that are left to the owner", _EXTRAS, "", points_text(extra(noted)), ""] if extra(noted) else []),
             "## The worker's final reply",
             worker_reply.strip() or "(no reply)",
             "",
@@ -2358,15 +2369,50 @@ class WorkBoardService:
         """
         whole = _last(item, "combined_review")
         settled = whole.get("at") or "" if whole.get("parts_noted") else ""
-        back = "\n".join(h.get("notes") or "" for h in item.get("history") or [] if h.get("kind") == "feedback")
+        back = self._sent_back(item)
         found = []
         for part in (*await self.items.list(user_id=user_id, parent_id=item["id"], statuses=("done",)), item):
             review = _last(part, "review")
             own = [] if settled and part["id"] != item["id"] and (review.get("at") or "") <= settled else lesser(review.get("points"))
             for point in [*own, *(_last(part, "taken").get("points") or []), *lesser(_last(part, "combined_review").get("points"))]:
                 if point["problem"] not in back:
-                    found.append({**{k: v for k, v in point.items() if k not in ("tries", "again")}, "key": item_key(part)})
+                    # A review of the whole keeps the extra faults of the parts, which still belong to those.
+                    found.append({"key": item_key(part), **{k: v for k, v in point.items() if k not in ("tries", "again")}})
         return found[:40]
+
+    @staticmethod
+    def _sent_back(item: Mapping[str, Any]) -> str:
+        """The owner's notes, which hold the words of every point that they picked to be fixed."""
+        return "\n".join(h.get("notes") or "" for h in item.get("history") or [] if h.get("kind") == "feedback")
+
+    async def _weigh(self, runs: Any, user_id: str, points: list[dict[str, Any]], *, words: str, task: str | None, thread_id: str, run_id: str) -> list[dict[str, Any]]:
+        """A second look at the points that would send work back, by the model that raised them; the points as they are when it fails."""
+        from app.gateway.deps import get_run_manager
+
+        places = to_weigh(points)
+        if not places or not self.settings().weigh_points:
+            return points
+        try:
+            text = weigh_text([points[place] for place in places], words=words, task=task)
+            config = await asyncio.to_thread(get_app_config)
+            async with runs.host_request("runs:create", thread_id) as request, thread_model_policy(request, thread_id):
+                # The run that has just ended was allowed to use this model.
+                run = await get_run_manager(request).get(run_id, user_id=user_id)
+                model = config.get_model_config(run.model_name) if run is not None and run.model_name else next(iter(config.models), None)
+                for last in (False, True):
+                    call = run_oneshot_llm_detailed(
+                        system_instruction=WEIGH_RULES, user_content=text, run_name="work_review_weigh", app_config=config, model_name=model and model.name, thread_id=thread_id, thinking_enabled=bool(model and model.supports_thinking)
+                    )
+                    answer = (await asyncio.wait_for(call, _WEIGH_SECONDS)).text
+                    try:
+                        return weighed(points, answer)
+                    except ValueError:
+                        if last:
+                            raise
+        except Exception:
+            # Work that goes back once too often costs a run. A lost fault costs the owner more.
+            logger.warning("The points of review run %s could not be weighed, so all of them count", run_id, exc_info=True)
+        return points
 
     async def _review(
         self,
@@ -2390,6 +2436,9 @@ class WorkBoardService:
         earlier, noted = standing(item.get("history"), kind), remarks(item.get("history"), kind)
         if kind == "combined_review":
             noted = lesser(await self._small_points(user_id, item))
+        # What the owner picked from them is asked for now, so the reviewer has to look at it.
+        back = self._sent_back(item)
+        noted = [point for point in noted if point.get("kind") != EXTRA or point["problem"] not in back]
 
         def prepare() -> None:
             evidence.snapshot_seed(home, target)
@@ -2402,6 +2451,7 @@ class WorkBoardService:
         said = await self._said(user_id, (parent or item)["id"])
         # Read after the words: whoever sees a wish that the lead has just planned has to see whose it is.
         siblings = await self._siblings(user_id, item, away)
+        accepted = await self._earlier(user_id, parent or item)
         message = review_prompt(
             item,
             present,
@@ -2411,7 +2461,7 @@ class WorkBoardService:
             earlier=bool(earlier),
             said=said,
             whole=kind == "combined_review",
-            accepted=await self._earlier(user_id, parent or item),
+            accepted=accepted,
             later=self.settings().fix_later,
             waited_for=await self._waited_for(user_id, item),
         ) + beside_section(await self._beside(user_id, parent or item))
@@ -2441,6 +2491,14 @@ class WorkBoardService:
             message = f"Your answer could not be read: {error}. Reply again with all your points in a valid ```points block."
         entry: dict[str, Any] = {"agent": reviewer, "thread_id": thread_id, "run_id": run_id, "decision": decision, "notes": notes}
         if points is not None:
+            if decision == "CHANGES":
+                words = "\n".join([*owner_section(parent or item, said), *(["## Accepted before", accepted] if accepted else [])])
+                task = f"{item['title']}\n{item.get('description') or ''}" if parent else None
+                points = await self._weigh(runs, user_id, points, words=words, task=task, thread_id=thread_id, run_id=run_id)
+                entry["decision"] = decision = "CHANGES" if blocking(points) else "APPROVE"
+            # The reviewer was told to leave these to the owner, so they stay until the owner has seen them.
+            named = {point["problem"] for point in points}
+            points = [*points, *(point for point in extra(noted) if point["problem"] not in named)]
             entry["points"] = count_tries(points, earlier)
             if kind == "combined_review":
                 entry["parts_noted"] = True

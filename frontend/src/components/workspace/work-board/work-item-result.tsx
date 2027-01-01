@@ -133,7 +133,7 @@ function WorkReports({
   );
 }
 
-/** The points that sent nothing back, rare faults first; the redo button sends the picked ones back. */
+/** The points that sent nothing back, rare faults first, then those beyond the request; the redo button sends the picked ones back. */
 function WorkResultPoints({ item }: { item: WorkItemDetail }) {
   const { t } = useI18n();
   const r = t.workBoard.result;
@@ -141,9 +141,18 @@ function WorkResultPoints({ item }: { item: WorkItemDetail }) {
   // A pick is the place of the point in the whole list.
   const placed = points.map((point, index) => ({ point, index }));
   const rare = placed.filter(({ point }) => point.kind === "later");
-  const small = placed.filter(({ point }) => point.kind !== "later");
+  const extra = placed.filter(({ point }) => point.kind === "extra");
+  const small = placed.filter(
+    ({ point }) => point.kind !== "later" && point.kind !== "extra",
+  );
   const groups = [
     { id: "rare", title: r.rare(rare.length), hint: r.rareHint, rows: rare },
+    {
+      id: "extra",
+      title: r.extra(extra.length),
+      hint: r.extraHint,
+      rows: extra,
+    },
     {
       id: "points",
       title: r.points(small.length),

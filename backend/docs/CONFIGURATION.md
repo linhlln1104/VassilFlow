@@ -2820,7 +2820,10 @@ reach the chat. `max_review_rounds` (default 2) is the number of fixes a worker
 gets for one point of the reviewer, and `max_work_rounds` (default 6) the number
 of runs altogether, before the item waits for the user. `fix_later` (default
 `true`) lets work pass whose only faults need a coincidence, and fixes them in
-one round at the end; `false` sends it back for each of them. `max_replans` (default 3)
+one round at the end; `false` sends it back for each of them. `weigh_points`
+(default `true`) asks the reviewer's model once more, before work goes back, what
+has to be done before each fault shows, and leaves those that need a step nobody
+spoke of to the user; `false` sends work back for each of them. `max_replans` (default 3)
 bounds how often per start a team lead may change the plan after a subtask
 stopped; the subtask keeps its files. `keep_session_steps` (default `false`) keeps
 every step of finished runs in the agents' sessions, which fills the database on

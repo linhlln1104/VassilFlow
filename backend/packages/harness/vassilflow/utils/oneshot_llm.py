@@ -54,6 +54,7 @@ async def run_oneshot_llm_detailed(
     model_name: str | None = None,
     thread_id: str | None = None,
     model_overrides: dict[str, Any] | None = None,
+    thinking_enabled: bool = False,
 ) -> OneshotLLMResult:
     """Run a single non-graph system+user LLM turn and return text + message.
 
@@ -67,12 +68,14 @@ async def run_oneshot_llm_detailed(
         model_overrides: Optional per-call sampling overrides forwarded to
             ``create_chat_model`` (e.g. ``{"max_tokens": 128}``). Provider
             transforms may still drop a key (Codex removes ``max_tokens``).
+        thinking_enabled: Lets the model think first. Only for a model whose
+            configuration supports it; the factory refuses it for others.
 
     Returns:
         The extracted plain text plus the raw :class:`AIMessage`.
     """
     model_kwargs: dict[str, Any] = {"model_overrides": model_overrides} if model_overrides is not None else {}
-    model = await run_assembly(create_chat_model, name=model_name, thinking_enabled=False, app_config=app_config, **model_kwargs)
+    model = await run_assembly(create_chat_model, name=model_name, thinking_enabled=thinking_enabled, app_config=app_config, **model_kwargs)
     invoke_config: dict = {"run_name": run_name}
     inject_langfuse_metadata(
         invoke_config,

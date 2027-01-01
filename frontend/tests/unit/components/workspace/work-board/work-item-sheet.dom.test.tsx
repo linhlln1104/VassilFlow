@@ -640,9 +640,15 @@ test("lists open objections as points instead of the text", () => {
   expect(screen.queryByTestId("work-result-points")).toBeNull();
 });
 
-test("lists the rare faults that are left above the small points", () => {
+test("lists rare faults, then suggestions with what makes them show, then small points", () => {
   const rare = { ...point, kind: "later" as const, problem: "Two windows" };
   const small = { ...point, kind: "note" as const, problem: "A long name" };
+  const extra = {
+    ...point,
+    kind: "extra" as const,
+    problem: "The shop leaves the totals",
+    when: "A shop is renamed",
+  };
   mocks.item = {
     ...base,
     waiting_on: "acceptance",
@@ -653,7 +659,7 @@ test("lists the rare faults that are left above the small points", () => {
       { at, kind: "tidy", points: [rare] },
       { at, kind: "work", status: "success" },
       { at, kind: "review", decision: "APPROVE", points: [rare, small] },
-      { at, kind: "ready", points: [small, rare] },
+      { at, kind: "ready", points: [small, rare, extra] },
     ],
   } satisfies WorkItemDetail;
   renderSheet();
@@ -661,11 +667,14 @@ test("lists the rare faults that are left above the small points", () => {
   const groups = [...document.querySelectorAll("fieldset")];
   expect(
     groups.map((group) => group.querySelector("legend")?.textContent),
-  ).toEqual([r.rare(1), r.points(1)]);
+  ).toEqual([r.rare(1), r.extra(1), r.points(1)]);
+  expect(groups[1]!.textContent).toContain(
+    `${enUS.workBoard.points.when}: A shop is renamed`,
+  );
   // A pick means the place in the whole list, also when the groups change the order.
   fireEvent.click(within(groups[0]!).getByRole("checkbox"));
   expect(
-    within(groups[1]!).getByRole<HTMLInputElement>("checkbox").checked,
+    within(groups[2]!).getByRole<HTMLInputElement>("checkbox").checked,
   ).toBe(false);
   const text = document.body.textContent;
   expect(text).toContain("1 rare fault left for the final round");

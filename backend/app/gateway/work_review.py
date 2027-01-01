@@ -3,9 +3,17 @@
 A reviewer names points and sorts each into a kind; the host decides from the
 kinds, so a small remark cannot send work back and a broken wish of the owner
 cannot pass. A fault that needs a coincidence passes too, so that nobody waits
-for it, and is fixed in one ``tidy`` round after the review. Work goes on while the reviewer's points get solved. It stops when
-one point still holds after ``max_review_rounds`` fixes, or when
-``max_work_rounds`` runs are used up.
+for it, and is fixed in one ``tidy`` round after the review.
+
+A reviewer hunts for faults, so it also finds some that need a step nobody
+spoke of, and its own sorting lets them through. Before its points send work
+back, a second look at the same points asks one fact: what has to be done to
+the result before the fault shows. What needs such a step becomes ``extra``: it
+is not fixed on the agents' own account, and the owner picks from it.
+
+Work goes on while the reviewer's points get solved. It stops when one point
+still holds after ``max_review_rounds`` fixes, or when ``max_work_rounds`` runs
+are used up.
 
 Everything here is a pure function of a reply or of an item's stored history.
 History written before points existed, and a reply that only gives a verdict,
@@ -19,8 +27,13 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from vassilflow.utils.llm_text import decode_json_payload
+
 NOTE, LATER, ELSEWHERE = "note", "later", "elsewhere"
 KINDS = ("request", "broken", "contract", ELSEWHERE, LATER, NOTE)
+# A fault that shows only after a step that nobody spoke of. Only the host gives this kind, never a reviewer.
+EXTRA = "extra"
+_WEIGHED = ("request", "broken")
 # The entry that opens the one round for the points that did not block.
 TIDY = "tidy"
 REVIEWS = ("review", "combined_review")
@@ -80,12 +93,15 @@ def parse_review(text: str) -> tuple[str | None, str, list[dict[str, Any]] | Non
 
 
 def blocking(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
-    return [dict(p) for p in points or [] if p.get("kind") not in (NOTE, LATER)]
+    return [dict(p) for p in points or [] if p.get("kind") not in (NOTE, LATER, EXTRA)]
 
 
 def to_fix(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
-    """What a worker who gets the work back has to fix: the rare faults too, because the run is spent anyway."""
-    return [dict(p) for p in points or [] if p.get("kind") != NOTE]
+    """What a worker who gets the work back has to fix: the rare faults too, because the run is spent anyway.
+
+    Not the extra ones: a repair that nobody asked for makes the result larger, and the next review finds faults in the repair.
+    """
+    return [dict(p) for p in points or [] if p.get("kind") not in (NOTE, EXTRA)]
 
 
 def rare(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
@@ -93,8 +109,12 @@ def rare(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
 
 
 def lesser(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
-    """What does not send work back: rare faults and small remarks."""
-    return [dict(p) for p in points or [] if p.get("kind") in (NOTE, LATER)]
+    """What does not send work back: rare faults, faults beyond the request and small remarks."""
+    return [dict(p) for p in points or [] if p.get("kind") in (NOTE, LATER, EXTRA)]
+
+
+def extra(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    return [dict(p) for p in points or [] if p.get("kind") == EXTRA]
 
 
 def small(points: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
@@ -150,7 +170,9 @@ def remarks(history: Sequence[Mapping[str, Any]] | None, kind: str = "review") -
     """The points of the last review that nobody was asked to fix."""
     entry, _ = _entries(history, kind)
     entry = entry or {}
-    return (lesser if entry.get("decision") == "APPROVE" else small)(entry.get("points"))
+    if entry.get("decision") == "APPROVE":
+        return lesser(entry.get("points"))
+    return [*small(entry.get("points")), *extra(entry.get("points"))]
 
 
 def tidied(history: Sequence[Mapping[str, Any]] | None) -> bool:
@@ -172,7 +194,7 @@ def count_tries(points: Sequence[Mapping[str, Any]], earlier: Sequence[Mapping[s
     for point in points:
         point = dict(point)
         again = point.pop("again", None)
-        if point["kind"] != NOTE:
+        if point["kind"] not in (NOTE, EXTRA):
             held = again is not None and 1 <= again <= len(earlier)
             # A rare fault may stand for long. Its count starts when it begins to block.
             before = earlier[again - 1]["tries"] if held and earlier[again - 1].get("kind") != LATER else 0
@@ -195,6 +217,58 @@ def solved(history: Sequence[Mapping[str, Any]] | None, still_open: int, kind: s
     """How many of the points that the reviews of an item raised no longer hold."""
     raised = sum(1 for entry in history or [] if entry.get("kind") == kind for point in blocking(entry.get("points")) if not point.get("again"))
     return max(0, raised - still_open)
+
+
+# Measure on saved reviews before you change it; see WORK_BOARD.md. Asked for an opinion, whether a
+# point belongs to the request, a model sides with the reviewer. Asked for this fact, it does not.
+WEIGH_RULES = """A reviewer found faults in a result that a worker made for an owner. For each fault, say what somebody has to do with the delivered result before the fault shows.
+Do not judge how bad it is, and do not argue that the fault is real.
+
+Look at every step that the fault needs. First decide whether one of them is `other`:
+
+- `other`: a step that neither the owner's words nor the result's own guide speaks of, such as
+  an entry that cannot be true or that contradicts the rest of the data, also when the owner spoke of entering or changing such values;
+  renaming, sorting, rebuilding or extending the data, or changing what ties its parts together;
+  changing files, storage, code or the clock behind the program's back;
+  or running a helper script that the worker left behind, when the owner asked only for what it made.
+  That a cell, a file or a field can be changed does not make the change expected.
+  But a step that the result's own guide tells its user to take is never `other`, also when it adds or extends something.
+  And when the owner's later words ask for the very case that the fault is about, such as a wrong entry that has to be caught, its steps are `named`. Later words about one case ask for no other.
+
+When no step is `other`, take the first that fits:
+
+- `nothing`: it shows when the result is opened, read, run or tested as delivered. A part that is missing, wrong or does not start is also `nothing`.
+- `named`: an action that the owner's words name, with entries that make sense. Quote the words. Words about one action name only that action.
+- `offered`: what the result offers its user on purpose, with entries that make sense: a button, a form, a command, typing, a paste, a call from another part of the program, a step of its own guide.
+  So is what everybody does with such a program: reload, go back, use the keyboard or a phone.
+
+A fault that hides behind another one counts as if that one were fixed already.
+Answer only with a JSON list, one entry per fault in order: [{"n": 1, "is": "other|nothing|named|offered", "why": "the action, in a few words, in the language of the points"}]"""
+
+
+def to_weigh(points: Sequence[Mapping[str, Any]]) -> list[int]:
+    """The places of the points that only the reviewer's judgement makes block: a call that fails, or files that a part may not change, are facts."""
+    return [place for place, point in enumerate(points) if point.get("kind") in _WEIGHED]
+
+
+def weigh_text(points: Sequence[Mapping[str, Any]], *, words: str, task: str | None = None) -> str:
+    """What the second look reads: what the owner said, the task of a subtask, and the points without the reviewer's sorting."""
+    listed = [f"{number}. {point.get('file') or ''}: {point['problem']}\n   Proof: {point.get('proof') or ''}" for number, point in enumerate(points, 1)]
+    return "\n".join([words.rstrip(), "", *(["## The task of this part", task, ""] if task else []), "## The points", *listed])
+
+
+def weighed(points: Sequence[Mapping[str, Any]], answer: str) -> list[dict[str, Any]]:
+    """The points of a review after the second look at those of ``to_weigh``; raises ValueError when its answer cannot be read."""
+    places, entries = to_weigh(points), decode_json_payload(answer)
+    if not isinstance(entries, list) or [entry.get("n") if isinstance(entry, Mapping) else None for entry in entries] != list(range(1, len(places) + 1)):
+        raise ValueError("the answer does not name every point once, in order")
+    if any(entry.get("is") not in ("other", "nothing", "named", "offered") for entry in entries):
+        raise ValueError("the answer holds an unknown word")
+    found = [dict(point) for point in points]
+    for place, entry in zip(places, entries, strict=True):
+        if entry["is"] == "other":
+            found[place] |= {"kind": EXTRA, "when": str(entry.get("why") or "").strip()[:300]}
+    return found
 
 
 def review_rules(*, subtask: bool, siblings: bool, earlier: bool, limits: str | None, rare: bool = True, waited_for: bool = False) -> list[str]:

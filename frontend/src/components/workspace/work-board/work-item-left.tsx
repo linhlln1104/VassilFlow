@@ -24,17 +24,21 @@ export function WorkItemLeft({ item }: { item: WorkItem }) {
     status && Object.hasOwn(t.workBoard.columns, status)
       ? t.workBoard.columns[status as keyof typeof t.workBoard.columns]
       : "";
-  const { open, before, rare, small } = groupLeft(points);
+  const { open, before, rare, extra, small } = groupLeft(points);
   const groups: [title: string, points: WorkLeftPoint[]][] = [
     [f.open(open.length), open],
     [f.rare(rare.length), rare],
     [f.before(before.length), before],
+    [f.extra(extra.length), extra],
     [f.small(small.length), small],
   ];
 
   const text = (point: WorkLeftPoint) => (
     <span className="min-w-0 flex-1">
-      <WorkPointText point={point} withKind={point.kind !== "note"} />
+      <WorkPointText
+        point={point}
+        withKind={point.kind !== "note" && point.kind !== "extra"}
+      />
       {point.key && point.key !== item.key && (
         <span className="text-muted-foreground block font-mono text-xs">
           {point.key}

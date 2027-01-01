@@ -235,9 +235,11 @@ you can hand work to your agents and decide at two points.
    words, also what you add later.
 3. **Decide on the result.** Accept it to put the files into the chat, send it
    back with a note, or drop it. Small points that the reviewer noticed are
-   listed under the result; tick the ones you want fixed. If you changed one of
-   the files meanwhile, you are told first: your version stays, and you can save
-   the agents' version next to it.
+   listed under the result, and so are suggestions beyond your request: faults
+   that show only when somebody does what you never spoke of, with the action
+   that makes them show. Tick the ones you want fixed. If you changed one of the
+   files meanwhile, you are told first: your version stays, and you can save the
+   agents' version next to it.
 
 When a part gets stuck, its card says why, what is solved and what is still open.
 Write what the agent should do and it goes on with everything it has, or press

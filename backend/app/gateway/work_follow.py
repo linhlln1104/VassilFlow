@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.gateway.work_checks import CHECKS, gone, ran
-from app.gateway.work_review import blocking, rare, small
+from app.gateway.work_review import blocking, extra, rare, small
 
 FOLLOWS, FOLLOWED = "follows", "followed"
 # The kind of a point for what was broken before the work too. A reviewer cannot use it.
@@ -63,7 +63,7 @@ def _broken_before(checks: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def left_over(history: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
-    """The points that the last result of a finished item leaves: open ones, rare faults, what was broken before, then small ones.
+    """The points that the last result of a finished item leaves: open ones, rare faults, what was broken before, those beyond the request, then small ones.
 
     Empty when the agents or the owner went on after that result, and for work
     from before the board kept points.
@@ -82,10 +82,10 @@ def left_over(history: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any
         return []
     last_run = _last_run([*reruns, result])
     left: dict[tuple[str, str], dict[str, Any]] = {}
-    for point in [*_open_points(result, reruns, last_run), *rare(result.get("points")), *_broken_before(last_run), *small(result.get("points"))]:
+    for point in [*_open_points(result, reruns, last_run), *rare(result.get("points")), *_broken_before(last_run), *extra(result.get("points")), *small(result.get("points"))]:
         if not point.get("problem"):
             continue
-        shown = {field: point.get(field) or "" for field in ("key", "kind", "file", "problem", "proof", "fix")}
+        shown = {field: point.get(field) or "" for field in ("key", "kind", "file", "problem", "proof", "fix", "when")}
         # One test can fail with another message each time.
         left.setdefault((shown["file"], point.get("test") or shown["problem"]), {"id": _point_id(shown), **shown})
     return list(left.values())[:_MAX_LEFT]

@@ -80,6 +80,8 @@ export type WorkPointKind =
   | "elsewhere"
   /** A fault that needs a coincidence; fixed in one round at the end. */
   | "later"
+  /** Shows only after a step nobody spoke of; for the owner to pick from. */
+  | "extra"
   /** Never sends work back; kept for the owner. */
   | "note";
 
@@ -90,6 +92,8 @@ export interface WorkPoint {
   problem: string;
   proof: string;
   fix: string;
+  /** What has to be done before an `extra` fault shows. */
+  when?: string;
 }
 
 /** A point of a finished result; `key` names the part or item it belongs to. */

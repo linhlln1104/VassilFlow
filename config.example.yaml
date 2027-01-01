@@ -1906,6 +1906,11 @@ work_board:
   # not hold the other subtasks up: they are fixed in one round at the end.
   # false sends the work back for each of them.
   fix_later: true
+  # Before a review sends work back, ask its model once more what has to be done
+  # before each fault shows. Faults that need a step nobody spoke of, such as
+  # renaming a shop in the data, go to the user as suggestions. false sends the
+  # work back for each of them.
+  weigh_points: true
   max_subtasks: 8
   # Times per start the lead may change the plan after a subtask fails its
   # review, its checks or its budget; the subtask keeps its files. 0 blocks the
