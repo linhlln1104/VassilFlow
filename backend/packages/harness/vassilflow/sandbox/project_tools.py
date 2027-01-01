@@ -34,7 +34,8 @@ logger = logging.getLogger(__name__)
 _MAX_FILES = 1500
 _MAX_BYTES = 16 * 1024 * 1024
 _IGNORED = {"__pycache__", "node_modules", "venv", "id_rsa", "id_ed25519", "credentials.json", "secrets.json"}
-_EXCLUDED_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".pyc", ".db", ".sqlite", ".sqlite3", ".zip")
+_KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".pyc")
+_EXCLUDED_SUFFIXES = (*_KEY_SUFFIXES, ".db", ".sqlite", ".sqlite3", ".zip")
 
 
 def _interactive_project(context: dict, user_id: str) -> str | None:
@@ -144,11 +145,12 @@ def _directory(base: Path, directory: Path) -> None:
             raise NotADirectoryError
 
 
-def _snapshot(source: Path, *, thread_data: dict, single_file: str | None = None, areas: frozenset[str] | None = None) -> tuple[bytes, int, int]:
+def _snapshot(source: Path, *, thread_data: dict, single_file: str | None = None, areas: frozenset[str] | None = None, excluded: tuple[str, ...] = _EXCLUDED_SUFFIXES, max_bytes: int | None = None) -> tuple[bytes, int, int]:
     """Package regular files only. Fail the entire snapshot on an unsafe or unstable entry.
 
     ``areas`` limits it to these folders directly below ``source``.
     """
+    max_bytes = max_bytes or _MAX_BYTES
     stream = io.BytesIO()
     count = skipped = scanned = total = 0
     pending = [source]
@@ -165,7 +167,7 @@ def _snapshot(source: Path, *, thread_data: dict, single_file: str | None = None
                     if scanned > _MAX_FILES or len(parent.relative_to(source).parts) > 32:
                         raise OverflowError
                     name = entry.name.lower()
-                    if (name.startswith(".") and name not in {".env.example", ".gitignore"}) or name in _IGNORED or name.endswith(_EXCLUDED_SUFFIXES):
+                    if (name.startswith(".") and name not in {".env.example", ".gitignore"}) or name in _IGNORED or name.endswith(excluded):
                         skipped += 1
                         continue
                     _check_segment(entry.name)
@@ -178,10 +180,10 @@ def _snapshot(source: Path, *, thread_data: dict, single_file: str | None = None
                         continue
                     if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or path.resolve(strict=True) != path:
                         raise PermissionError
-                    if before.st_size > _MAX_BYTES - total:
+                    if before.st_size > max_bytes - total:
                         raise OverflowError
                     with open(path, "rb", opener=_open_regular_file) as handle:
-                        data = handle.read(_MAX_BYTES - total + 1)
+                        data = handle.read(max_bytes - total + 1)
                         after = os.fstat(handle.fileno())
                     if not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns or len(data) != before.st_size or after.st_nlink != 1:
                         raise OSError(errno.EBUSY, "Project changed during capture")
@@ -278,7 +280,8 @@ async def _invoke(runtime: Runtime, path: str, *, export: bool) -> str | ToolMes
         assert isinstance(result, bytes)
         cancelled = threading.Event()
         output = await run_sync_lifecycle_operation(run_pytest, image, result, cancelled, _on_cancel=cancelled.set)
-        summary = f"Isolated pytest exit_code={output.exit_code} ({details}). No service is left running.\n{output}"
+        none = " There are no Python tests in this folder, and this tool runs no others, so calling it again on the same files finds nothing." if output.exit_code == 5 else ""
+        summary = f"Isolated pytest exit_code={output.exit_code} ({details}).{none} No service is left running.\n{output}"
         return _sandbox_result(runtime, name, summary, status="error" if output.exit_code else "success", error_type="unknown" if output.exit_code else None, exit_code=output.exit_code)
     except SandboxCapacityExceededError as error:
         return _sandbox_capacity_result(runtime, error, name)

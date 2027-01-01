@@ -31,7 +31,7 @@ SESSION_STEPS: Final[frozenset[str]] = frozenset({EDIT_STEP, INSPECT_STEP})
 STEP_ROLES: Final[frozenset[str]] = frozenset({WORK_STEP, READ_STEP}) | SESSION_STEPS
 
 _CHAT_TOOLS: Final[frozenset[str]] = frozenset({"present_files", "present_shared_artifact", "list_uploaded_files", "inspect_run_status", "review_skill_package"})
-_WRITE_TOOLS: Final[frozenset[str]] = frozenset({"write_file", "str_replace", "image_search", ASK_CLARIFICATION_TOOL_NAME})
+_WRITE_TOOLS: Final[frozenset[str]] = frozenset({"write_file", "str_replace", "delete_file", "image_search", ASK_CLARIFICATION_TOOL_NAME})
 _INSPECT_TOOLS: Final[frozenset[str]] = frozenset({"ls", "read_file", "glob", "grep"})
 _SESSION_TOOLS: Final[dict[str, frozenset[str]]] = {INSPECT_STEP: _INSPECT_TOOLS, EDIT_STEP: _INSPECT_TOOLS | {"write_file", "str_replace"}}
 

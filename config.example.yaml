@@ -1885,6 +1885,11 @@ project_checks:
   # runs headless with an empty profile and reaches only the offline container.
   # Needs `cd backend && uv sync --extra browser`; `make dev` keeps the extra.
   # browser: chrome
+  # Let agents run Python of their own in this environment: in chats, and in the
+  # steps of the work board. It works on a copy of the files, without a network;
+  # new files of one folder come back. Agents read the environment's description,
+  # so name the libraries there. Needed for .xlsx, .docx and archives.
+  # scripts: Python 3.12 with FastAPI
 
 # Work board: hand work items to custom agents and agent teams. A reviewer
 # agent approves each result or sends it back with notes; a team lead splits an

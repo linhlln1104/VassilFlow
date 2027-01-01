@@ -1,5 +1,6 @@
 """Single-use offline Python test execution. Never run project commands on the host."""
 
+import base64
 import json
 import logging
 import os
@@ -10,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from vassilflow.sandbox.env_policy import build_sandbox_env
@@ -64,17 +65,42 @@ sys.stdout.flush()
 sys.exit(int(code))
 """
 _SCRIPT_MARK = "vassilflow-script-output:"
+# What a script may hand back: as much as a project may hold.
+MAX_RESULT_FILES, MAX_RESULT_BYTES = 1500, 16 * 1024 * 1024
+_MAX_RESULT = MAX_RESULT_BYTES * 4 // 3 + MAX_RESULT_FILES * 1024 + _MAX_REPORT
 # Agents write absolute virtual paths into scripts, so those lead to the copy too.
 _SCRIPT = f"""
-import json, pathlib, subprocess, sys
-script, args = json.loads(ARGUMENTS)
-for source in pathlib.Path('/tmp/project').rglob('*.py'):
+import base64, hashlib, json, os, pathlib, stat, subprocess, sys
+script, args, keep = json.loads(ARGUMENTS)
+root = pathlib.Path('/tmp/project')
+for folder in ('workspace', 'outputs', 'uploads', keep or 'outputs'):
+    (root / folder).mkdir(parents=True, exist_ok=True)
+def state():
+    files, links = {{}}, []
+    for folder, names, entries in os.walk(root):
+        names[:] = [name for name in names if name != '__pycache__']
+        for entry in entries:
+            path = pathlib.Path(folder, entry)
+            if stat.S_ISREG(path.lstat().st_mode):
+                files[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).digest()
+            else:
+                links.append(path.relative_to(root).as_posix())
+    return files, links
+for source in root.rglob('*.py'):
     data = source.read_bytes()
     if b'/mnt/user-data/' in data:
         source.write_bytes(data.replace(b'/mnt/user-data/', b'/tmp/project/'))
+before = state()[0]
 done = subprocess.run([sys.executable, '-B', script, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 text = [part.decode('utf-8', 'replace') for part in (done.stdout, done.stderr[-20000:])]
-sys.stdout.write('{_SCRIPT_MARK}' + json.dumps(text))
+after, links = state()
+changed = sorted(name for name, digest in after.items() if before.get(name) != digest)
+mine = [name for name in changed if keep and name.startswith(keep + '/')]
+size = sum((root / name).stat().st_size for name in mine)
+over = len(mine) > {MAX_RESULT_FILES} or size > {MAX_RESULT_BYTES}
+files = [] if over else [[name, base64.b64encode((root / name).read_bytes()).decode()] for name in mine]
+lost = [name for name in changed if name not in set(mine)] + links
+sys.stdout.write('{_SCRIPT_MARK}' + json.dumps([*text, files, over, lost[:50]]))
 sys.stdout.flush()
 sys.exit(done.returncode if 0 <= done.returncode < 125 else 1)
 """
@@ -95,11 +121,17 @@ class TestReport:
 
 @dataclass(frozen=True)
 class ScriptResult:
-    """What one script printed, and how it ended."""
+    """What one script printed, how it ended, and the files it leaves in the folder that the caller named.
+
+    The files come out of a process that ran an agent's code: names and content are claims.
+    """
 
     exit_code: int
     stdout: str
     stderr: str
+    files: tuple[tuple[str, bytes], ...] = ()
+    too_much: bool = False
+    lost: tuple[str, ...] = ()
 
 
 def _docker() -> list[str]:
@@ -224,23 +256,31 @@ def run_test_report(image: str, snapshot: bytes, cancelled: threading.Event) -> 
     return TestReport(result.exit_code, output, outcomes, errors)
 
 
-def run_script(image: str, snapshot: bytes, cancelled: threading.Event, script: str, args: list[str]) -> ScriptResult:
+def run_script(image: str, snapshot: bytes, cancelled: threading.Event, script: str, args: list[str], keep: str | None = None) -> ScriptResult:
     """Run one Python file of the snapshot. Its copy of the files is thrown away.
 
+    ``keep`` is a folder of the copy, such as ``outputs``: the files that the
+    script made or changed there come back in the result, and nothing else does.
     Raises TimeoutError when the container was killed at its limit, and
     OverflowError when the script printed more than the host keeps.
     """
-    code = _UNPACK + _SCRIPT.replace("ARGUMENTS", repr(json.dumps([script, args])))
-    result = _in_slot(cancelled, lambda: _execute(image, snapshot, cancelled, code, _MAX_REPORT))
+    code = _UNPACK + _SCRIPT.replace("ARGUMENTS", repr(json.dumps([script, args, keep])))
+    result = _in_slot(cancelled, lambda: _execute(image, snapshot, cancelled, code, _MAX_RESULT if keep else _MAX_REPORT))
     # What the script printed comes after the mark, inside the JSON.
     _, mark, found = result.partition(_SCRIPT_MARK)
     if not mark:
         raise TimeoutError if result.exit_code == 137 else RuntimeError("The script ended without a report")
     try:
-        stdout, stderr = json.loads(found)
-    except ValueError as error:
+        stdout, stderr, files, too_much, lost = json.loads(found)
+        kept = tuple((str(name), base64.b64decode(data, validate=True)) for name, data in files)
+        answer = ScriptResult(result.exit_code, str(stdout), str(stderr), kept, bool(too_much), tuple(str(name)[:_MAX_NAME] for name in lost[:50]))
+    except (TypeError, ValueError, RecursionError) as error:
         raise RuntimeError("The script ended without a readable report") from error
-    return ScriptResult(result.exit_code, str(stdout), str(stderr))
+    if len(answer.stdout.encode("utf-8", "replace")) > _MAX_REPORT:
+        raise OverflowError
+    if len(kept) > MAX_RESULT_FILES or sum(len(data) for _, data in kept) > MAX_RESULT_BYTES:
+        return replace(answer, files=(), too_much=True)
+    return answer
 
 
 def _docker_env() -> dict[str, str]:

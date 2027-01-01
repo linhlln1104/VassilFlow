@@ -607,9 +607,11 @@ anything, and says so in the prompt of the lead, the worker and the reviewer:
   unattended, nothing is said.
 - In a project with checks, or with a test runner of the operator, agents can run
   the Python tests with `run_project_tests`. With a browser configured they can
-  also use the pages with `try_project_page`. They can run nothing else.
-- Otherwise nobody can run code. This is the case for every item without a
-  project on `LocalSandboxProvider`.
+  also use the pages with `try_project_page`.
+- With [`project_checks.scripts`](CONFIGURATION.md#letting-agents-run-python-of-their-own)
+  they can run Python of their own with `run_python` and save the files it makes,
+  also in an item without a project. The prompt names the libraries.
+- Otherwise nobody can run code.
 
 The lead then plans no subtask only to run something, and the reviewer does not
 send work back for a run that no agent can do. The notes name what was not run,

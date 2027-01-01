@@ -106,6 +106,7 @@ from vassilflow.sandbox.lease import run_sync_lifecycle_operation
 from vassilflow.sandbox.project_checks import check_pages, check_tests, not_run
 from vassilflow.sandbox.project_page_tool import page_browser
 from vassilflow.sandbox.project_tools import check_image
+from vassilflow.sandbox.script_tool import script_image, script_libraries
 from vassilflow.sandbox.security import is_host_bash_allowed, uses_local_sandbox_provider
 from vassilflow.utils.file_io import await_drained
 from vassilflow.utils.messages import get_original_user_content_text
@@ -604,14 +605,21 @@ class _Checks(NamedTuple):
     browser: str | None
 
 
-def run_limits(*, shell: bool, tests: bool, pages: bool = False) -> str | None:
+def run_limits(*, shell: bool, tests: bool, pages: bool = False, scripts: str | None = None) -> str | None:
     """What the agents of an item cannot execute; None when they have a shell.
 
     Without it a lead plans "run the tests" and a reviewer sends good work back
-    for a run that no agent can do.
+    for a run that no agent can do. ``scripts`` says what the image for an
+    agent's own Python holds, when the operator named one.
     """
     if shell:
         return None
+    if scripts is not None:
+        can = [f"`run_python` runs Python offline on a copy of the files and saves the files it makes; its environment: {scripts or 'only the standard library is certain'}"]
+        can += ["`run_project_tests` runs the Python tests"] if tests else []
+        can += ["`try_project_page` uses the project's pages in a browser, step by step like a person"] if pages else []
+        server = " The server runs the tests too after every finished step." if tests else ""
+        return f"No agent of this item has a shell. {'. '.join(can)}.{server} Nothing else can be executed, and nothing can be downloaded or installed."
     if pages:
         return (
             "No agent of this item has a shell. `run_project_tests` runs the Python tests, and `try_project_page` uses the project's pages in a browser, step by step like a person. "
@@ -630,6 +638,7 @@ def _run_rule(limits: str) -> str:
     """
     use = ["run the tests with `run_project_tests`"] if "`run_project_tests`" in limits else []
     use += ["use every page you changed with `try_project_page`"] if "`try_project_page`" in limits else []
+    use += ["open or run what you made with `run_python`"] if not use and "`run_python`" in limits else []
     if not use:
         return "Do not look for another way to run something: check your work by reading it, and say in your reply what was not run."
     return f"After your last change, {' and '.join(use)}, and fix what they show. Do not look for another way to run something: check the rest by reading it, and say in your reply what was not run."
@@ -2217,7 +2226,8 @@ class WorkBoardService:
         config = await asyncio.to_thread(get_app_config)
         shell = is_host_bash_allowed(config) and any(tool.name == "bash" for tool in config.tools) and not refused_unattended(config.hitl_approval, "bash")
         checks = await self._checks_of(user_id, item)
-        return run_limits(shell=shell, tests=not isinstance(checks, str), pages=not isinstance(checks, str) and checks.browser is not None)
+        scripts = script_libraries({}, config) if script_image({}, config) and not refused_unattended(config.hitl_approval, "run_python", workspace_only=True) else None
+        return run_limits(shell=shell, tests=not isinstance(checks, str), pages=not isinstance(checks, str) and checks.browser is not None, scripts=scripts)
 
     @staticmethod
     def _last_feedback(item: Mapping[str, Any]) -> tuple[str | None, str | None]:

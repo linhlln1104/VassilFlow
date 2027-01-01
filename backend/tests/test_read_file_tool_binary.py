@@ -45,8 +45,9 @@ def test_read_file_tool_binary_file_returns_actionable_hint(tmp_path, monkeypatc
 
     assert "Unexpected error" not in result, result
     assert "binary" in result.lower(), result
-    # The model must be steered to bash + pandas/openpyxl, not another read_file.
+    # The model must be steered to code, or to the user when it cannot run any, not to another read_file.
     assert "bash" in result.lower(), result
+    assert "ask for it as UTF-8 text" in result, result
 
 
 def test_str_replace_tool_binary_file_returns_actionable_hint_without_writing(tmp_path, monkeypatch) -> None:

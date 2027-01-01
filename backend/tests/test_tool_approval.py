@@ -278,6 +278,7 @@ async def test_a_private_copy_needs_no_approval_for_file_edits(batch_file, priva
 
 def test_a_private_copy_does_not_cover_other_tools():
     from vassilflow.approvals.policy import changes_only_the_workspace
+    from vassilflow.sandbox.delete_tool import delete_file
     from vassilflow.sandbox.project_page_tool import try_project_page
     from vassilflow.sandbox.project_tools import export_project_zip, run_project_tests
     from vassilflow.sandbox.tools import bash_tool, str_replace_tool, write_file_tool
@@ -289,8 +290,8 @@ def test_a_private_copy_does_not_cover_other_tools():
         return path
 
     impostor.func.__module__, impostor.func.__qualname__ = "vassilflow.sandbox.tools", "write_file_tool"
-    covered = [t for t in (write_file_tool, str_replace_tool, run_project_tests, try_project_page, export_project_zip, bash_tool, impostor) if changes_only_the_workspace(tool_descriptor(t), t, {"path": TEST_PATH})]
-    assert covered == [write_file_tool, str_replace_tool, run_project_tests, try_project_page]
+    covered = [t for t in (write_file_tool, str_replace_tool, run_project_tests, try_project_page, delete_file, export_project_zip, bash_tool, impostor) if changes_only_the_workspace(tool_descriptor(t), t, {"path": TEST_PATH})]
+    assert covered == [write_file_tool, str_replace_tool, run_project_tests, try_project_page, delete_file]
     remote = write_file_tool.model_copy(update={"metadata": {}})
     tag_mcp_tool(remote, server_name="remote", transport="http")
     assert not changes_only_the_workspace(tool_descriptor(remote), remote, {"path": TEST_PATH})

@@ -169,7 +169,8 @@ def _is_host_implementation(implementation: str, function: Any) -> bool:
 
 
 _FILE_EDIT_TOOLS = frozenset({"vassilflow.sandbox.tools:write_file_tool", "vassilflow.sandbox.tools:str_replace_tool"})
-_OFFLINE_TEST_TOOLS = frozenset({"vassilflow.sandbox.project_tools:run_project_tests", "vassilflow.sandbox.project_page_tool:try_project_page", "vassilflow.sandbox.script_tool:run_python"})
+# A deleted file is kept beside the thread, and the tool takes no other place.
+_OFFLINE_TEST_TOOLS = frozenset({"vassilflow.sandbox.delete_tool:delete_file", "vassilflow.sandbox.project_tools:run_project_tests", "vassilflow.sandbox.project_page_tool:try_project_page", "vassilflow.sandbox.script_tool:run_python"})
 
 
 def changes_only_the_workspace(descriptor: dict, tool: Any, arguments: Mapping[str, Any]) -> bool:
@@ -177,7 +178,7 @@ def changes_only_the_workspace(descriptor: dict, tool: Any, arguments: Mapping[s
 
     The file tools also accept writable host mounts, so the path decides. The
     test runner, the page browser and the script runner work on a throwaway copy; the
-    last saves printed text below workspace or outputs only. A shell or a remote tool never counts.
+    last saves files below workspace or outputs only. A shell or a remote tool never counts.
     """
     if descriptor["source"].get("mcp_server") or descriptor["source"].get("namespace"):
         return False

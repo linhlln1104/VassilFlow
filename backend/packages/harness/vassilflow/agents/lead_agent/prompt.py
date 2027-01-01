@@ -1216,6 +1216,7 @@ def apply_prompt_template(
     bash_available: bool = True,
     background_task_available: bool = False,
     project_capabilities: frozenset[str] = frozenset(),
+    script_environment: str = "",
     batch_enabled: bool = True,
     harness_overlay: object = None,
     step_role: str | None = None,
@@ -1338,7 +1339,10 @@ def apply_prompt_template(
         "- When writing scripts or commands that create/read files from the workspace, prefer relative paths such as `hello.txt`, `../uploads/data.csv`, and `../outputs/report.md`\n"
         "- Avoid hardcoding `/mnt/user-data/...` inside generated scripts when a relative path from the workspace is enough"
         if bash_available
-        else "- No `bash` tool is bound. For a calculation, a join or a check over files, write a Python script to the workspace and run it with `run_python`; read its exit code, and check the final files after the last write"
+        else "- No `bash` tool is bound. For a calculation, a join or a check over files, run Python with `run_python`; read its exit code, and check the final files after the last write"
+        "\n- Files that are not plain text, such as .xlsx, .docx, .zip or UTF-16 text, are read, unpacked and made with `run_python` too. Look at the real content first, and open a file that you made again to check it"
+        "\n- Your helpers and subagents have no `run_python`, so do the work that needs it yourself"
+        + (f"\n- What its environment holds: {script_environment}" if script_environment else "\n- Only Python's standard library is certain to exist there")
         if "run_python" in project_capabilities
         else "- No `bash` tool is bound: work out results directly and write them with `write_file` instead of saving helper scripts"
     )

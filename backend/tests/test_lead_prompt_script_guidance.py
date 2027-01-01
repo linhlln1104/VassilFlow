@@ -53,6 +53,12 @@ def test_prompt_keeps_script_guidance_when_bash_is_bound(render):
     assert NO_BASH_GUIDANCE not in prompt
 
 
+def test_prompt_names_the_libraries_when_the_agent_may_run_python(render):
+    prompt = render(bash_available=False, project_capabilities=frozenset({"run_python"}), script_environment="openpyxl, python-docx")
+    assert "openpyxl, python-docx" in prompt and ".xlsx" in prompt and NO_BASH_GUIDANCE not in prompt
+    assert "Only Python's standard library is certain" in render(bash_available=False, project_capabilities=frozenset({"run_python"}))
+
+
 def test_prompt_drops_script_guidance_without_bash(render):
     prompt = render(bash_available=False)
 

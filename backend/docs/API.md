@@ -1967,6 +1967,8 @@ GET /api/threads/{thread_id}/artifacts/{path}
 | Method and path | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/threads/{thread_id}/files` | `threads:read` | Name, size and time of the files in `workspace` and `outputs`, without their contents |
+| `GET /api/threads/{thread_id}/deleted-files` | `threads:read` | The files that an agent deleted in `workspace` and `outputs`, newest first: `id`, `path`, `size` and `deleted_at` |
+| `POST /api/threads/{thread_id}/deleted-files/{file_id}/restore` | `threads:write` | Put the file back where it was. `409` with the code `name_taken` when another file has the name now, or `run_in_flight` while the agent works |
 | `GET /api/threads/{thread_id}/workspace-changes?limit=` | `runs:read` | The runs that changed files, newest first, each with its summary; `has_more` says that older ones are left out |
 | `GET /api/threads/{thread_id}/runs/{run_id}/workspace-changes` | `runs:read` | The files that one run changed, with their diffs unless `include_diff=false` |
 

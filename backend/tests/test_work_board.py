@@ -212,6 +212,11 @@ def test_every_step_is_told_when_nobody_can_run_code():
     assert "After your last change, run the tests with `run_project_tests`, and fix" in work and "check your work by reading" not in work
     work = prompts(work_board.run_limits(shell=False, tests=True, pages=True))["work"]
     assert "run the tests with `run_project_tests` and use every page you changed with `try_project_page`, and fix" in work
+    # An agent that may run its own Python is not told that no code runs, and it opens what it made.
+    limits = work_board.run_limits(shell=False, tests=False, scripts="openpyxl")
+    assert "openpyxl" in limits and "`run_project_tests`" not in limits
+    assert "After your last change, open or run what you made with `run_python`, and fix" in prompts(limits)["work"]
+    assert "run the tests with `run_project_tests`, and fix" in prompts(work_board.run_limits(shell=False, tests=True, scripts=""))["work"]
 
 
 def test_a_finished_item_keeps_what_nobody_fixed():

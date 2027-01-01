@@ -3584,8 +3584,9 @@ def _binary_file_error(requested_path: str) -> str:
     """Actionable hint shared by read_file and str_replace for non-UTF-8 files."""
     return (
         f"Error: cannot read '{requested_path}' as text — it appears to be a binary file "
-        "(e.g. .xlsx, .pdf, or an image). read_file only supports UTF-8 text. Use bash with a "
-        "suitable library instead (pandas/openpyxl for spreadsheets), or view_image for images."
+        "(e.g. .xlsx, .zip, .pdf, or an image) or text in another encoding such as UTF-16. read_file only supports UTF-8 text. "
+        "Use view_image for images. For the rest use a tool that runs code, such as bash, if you have one (pandas/openpyxl for spreadsheets). "
+        "Without one you cannot open this file: say so, and ask for it as UTF-8 text, .csv or unpacked files."
     )
 
 

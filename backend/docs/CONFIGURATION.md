@@ -2438,6 +2438,7 @@ project_checks:
       description: pytest, httpx, SQLAlchemy
       image_id: sha256:FULL_LOCAL_IMAGE_ID
   # browser: chrome
+  # scripts: Python 3.11 with FastAPI
 ```
 
 **Grant one project.** To also grant ZIP export, set the Gateway process
@@ -2480,6 +2481,34 @@ except `.env.example` and `.gitignore`, common dependency and cache folders,
 database files, archives and common key files are skipped. Review the source
 before sharing it. File filters cannot detect secrets embedded in source code.
 Remove the owner/project grant and restart the Gateway to revoke access.
+
+#### Letting agents run Python of their own
+
+With `project_checks.scripts` set to the name of an environment, agents get the
+tool `run_python`: in chats, with any agent that may write files, and in the
+steps of the work board. Without it they calculate by reasoning and cannot open
+or make a spreadsheet, a Word document or an archive. It is off by default and
+needs the local sandbox.
+
+A script runs in the container described above, with its limits and without a
+network, on a copy of the chat's `workspace`, `outputs` and `uploads`. Archives
+and databases are part of that copy, key files are not, and the copy may hold
+1,500 entries and 48 MiB. The files that the script makes or changes in the one
+folder that the agent names come back into the chat, up to 16 MiB. The server
+checks the name and place of each and leaves out links, hidden files and keys.
+All other changes are lost, and the agent is told so. In a chat in Ask mode each
+call shows its code on an approval card. A reviewer on the work board can run
+scripts but leaves no file. Subagents, IM channels and scheduled runs do not get
+the tool.
+
+Agents can only use the libraries of the image, and they read the environment's
+`description`, so list them there. An image for office files:
+
+```dockerfile
+FROM python:3.11-slim
+RUN python -m pip install --no-cache-dir pytest openpyxl python-docx pandas matplotlib Pillow
+USER 65534:65534
+```
 
 #### Opening the project's pages
 

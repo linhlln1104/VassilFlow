@@ -1628,7 +1628,19 @@ def _assemble_lead_agent(
             from vassilflow.sandbox.script_tool import script_tools
 
             project_candidates = [*project_candidates, *script_tools(runtime_context, resolved_app_config)]
-        _append_named_tools_without_conflicts(raw_tools, project_candidates, kind="Project sandbox")
+    script_environment = ""
+    if overlay_payload is None and not session_step and not is_bootstrap and not non_interactive and not wakeup and not cfg.get("is_subagent") and isinstance(runtime_context, dict):
+        from vassilflow.sandbox.delete_tool import delete_tools
+        from vassilflow.sandbox.script_tool import script_libraries, script_tools
+
+        # An agent whose owner gave it no file tools gets none through the back door.
+        bound = {tool.name for tool in raw_tools}
+        if ("read_file" if role == READ_STEP else "write_file") in bound:
+            project_candidates = [*project_candidates, *script_tools(runtime_context, resolved_app_config)]
+            script_environment = script_libraries(runtime_context, resolved_app_config)
+        if "write_file" in bound:
+            project_candidates = [*project_candidates, *delete_tools(runtime_context, resolved_app_config)]
+    _append_named_tools_without_conflicts(raw_tools, project_candidates, kind="Project sandbox")
     if only_helpers:
         from vassilflow.tools.builtins.task_tool import task_tool
 
@@ -1735,6 +1747,7 @@ def _assemble_lead_agent(
         bash_available=has_bash_tool(authorized_tools),
         background_task_available=any(tool.name == "start_background_task" for tool in authorized_tools),
         project_capabilities=frozenset(candidate.name for candidate in project_candidates if any(candidate is allowed for allowed in authorized_tools)),
+        script_environment=script_environment,
         harness_overlay=cfg.get(HARNESS_OVERLAY_CONTEXT_KEY),
         step_role=role,
         **batch_options,

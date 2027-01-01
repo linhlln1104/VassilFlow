@@ -185,6 +185,21 @@ def test_test_tools_report_through_their_exit_code() -> None:
     assert [t["outcome"] for t in _evidence(runtime)["tests"]] == ["passed", "failed"]
 
 
+def test_files_of_a_script_count_as_writes_and_a_deleted_one_is_forgotten(files) -> None:
+    middleware, runtime = WriteCheckMiddleware(WriteCheckConfig(enabled=True)), _runtime()
+    _write(middleware, runtime, files, "/mnt/user-data/outputs/broken.py", "def f(:")
+    middleware.wrap_tool_call(_request("run_project_tests", {}, runtime), lambda _request: _ok(exit_code=0))
+    saved = _ok(exit_code=0)
+    saved.additional_kwargs["saved_files"] = ["/mnt/user-data/outputs/a.xlsx"]
+    middleware.wrap_tool_call(_request("run_python", {"code": "x"}, runtime), lambda _request: saved)
+    report = build_run_verification(status="success", stop_reason=None, evidence=_evidence(runtime))
+    assert report["files_written"] == 2 and report["files_failing_count"] == 1
+    middleware.wrap_tool_call(_request("delete_file", {"path": "/mnt/user-data/outputs/broken.py"}, runtime), lambda _request: _ok())
+    report = build_run_verification(status="success", stop_reason=None, evidence=_evidence(runtime))
+    # The earlier tests say nothing about the files as they are now.
+    assert report["files_failing_count"] == 0 and report["verdict"] == "unverified"
+
+
 def test_config_rejects_booleans_for_numbers() -> None:
     with pytest.raises(ValidationError):
         WriteCheckConfig(timeout_seconds=True)
@@ -320,6 +335,9 @@ def _evidence_for(files, steps) -> dict:
     [
         ("success", None, [("write", "/w/a.py", "x = 1"), ("test", 0)], "success", "tests_passed_after_last_write"),
         ("success", None, [("test", 0), ("write", "/w/a.py", "x = 1")], "unverified", "no_tests_after_last_write"),
+        # pytest found no tests: nothing failed, and a failure before it still stands.
+        ("success", None, [("write", "/w/a.js", "x = 1"), ("test", 5)], "unverified", "no_tests_after_last_write"),
+        ("success", None, [("write", "/w/a.py", "x = 1"), ("test", 1), ("test", 5)], "failed", "tests_failed"),
         ("success", None, [("write", "/w/a.py", "x = 1")], "unverified", "no_tests_after_last_write"),
         ("success", None, [], "unverified", "no_checkable_output"),
         ("success", None, [("test", 0)], "success", "tests_passed"),

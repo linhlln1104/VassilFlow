@@ -44,7 +44,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
 from vassilflow.agents.middlewares.tool_result_meta import TOOL_META_KEY
-from vassilflow.config.write_check_config import WriteCheckConfig
+from vassilflow.config.write_check_config import DEFAULT_TEST_TOOLS, WriteCheckConfig
 from vassilflow.runtime.runs.verification import RUN_EVIDENCE_CONTEXT_KEY, new_evidence
 from vassilflow.utils.api_contract import FRONTEND_SUFFIXES, RouteTable, api_calls, compare, describe_mismatch
 
@@ -54,6 +54,7 @@ WRITE_CHECK_KEY = "write_check"
 WRITE_TOOLS = frozenset({"write_file", "str_replace"})
 _JS_SUFFIXES = (".js", ".mjs", ".cjs")
 _MAX_TESTS = 50
+_MAX_SAVED = 200
 _MAX_ERROR_CHARS = 300
 _ESM_RE = re.compile(r"^\s*(?:import\s*[\w{*'\"(]|export\s)", re.MULTILINE)
 _NODE_LOCATION_RE = re.compile(r":(\d+)\s*$")
@@ -267,6 +268,13 @@ def _append(message: ToolMessage, text: str) -> None:
         message.content = f"{current}\n\n{text}" if current else text
 
 
+def _forget(evidence: dict[str, Any], path: str, seq: int) -> None:
+    for name in ("checks", "refs", "api"):
+        evidence.get(name, {}).pop(path, None)
+    evidence.setdefault("ref_status", {})[path] = False
+    evidence["writes"][path] = {"seq": seq, "tool": "delete_file"}
+
+
 class WriteCheckMiddleware(AgentMiddleware):
     """Check written source files and record verification evidence for the run."""
 
@@ -394,7 +402,8 @@ class WriteCheckMiddleware(AgentMiddleware):
     def _test_outcome(self, tool: str, args: dict[str, Any], message: ToolMessage) -> str | None:
         if tool in self.config.test_tools:
             code = _exit_code(message)
-            if code is None:
+            # pytest's 5 says that it found no tests, as in a JavaScript project. Nothing was checked, so nothing failed.
+            if code is None or (code == 5 and tool in DEFAULT_TEST_TOOLS):
                 return None
             return "passed" if code == 0 else "failed"
         if tool != "bash":
@@ -446,6 +455,16 @@ class WriteCheckMiddleware(AgentMiddleware):
                 f"[Write check] {path} does not parse ({checker}): {error}. The file was written as given. Fix it and check it again before you report this work as done.",
             )
 
+    def _record_changes(self, request: ToolCallRequest, tool: str, message: ToolMessage) -> None:
+        """Files that a script saved, or one that was deleted: earlier tests say nothing about them any more."""
+        if tool == "delete_file":
+            path = (request.tool_call.get("args") or {}).get("path")
+            self._record(request.runtime, lambda evidence, seq: _forget(evidence, str(path), seq))
+            return
+        for path in (message.additional_kwargs.get("saved_files") or [])[:_MAX_SAVED]:
+            self._record_write(request.runtime, tool, path, None, None, None)
+            self._record_references(request.runtime, path, None)
+
     def _check_api(self, runtime: Any, message: ToolMessage, path: str, content: str) -> None:
         if path.lower().endswith(".py"):
             self._recheck_api(runtime)
@@ -471,7 +490,9 @@ class WriteCheckMiddleware(AgentMiddleware):
             if _succeeded(message):
                 self._check_written(request, message)
             return
-        if tool in ("bash", "task") and self.config.api_contract:
+        if tool in ("run_python", "delete_file") and _succeeded(message):
+            self._record_changes(request, tool, message)
+        if tool in ("bash", "task", "run_python", "delete_file") and self.config.api_contract:
             self._recheck_api(request.runtime)
         args = request.tool_call.get("args") if isinstance(request.tool_call.get("args"), dict) else {}
         outcome = self._test_outcome(tool, args, message)

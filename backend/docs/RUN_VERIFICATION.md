@@ -73,7 +73,8 @@ result in `additional_kwargs.write_check`.
 The middleware also records test runs:
 
 - a tool named in `test_tools` (default `run_project_tests`), from its
-  `exit_code`;
+  `exit_code`. Exit code 5 of `run_project_tests` means that pytest found no
+  tests, as in a JavaScript project, and is not recorded as a run;
 - a `bash` command whose executable is a test runner (`pytest`, `python -m
   unittest`, `npm test`, `node --test`, `go test`, `cargo test`, and similar).
   Its outcome comes from the same output parser that checks a subagent's

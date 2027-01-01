@@ -777,7 +777,7 @@ def test_scripts_run_only_in_a_pinned_run_with_an_environment(script_run):
 
     tool, context = script_run.tool, script_run.context
     assert tool.script_image(context, script_run.config) == script_run.image and [t.name for t in tool.script_tools(context, script_run.config)] == ["run_python"]
-    # Neither a chat, a subagent, a harness without scripts nor a host without an environment gets the tool.
+    # Neither a chat (`project_checks.scripts` is unset here), a subagent, a harness without scripts nor a host without an environment gets the tool.
     pin = next(key for key in context if key not in ("thread_id", "user_id"))
     assert tool.script_tools({**context, pin: None}, script_run.config) == []
     assert tool.script_tools({**context, "is_subagent": True}, script_run.config) == []
@@ -842,7 +842,7 @@ async def test_run_python_saves_only_what_a_successful_script_printed(script_run
     sandbox = LocalSandbox("local:u1:t1", path_mappings=[PathMapping(container_path="/mnt/user-data", local_path=str(data))])
     calls = []
 
-    def run(image, snapshot, cancelled, script, args):
+    def run(image, snapshot, cancelled, script, args, keep):
         calls.append((image, script, args))
         return ScriptResult(1 if "fail" in args else 0, "a,b\n1,2\n", "note")
 
@@ -856,13 +856,13 @@ async def test_run_python_saves_only_what_a_successful_script_printed(script_run
         return await tool.run_python.coroutine(runtime=call_runtime, **args)
 
     path = "/mnt/user-data/uploads/harness-scripts/total.py"
-    done = await call(path=path, args=["/mnt/user-data/workspace/n.txt"], save_as="/mnt/user-data/outputs/a.csv")
+    done = await call(path=path, arguments=["/mnt/user-data/workspace/n.txt"], save_as="/mnt/user-data/outputs/a.csv")
     assert done.status == "success" and "saved to /mnt/user-data/outputs/a.csv" in done.content
     assert calls == [(script_run.image, "uploads/harness-scripts/total.py", ["workspace/n.txt"])]
     assert (data / "outputs" / "a.csv").read_text(encoding="utf-8") == "a,b\n1,2\n"
-    failed = await call(path=path, args=["fail"], save_as="/mnt/user-data/outputs/b.csv")
+    failed = await call(path=path, arguments=["fail"], save_as="/mnt/user-data/outputs/b.csv")
     assert failed.status == "error" and "exit code: 1" in failed.content and not (data / "outputs" / "b.csv").exists()
-    for refused in ({"path": path, "save_as": "/mnt/user-data/uploads/harness-scripts/total.py"}, {"path": "/mnt/user-data/uploads/mine.py"}, {"path": path, "args": ["x" * 2000]}):
+    for refused in ({"path": path, "save_as": "/mnt/user-data/uploads/harness-scripts/total.py"}, {"path": "/mnt/user-data/uploads/mine.py"}, {"path": path, "arguments": ["x" * 2000]}):
         assert (await call(**refused)).status == "error"
     assert (data / "uploads" / "harness-scripts" / "total.py").read_text(encoding="utf-8") == RICH["scripts/total.py"]
     call_runtime.context = {"thread_id": "t1", "user_id": "u1"}
