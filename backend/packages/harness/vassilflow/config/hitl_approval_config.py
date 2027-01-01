@@ -33,6 +33,7 @@ class HitlApprovalConfig(BaseModel):
     allow_tools: list[str] = Field(default_factory=list, description="Operator-approved tool names; mandatory authorization still applies")
     deny_tools: list[str] = Field(default_factory=list, description="Always block these tools, including in Full mode")
     always_ask_tools: list[str] = Field(default_factory=list, description="Require a human in every mode; unavailable in unattended runs")
+    web_grant: bool = Field(default=True, description="Offer to allow every web search and page read of one conversation at once; an address that the agent opens can carry text of the conversation")
     reviewer_model: str | None = Field(default=None, description="Model profile for a separate approval call; null reuses the execution model")
     reviewer_timeout_seconds: float = Field(default=30, gt=0, le=120, allow_inf_nan=False)
     reviewer_max_input_bytes: int = Field(default=64 * 1024, ge=1024, le=512 * 1024)

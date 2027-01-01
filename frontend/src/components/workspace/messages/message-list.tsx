@@ -110,6 +110,10 @@ import {
 } from "@/core/tasks/subtask-render";
 import type { AgentThreadState } from "@/core/threads";
 import { LOCAL_HUMAN_MESSAGE_ID_PREFIX } from "@/core/threads/hooks";
+import {
+  combineLiveApprovals,
+  submitApprovalParts,
+} from "@/core/threads/tool-approvals";
 import { cn } from "@/lib/utils";
 
 import { ArtifactFileList } from "../artifacts/artifact-file-list";
@@ -1924,12 +1928,24 @@ export function MessageList({
               );
             }}
           />
-          {approvalRequests.map((request) => (
+          {combineLiveApprovals(approvalRequests).map((request) => (
             <ToolApprovalCard
               disabled={thread.isLoading && request.transport !== "live"}
+              waitsForSubagents={
+                thread.isLoading &&
+                request.transport !== "live" &&
+                approvalRequests.some((other) => other.transport === "live")
+              }
               key={request.request_id}
               request={request}
-              onSubmit={onSubmitApproval}
+              onSubmit={
+                onSubmitApproval &&
+                ((asked, responses) =>
+                  submitApprovalParts(asked, responses, async (part, own) => {
+                    // No answer means accepted; only a refusal is false.
+                    return (await onSubmitApproval(part, own)) !== false;
+                  }))
+              }
             />
           ))}
           {approvalMetadataError && approvalRequests.length === 0 ? (

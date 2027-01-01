@@ -8,7 +8,13 @@ import {
   ShieldCheckIcon,
   XIcon,
 } from "lucide-react";
-import { useId, useMemo, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +37,7 @@ import {
   createHumanInputTextResponse,
   parseApprovalArgsSummary,
   readHumanInputFormValue,
+  type HitlApprovalAction,
   type HitlApprovalDecision,
   type HitlApprovalRequest,
   type HitlApprovalResponse,
@@ -637,13 +644,43 @@ function approvalReplacements(args: Record<string, unknown>) {
     : [];
 }
 
+function approvalArgs(action: HitlApprovalAction) {
+  return action.args ?? parseApprovalArgsSummary(action.args_summary);
+}
+
+/** What the call is about, in one line. */
+function approvalTarget(args: Record<string, unknown>) {
+  return ["query", "url", "path", "command"]
+    .map((name) => args[name])
+    .find((value) => typeof value === "string" && value !== "") as
+    | string
+    | undefined;
+}
+
+/** Calls of one kind share a list. What runs on Windows is always shown alone. */
+function groupApprovalActions(actions: HitlApprovalAction[]) {
+  const groups = new Map<string, HitlApprovalAction[]>();
+  for (const action of actions) {
+    const key =
+      action.source?.kind === "windows_project"
+        ? `call ${action.tool_call_id}`
+        : action.web_grant_allowed
+          ? "web"
+          : `tool ${action.tool_name}`;
+    groups.set(key, [...(groups.get(key) ?? []), action]);
+  }
+  return [...groups.values()];
+}
+
 export function ToolApprovalCard({
   request,
   disabled = false,
+  waitsForSubagents = false,
   onSubmit,
 }: {
   request: HitlApprovalRequest;
   disabled?: boolean;
+  waitsForSubagents?: boolean;
   onSubmit?: (
     request: HitlApprovalRequest,
     responses: HitlApprovalResponse[],
@@ -741,6 +778,191 @@ export function ToolApprovalCard({
       ),
     );
 
+  const groups = groupApprovalActions(request.actions);
+
+  const renderChoices = (actions: HitlApprovalAction[]) => {
+    const first = actions[0]!;
+    const chosen = (decision: HitlApprovalDecision) =>
+      actions.every((action) => decisions[action.tool_call_id] === decision);
+    const choice = (
+      decision: HitlApprovalDecision,
+      label: string,
+      icon?: ReactNode,
+    ) => (
+      <Button
+        aria-pressed={chosen(decision)}
+        disabled={isDisabled}
+        onClick={() =>
+          actions.forEach((action) =>
+            setDecision(action.tool_call_id, decision),
+          )
+        }
+        size="sm"
+        type="button"
+        variant={chosen(decision) ? "secondary" : "outline"}
+      >
+        {icon}
+        {label}
+      </Button>
+    );
+    const web =
+      actions.every((action) => action.web_grant_allowed) &&
+      request.allowed_decisions.includes("approve_web");
+    return (
+      <div className="flex flex-wrap gap-1" aria-label={first.tool_name}>
+        {web ? choice("approve_web", copy.approveWeb) : null}
+        {!web &&
+        actions.length === 1 &&
+        first.grant_allowed &&
+        request.allowed_decisions.includes("approve_thread")
+          ? choice("approve_thread", copy.approveThread)
+          : null}
+        {actions.length === 1 &&
+        first.args &&
+        request.allowed_decisions.includes("edit")
+          ? choice("edit", copy.editArguments)
+          : null}
+        {allowApprove
+          ? choice("approve", copy.approve, <CheckIcon className="size-3.5" />)
+          : null}
+        {allowReject
+          ? choice("reject", copy.reject, <XIcon className="size-3.5" />)
+          : null}
+      </div>
+    );
+  };
+
+  const renderWebScope = (actions: HitlApprovalAction[]) =>
+    actions.every(
+      (action) => decisions[action.tool_call_id] === "approve_web",
+    ) ? (
+      <p className="text-muted-foreground mt-2 text-xs">{copy.webScope}</p>
+    ) : null;
+
+  const renderAction = (action: HitlApprovalAction) => {
+    const args = approvalArgs(action);
+    const replacements =
+      action.tool_name === "str_replace" ? approvalReplacements(args) : [];
+    const target = approvalTarget(args);
+    const code =
+      action.tool_name === "run_python" && typeof args.code === "string"
+        ? args.code
+        : "";
+    return (
+      <div
+        className="border-border/70 rounded-md border p-3"
+        data-testid={`approval-action-${action.tool_call_id}`}
+        key={action.tool_call_id}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-sm font-medium">
+            {action.tool_name}
+          </span>
+          {renderChoices([action])}
+        </div>
+        {target && action.source?.kind !== "windows_project" ? (
+          <p className="mt-1 text-sm break-words" title={target}>
+            {target}
+          </p>
+        ) : null}
+        {code ? (
+          <>
+            {typeof args.description === "string" ? (
+              <p className="mt-1 text-sm break-words">{args.description}</p>
+            ) : null}
+            <pre
+              className="bg-muted mt-2 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap"
+              data-testid="approval-code"
+            >
+              {code}
+            </pre>
+          </>
+        ) : null}
+        {action.source?.kind === "windows_project" ? (
+          <pre className="bg-muted mt-2 max-h-64 overflow-auto rounded p-2 font-mono text-xs break-all whitespace-pre-wrap">
+            {JSON.stringify(args, null, 2)}
+          </pre>
+        ) : (
+          <ToolCallDetails
+            args={args}
+            callId={action.tool_call_id}
+            name={action.tool_name}
+            pendingResultLabel={copy.waiting}
+          >
+            {replacements.length > 0 ? (
+              <div className="grid gap-2">
+                {replacements.map(({ old_str, new_str }, index) => (
+                  <div
+                    className="grid gap-2"
+                    data-testid="approval-diff"
+                    key={index}
+                  >
+                    <pre className="bg-destructive/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
+                      {old_str
+                        .split("\n")
+                        .map((line) => `- ${line}`)
+                        .join("\n")}
+                    </pre>
+                    <pre className="bg-primary/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
+                      {new_str
+                        .split("\n")
+                        .map((line) => `+ ${line}`)
+                        .join("\n")}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </ToolCallDetails>
+        )}
+        {action.reason ? (
+          <p className="text-muted-foreground mt-2 text-sm">{action.reason}</p>
+        ) : null}
+        {action.args && action.source?.kind !== "windows_project" ? (
+          <details className="mt-2 text-xs">
+            <summary>{copy.fullArguments}</summary>
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap">
+              {JSON.stringify(action.args, null, 2)}
+            </pre>
+          </details>
+        ) : null}
+        {renderWebScope([action])}
+        {decisions[action.tool_call_id] === "approve_thread" ? (
+          <p className="text-muted-foreground mt-2 text-xs">
+            {copy.grantScope}
+          </p>
+        ) : null}
+        {decisions[action.tool_call_id] === "edit" ? (
+          <div className="mt-2 space-y-2">
+            <Textarea
+              aria-label={copy.editArguments + " " + action.tool_name}
+              className="min-h-40 font-mono text-xs"
+              disabled={isDisabled}
+              value={
+                argumentTexts[action.tool_call_id] ??
+                JSON.stringify(action.args ?? {}, null, 2)
+              }
+              onChange={(event) =>
+                setArgumentState({
+                  requestId: request.request_id,
+                  values: {
+                    ...argumentTexts,
+                    [action.tool_call_id]: event.target.value,
+                  },
+                })
+              }
+            />
+            {!editedArguments[action.tool_call_id] ? (
+              <p role="alert" className="text-destructive text-xs">
+                {copy.invalidArguments}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <section
       aria-labelledby={titleId}
@@ -768,6 +990,11 @@ export function ToolApprovalCard({
                   {copy.childApproval}
                 </p>
               ) : null}
+              {waitsForSubagents ? (
+                <p className="text-muted-foreground text-xs" role="status">
+                  {copy.afterSubagents}
+                </p>
+              ) : null}
             </div>
             {answered || submitting || readOnly ? (
               <Badge variant={answered ? "outline" : "secondary"}>
@@ -785,198 +1012,46 @@ export function ToolApprovalCard({
           </div>
 
           <div className="space-y-3">
-            {request.actions.map((action) => {
-              const args =
-                action.args ?? parseApprovalArgsSummary(action.args_summary);
-              const replacements =
-                action.tool_name === "str_replace"
-                  ? approvalReplacements(args)
-                  : [];
-              return (
+            {groups.map((group) =>
+              group.length === 1 ? (
+                renderAction(group[0]!)
+              ) : (
                 <div
                   className="border-border/70 rounded-md border p-3"
-                  data-testid={`approval-action-${action.tool_call_id}`}
-                  key={action.tool_call_id}
+                  data-testid="approval-group"
+                  key={`group-${group[0]!.tool_call_id}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-sm font-medium">
-                      {action.tool_name}
+                    <span className="text-sm font-medium">
+                      {group[0]!.web_grant_allowed ? (
+                        copy.webGroup
+                      ) : (
+                        <span className="font-mono">{group[0]!.tool_name}</span>
+                      )}{" "}
+                      <span className="text-muted-foreground tabular-nums">
+                        {group.length}
+                      </span>
                     </span>
-                    <div
-                      className="flex flex-wrap gap-1"
-                      aria-label={action.tool_name}
-                    >
-                      {action.grant_allowed &&
-                      request.allowed_decisions.includes("approve_thread") ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={
-                            decisions[action.tool_call_id] === "approve_thread"
-                              ? "secondary"
-                              : "outline"
-                          }
-                          disabled={isDisabled}
-                          aria-pressed={
-                            decisions[action.tool_call_id] === "approve_thread"
-                          }
-                          onClick={() =>
-                            setDecision(action.tool_call_id, "approve_thread")
-                          }
-                        >
-                          {copy.approveThread}
-                        </Button>
-                      ) : null}
-                      {action.args &&
-                      request.allowed_decisions.includes("edit") ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={
-                            decisions[action.tool_call_id] === "edit"
-                              ? "secondary"
-                              : "outline"
-                          }
-                          disabled={isDisabled}
-                          aria-pressed={
-                            decisions[action.tool_call_id] === "edit"
-                          }
-                          onClick={() =>
-                            setDecision(action.tool_call_id, "edit")
-                          }
-                        >
-                          {copy.editArguments}
-                        </Button>
-                      ) : null}
-                      {allowApprove ? (
-                        <Button
-                          aria-pressed={
-                            decisions[action.tool_call_id] === "approve"
-                          }
-                          disabled={isDisabled}
-                          onClick={() =>
-                            setDecision(action.tool_call_id, "approve")
-                          }
-                          size="sm"
-                          type="button"
-                          variant={
-                            decisions[action.tool_call_id] === "approve"
-                              ? "secondary"
-                              : "outline"
-                          }
-                        >
-                          <CheckIcon className="size-3.5" />
-                          {copy.approve}
-                        </Button>
-                      ) : null}
-                      {allowReject ? (
-                        <Button
-                          aria-pressed={
-                            decisions[action.tool_call_id] === "reject"
-                          }
-                          disabled={isDisabled}
-                          onClick={() =>
-                            setDecision(action.tool_call_id, "reject")
-                          }
-                          size="sm"
-                          type="button"
-                          variant={
-                            decisions[action.tool_call_id] === "reject"
-                              ? "secondary"
-                              : "outline"
-                          }
-                        >
-                          <XIcon className="size-3.5" />
-                          {copy.reject}
-                        </Button>
-                      ) : null}
-                    </div>
+                    {renderChoices(group)}
                   </div>
-                  {action.source?.kind === "windows_project" ? (
-                    <pre className="bg-muted mt-2 max-h-64 overflow-auto rounded p-2 font-mono text-xs break-all whitespace-pre-wrap">
-                      {JSON.stringify(args, null, 2)}
-                    </pre>
-                  ) : (
-                    <ToolCallDetails
-                      args={args}
-                      callId={action.tool_call_id}
-                      name={action.tool_name}
-                      pendingResultLabel={copy.waiting}
-                    >
-                      {replacements.length > 0 ? (
-                        <div className="grid gap-2">
-                          {replacements.map(({ old_str, new_str }, index) => (
-                            <div
-                              className="grid gap-2"
-                              data-testid="approval-diff"
-                              key={index}
-                            >
-                              <pre className="bg-destructive/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
-                                {old_str
-                                  .split("\n")
-                                  .map((line) => `- ${line}`)
-                                  .join("\n")}
-                              </pre>
-                              <pre className="bg-primary/10 max-h-64 overflow-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
-                                {new_str
-                                  .split("\n")
-                                  .map((line) => `+ ${line}`)
-                                  .join("\n")}
-                              </pre>
-                            </div>
-                          ))}
-                        </div>
-                      ) : null}
-                    </ToolCallDetails>
-                  )}
-                  {action.reason ? (
-                    <p className="text-muted-foreground mt-2 text-sm">
-                      {action.reason}
-                    </p>
-                  ) : null}
-                  {action.args && action.source?.kind !== "windows_project" ? (
-                    <details className="mt-2 text-xs">
-                      <summary>{copy.fullArguments}</summary>
-                      <pre className="max-h-80 overflow-auto whitespace-pre-wrap">
-                        {JSON.stringify(action.args, null, 2)}
-                      </pre>
-                    </details>
-                  ) : null}
-                  {decisions[action.tool_call_id] === "approve_thread" ? (
-                    <p className="text-muted-foreground mt-2 text-xs">
-                      {copy.grantScope}
-                    </p>
-                  ) : null}
-                  {decisions[action.tool_call_id] === "edit" ? (
+                  <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-sm">
+                    {group.map((action) => (
+                      <li className="break-words" key={action.tool_call_id}>
+                        {approvalTarget(approvalArgs(action)) ??
+                          action.tool_name}
+                      </li>
+                    ))}
+                  </ul>
+                  {renderWebScope(group)}
+                  <details className="mt-2 text-xs">
+                    <summary>{copy.showEach}</summary>
                     <div className="mt-2 space-y-2">
-                      <Textarea
-                        aria-label={copy.editArguments + " " + action.tool_name}
-                        className="min-h-40 font-mono text-xs"
-                        disabled={isDisabled}
-                        value={
-                          argumentTexts[action.tool_call_id] ??
-                          JSON.stringify(action.args ?? {}, null, 2)
-                        }
-                        onChange={(event) =>
-                          setArgumentState({
-                            requestId: request.request_id,
-                            values: {
-                              ...argumentTexts,
-                              [action.tool_call_id]: event.target.value,
-                            },
-                          })
-                        }
-                      />
-                      {!editedArguments[action.tool_call_id] ? (
-                        <p role="alert" className="text-destructive text-xs">
-                          {copy.invalidArguments}
-                        </p>
-                      ) : null}
+                      {group.map(renderAction)}
                     </div>
-                  ) : null}
+                  </details>
                 </div>
-              );
-            })}
+              ),
+            )}
           </div>
 
           {allowReject ? (

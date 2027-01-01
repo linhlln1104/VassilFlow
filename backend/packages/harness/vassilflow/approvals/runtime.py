@@ -74,6 +74,9 @@ class ApprovalRuntime:
                         raise ApprovalConflict("Approval was cancelled or expired")
                     if current["status"] == "decided":
                         return current["response"]
+                    # The owner allowed all lookups on another card while this one waited.
+                    if "web_fingerprint" in plan and await self.store.has_grant(plan["web_fingerprint"], scope=self.scope):
+                        return {"responses": [{"request_id": plan["request_id"], "tool_call_id": plan["tool_call_id"], "option_id": "approve"}]}
                     await asyncio.sleep(0.25)
         except (TimeoutError, ApprovalConflict):
             return {"responses": [{"request_id": plan["request_id"], "tool_call_id": plan["tool_call_id"], "option_id": "reject"}]}
@@ -91,12 +94,19 @@ class ApprovalRuntime:
         payload = {key: plan[key] for key in ("tool_name", "mode", "reason")}
         if "review" in plan:
             payload["review"] = copy.deepcopy(plan["review"])
-        if decision in ("approve", "approve_thread", "edit", "reject"):
+        if decision in ("approve", "approve_thread", "approve_web", "edit", "reject"):
             payload.update(arguments=arguments if arguments is not None else plan["args"], source=plan["descriptor"]["source"])
         row = await self.store.get(plan["request_id"], scope=self.scope)
         if row is None:
             await self.store.create(self._row(plan, kind="audit", payload=payload))
         await self.store.finish(plan["request_id"], scope=self.scope, decision=decision)
+        if decision == "approve_web":
+            # A grant of its own, beside the answer to this one call. It is listed and revoked like the exact ones.
+            grant = {**plan, "request_id": f"{plan['request_id']}:web", "fingerprint": plan["web_fingerprint"]}
+            known = await self.store.get(grant["request_id"], scope=self.scope) is not None or await self.store.has_grant(grant["fingerprint"], scope=self.scope)
+            if not known:
+                await self.store.create(self._row(grant, kind="audit", payload={**payload, "scope": "web_lookup"}))
+                await self.store.finish(grant["request_id"], scope=self.scope, decision="approve_thread")
         if self.journal is not None:
             self.journal.record_middleware(
                 "tool_approval", name="ToolApprovalMiddleware", hook="wrap_tool_call", action=decision, changes={"request_id": plan["request_id"], "tool_call_id": plan["tool_call_id"], "tool_name": plan["tool_name"], "mode": plan["mode"]}

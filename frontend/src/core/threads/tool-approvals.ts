@@ -101,11 +101,92 @@ export function combineNativeApprovals(
       pending_tool_call_ids: requests.flatMap(
         (request) => request.pending_tool_call_ids,
       ),
-      allowed_decisions: first.allowed_decisions.filter((decision) =>
-        requests.every((request) =>
-          request.allowed_decisions.includes(decision),
-        ),
-      ),
+      allowed_decisions: sharedDecisions(requests),
     },
   ];
+}
+
+/** A web lookup says so on its action, so one is enough to keep that choice. */
+function sharedDecisions(requests: HitlApprovalRequest[]) {
+  const shared = requests[0]!.allowed_decisions.filter(
+    (decision) =>
+      decision !== "approve_web" &&
+      requests.every((request) => request.allowed_decisions.includes(decision)),
+  );
+  return requests.some((request) =>
+    request.allowed_decisions.includes("approve_web"),
+  )
+    ? [...shared, "approve_web" as const]
+    : shared;
+}
+
+/**
+ * Subagents that work at the same time each ask for themselves. One card shows
+ * what they ask, so that ten lookups do not take ten answers.
+ */
+export function combineLiveApprovals(
+  requests: readonly HitlApprovalRequest[],
+): readonly HitlApprovalRequest[] {
+  const seen = new Set<string>();
+  const joined: HitlApprovalRequest[] = [];
+  const rest: HitlApprovalRequest[] = [];
+  for (const request of requests) {
+    const ids = request.actions.map((action) => action.tool_call_id);
+    const fits =
+      request.transport === "live" &&
+      (joined[0] === undefined || joined[0].run_id === request.run_id) &&
+      request.actions.every(
+        (action) => action.source?.kind !== "windows_project",
+      ) &&
+      // Some models number their calls anew for every subagent.
+      !ids.some((id) => seen.has(id));
+    if (!fits) {
+      rest.push(request);
+      continue;
+    }
+    ids.forEach((id) => seen.add(id));
+    joined.push(request);
+  }
+  if (joined.length < 2) return requests;
+  return [
+    ...rest,
+    {
+      ...joined[0]!,
+      actions: joined.flatMap((request) => request.actions),
+      pending_tool_call_ids: joined.flatMap(
+        (request) => request.pending_tool_call_ids,
+      ),
+      allowed_decisions: sharedDecisions(joined),
+      parts: joined,
+    },
+  ];
+}
+
+/** Answer every request behind a card. */
+export async function submitApprovalParts(
+  request: HitlApprovalRequest,
+  responses: HitlApprovalResponse[],
+  submit: (
+    part: HitlApprovalRequest,
+    responses: HitlApprovalResponse[],
+  ) => Promise<boolean>,
+): Promise<boolean> {
+  if (!request.parts) return submit(request, responses);
+  const answers = request.parts.map((part) => ({
+    part,
+    responses: responses.filter((response) =>
+      part.actions.some((action) => action.request_id === response.request_id),
+    ),
+  }));
+  const allowsWeb = (answer: (typeof answers)[number]) =>
+    answer.responses.some((response) => response.option_id === "approve_web");
+  const results = await Promise.all(
+    answers
+      .filter((answer) => !allowsWeb(answer))
+      .map((answer) => submit(answer.part, answer.responses)),
+  );
+  // The server lets the other waiting lookups go on once one answer allows them all.
+  const web = answers.find(allowsWeb);
+  if (web) results.push(await submit(web.part, web.responses));
+  return results.every(Boolean);
 }

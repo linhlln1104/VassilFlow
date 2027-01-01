@@ -2558,6 +2558,11 @@ export const zhCN: Translations = {
       autoDescription: "逐次审核操作；风险或授权需要你决定时，再请求批准。",
       fullDescription: "跳过逐次审批，仍受部署规则和工具账户权限限制。",
       approveThread: "本会话允许",
+      approveWeb: "允许在此对话中进行网络查询",
+      webScope:
+        "适用于此对话中的所有搜索和地址。智能体打开的地址可能带有对话内容。可在工具权限中撤销。",
+      webGroup: "网络查询",
+      showEach: "逐项查看",
       grantScope: "仅限此工具和完全相同的参数，可在“工具权限”中撤销。",
       editArguments: "修改参数",
       fullArguments: "完整参数",
@@ -2565,6 +2570,7 @@ export const zhCN: Translations = {
       revokeGrants: "撤销会话授权",
       grantsRevoked: "已撤销会话授权",
       childApproval: "子代理正在等待你的批准。",
+      afterSubagents: "子代理完成后即可处理此审批。",
       title: "工具调用需要审批",
       description:
         "继续前请检查每个操作。较长的值可能在显示时被截断，但省略的内容仍会完整参与执行。批准后将尝试执行工具，其他执行检查仍然有效。",

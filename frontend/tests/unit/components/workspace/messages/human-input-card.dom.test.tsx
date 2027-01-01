@@ -60,6 +60,7 @@ function renderApprovalCard({
   request = approvalRequest,
   onSubmit = async () => undefined,
   disabled = false,
+  waitsForSubagents,
 }: {
   request?: HitlApprovalRequest;
   onSubmit?: (
@@ -67,6 +68,7 @@ function renderApprovalCard({
     responses: HitlApprovalResponse[],
   ) => Promise<boolean | void>;
   disabled?: boolean;
+  waitsForSubagents?: boolean;
 } = {}) {
   return {
     onSubmit,
@@ -75,6 +77,7 @@ function renderApprovalCard({
         value={{ locale: "en-US", setLocale: () => undefined, t: enUS }}
       >
         <ToolApprovalCard
+          waitsForSubagents={waitsForSubagents}
           disabled={disabled}
           request={request}
           onSubmit={onSubmit}
@@ -257,6 +260,25 @@ describe("ToolApprovalCard", () => {
     expect(screen.getByRole("button", { name: "Reject" })).not.toBeNull();
   });
 
+  it("names the search on the card and says when a locked one opens", () => {
+    renderApprovalCard({
+      disabled: true,
+      waitsForSubagents: true,
+      request: {
+        ...approvalRequest,
+        actions: [
+          {
+            ...approvalRequest.actions[0]!,
+            tool_name: "web_search",
+            args: { query: "giá phần mềm" },
+          },
+        ],
+      },
+    });
+    expect(screen.getByText("giá phần mềm")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("subagents");
+  });
+
   it("collects every action before one atomic mixed-decision submit", async () => {
     const onSubmit = rs.fn(
       async (
@@ -383,6 +405,26 @@ describe("ToolApprovalCard", () => {
     expect(diff.textContent).toContain("+ second new line");
   });
 
+  it("shows the code a script call would run without opening the details", () => {
+    const action = {
+      ...approvalRequest.actions[0]!,
+      tool_name: "run_python",
+      args: { path: "", code: "a = 1\nprint(a)", description: "Count rows" },
+    };
+    renderApprovalCard({
+      request: {
+        ...approvalRequest,
+        actions: [action],
+        pending_tool_call_ids: [action.tool_call_id],
+      },
+    });
+
+    expect(screen.getByText("Count rows")).not.toBeNull();
+    expect(screen.getByTestId("approval-code").textContent).toBe(
+      "a = 1\nprint(a)",
+    );
+  });
+
   function openBatchDetails(edits: unknown[]) {
     const onSubmit = rs.fn().mockResolvedValue(true);
     const action = {
@@ -419,6 +461,59 @@ describe("ToolApprovalCard", () => {
     expect(onSubmit.mock.calls[0]?.[1]).toEqual([
       expect.objectContaining({ tool_call_id: "call-1", option_id: "approve" }),
     ]);
+  });
+
+  const lookup = (id: string, query: string) => ({
+    tool_call_id: id,
+    tool_name: "web_search",
+    args_summary: {},
+    args: { query },
+    request_id: `r-${id}`,
+    grant_allowed: true,
+    web_grant_allowed: true,
+  });
+
+  it("answers all web lookups of a card at once and says what that covers", async () => {
+    const onSubmit = rs.fn().mockResolvedValue(true);
+    const write = {
+      ...approvalRequest.actions[0]!,
+      tool_call_id: "write",
+      request_id: "r-write",
+    };
+    renderApprovalCard({
+      onSubmit,
+      request: {
+        ...approvalRequest,
+        version: 2,
+        actions: [lookup("a", "rent"), lookup("b", "wages"), write],
+        allowed_decisions: ["approve", "reject", "approve_web"],
+        pending_tool_call_ids: ["a", "b", "write"],
+      },
+    });
+    const group = screen.getByTestId("approval-group");
+    expect(group.querySelectorAll(":scope > ul > li")).toHaveLength(2);
+    // One choice for the group; the file keeps its own.
+    const copy = enUS.humanInput.approval;
+    const allow = group.querySelectorAll(":scope > div button");
+    expect(allow[0]!.textContent).toBe(copy.approveWeb);
+    fireEvent.click(allow[0]!);
+    expect(group.textContent).toContain(copy.webScope);
+    const own = screen
+      .getAllByTestId(/^approval-action-/)
+      .find((item) => !group.contains(item))!;
+    expect(own.textContent).not.toContain(copy.approveWeb);
+    fireEvent.click(
+      [...own.querySelectorAll("button")].find(
+        (button) => button.textContent === copy.reject,
+      )!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Submit decisions" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(
+      (onSubmit.mock.calls[0]![1] as HitlApprovalResponse[]).map(
+        (response) => response.option_id,
+      ),
+    ).toEqual(["approve_web", "approve_web", "reject"]);
   });
 
   it("shows generic arguments when any batch edit is malformed", () => {

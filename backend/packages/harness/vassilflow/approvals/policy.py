@@ -192,6 +192,22 @@ def changes_only_the_workspace(descriptor: dict, tool: Any, arguments: Mapping[s
     return _is_host_implementation(implementation, getattr(tool, "func", None) or getattr(tool, "coroutine", None))
 
 
+_WEB_LOOKUP_TOOLS = frozenset({"web_search", "web_fetch", "image_search"})
+
+
+def is_web_lookup(descriptor: dict, tool: Any) -> bool:
+    """Whether the tool is one of the host's own that only look something up on the web."""
+    if descriptor["source"].get("mcp_server") or descriptor["source"].get("namespace") or descriptor["name"] not in _WEB_LOOKUP_TOOLS:
+        return False
+    implementation = descriptor["implementation"]
+    return implementation.startswith("vassilflow.community.") and _is_host_implementation(implementation, getattr(tool, "func", None) or getattr(tool, "coroutine", None))
+
+
+def web_grant_fingerprint(policy_digest: str) -> str:
+    """One grant for all lookups of a thread, whatever their words and addresses. A changed policy ends it."""
+    return digest({"grant": "web_lookup", "policy": policy_digest})
+
+
 def permits_thread_grant(descriptor: dict) -> bool:
     # A logical MCP server name alone cannot bind a grant to a connection.
     return bool(descriptor.get("implementation_digest")) and (not descriptor["source"].get("mcp_server") or isinstance(descriptor.get("binding"), str))

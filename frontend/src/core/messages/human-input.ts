@@ -69,6 +69,7 @@ export type HumanInputResponse =
 export type HitlApprovalDecision =
   | "approve"
   | "approve_thread"
+  | "approve_web"
   | "edit"
   | "reject";
 
@@ -81,6 +82,7 @@ export type HitlApprovalAction = {
   args_schema?: Record<string, unknown>;
   fingerprint?: string;
   grant_allowed?: boolean;
+  web_grant_allowed?: boolean;
   reason?: string;
   source?: Record<string, unknown>;
 };
@@ -96,6 +98,8 @@ export type HitlApprovalRequest = {
   run_id?: string;
   agent_id?: string;
   expires_at?: number;
+  /** The requests that one card shows together; each is answered on its own. */
+  parts?: HitlApprovalRequest[];
 };
 
 export type HitlApprovalResponse = {
@@ -146,6 +150,7 @@ function isApprovalDecision(value: unknown): value is HitlApprovalDecision {
     value === "approve" ||
     value === "reject" ||
     value === "approve_thread" ||
+    value === "approve_web" ||
     value === "edit"
   );
 }
@@ -221,6 +226,9 @@ export function parseHitlApprovalRequest(
         : {}),
       ...(typeof action.grant_allowed === "boolean"
         ? { grant_allowed: action.grant_allowed }
+        : {}),
+      ...(typeof action.web_grant_allowed === "boolean"
+        ? { web_grant_allowed: action.web_grant_allowed }
         : {}),
       ...(typeof action.reason === "string" ? { reason: action.reason } : {}),
       ...(isRecord(action.source) ? { source: action.source } : {}),
@@ -309,6 +317,8 @@ export function createHitlApprovalResponses(
     if (decision === "edit" && !editedArguments[action.tool_call_id])
       return null;
     if (decision === "approve_thread" && action.grant_allowed !== true)
+      return null;
+    if (decision === "approve_web" && action.web_grant_allowed !== true)
       return null;
     responses.push({
       version: 1,

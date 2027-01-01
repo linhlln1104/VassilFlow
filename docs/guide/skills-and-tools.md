@@ -24,7 +24,9 @@ is uncertain. Full skips individual reviews within the operator's policy.
 Mandatory guardrails and account permissions apply in every mode.
 
 Approval cards support allow, reject, edited arguments, and exact-operation chat
-grants that can be revoked from Tool permissions. Root approvals survive restart
+grants that can be revoked from Tool permissions. Calls of one kind share a list
+with one answer, also those of subagents that ask at the same time. For web
+searches and pages you can allow all lookups of the chat at once. Root approvals survive restart
 through checkpoints. A delegated call waits in its original execution; stopping
 its run, timing out, or restarting the worker invalidates that child approval.
 Unattended runs cannot wait for a human. The feature is disabled by default.

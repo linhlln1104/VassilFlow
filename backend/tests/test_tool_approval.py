@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from _agent_e2e_helpers import FakeToolCallingModel, build_single_tool_call_model
 from alembic import command
 from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables.config import var_child_runnable_config
 from langchain_core.tools import StructuredTool, tool
@@ -875,6 +876,110 @@ async def test_noninteractive_auto_uncertainty_fails_closed_without_parking():
     result = await graph.ainvoke({"messages": [("user", "write original")]}, config, context={"non_interactive": True})
     assert not calls
     assert not result.get("__interrupt__")
+
+
+def _web_agent(calls, *, policy=None):
+    """Real web tools of the host; only their network calls are replaced."""
+    from _approval_test_helpers import StateAwareToolModel
+
+    from vassilflow.community.ddg_search.tools import web_search_tool
+    from vassilflow.community.jina_ai.tools import web_fetch_tool
+
+    policy = policy or HitlApprovalConfig(enabled=True)
+    app = AppConfig(sandbox={"use": "vassilflow.sandbox.local:LocalSandboxProvider"}, hitl_approval=policy)
+    model = StateAwareToolModel(responses=[], calls=[{"name": name, "args": args, "id": f"{name}-{index}"} for index, (name, args) in enumerate(calls)])
+    return create_agent(model, tools=[web_search_tool, web_fetch_tool], middleware=[ToolApprovalMiddleware(policy, app_config=app), _CountedLookups()], checkpointer=InMemorySaver())
+
+
+class _CountedLookups(AgentMiddleware):
+    """Stands where the network would be."""
+
+    seen: list = []
+
+    async def awrap_tool_call(self, request, handler):
+        self.seen.append(request.tool_call["args"])
+        return ToolMessage("found", tool_call_id=request.tool_call["id"])
+
+
+def _web_bridge(store, **options):
+    return ApprovalRuntime(store, scope=("owner", "thread", "incarnation"), run_id="run", mode="ask", timeout=5, record=SimpleNamespace(ownership_lost=False, abort_event=threading.Event()), **options)
+
+
+@pytest.mark.asyncio
+async def test_one_grant_covers_every_web_lookup_of_the_thread_until_it_is_revoked():
+    from vassilflow.approvals.protocol import combine_approval_payloads
+
+    bridge, seen = _web_bridge(ApprovalStore()), _CountedLookups.seen
+    seen.clear()
+    context = {"__tool_approval_runtime": bridge, "user_id": "owner", "thread_id": "thread"}
+    graph, config = _web_agent([("web_search", {"query": "a"}), ("web_search", {"query": "b"}), ("web_fetch", {"url": "https://a.example"})]), {"configurable": {"thread_id": "web-1"}}
+    paused = await graph.ainvoke({"messages": [("user", "look")]}, config, context=context)
+    card = combine_approval_payloads([item.value for item in paused["__interrupt__"]])
+    assert "approve_web" in card["allowed_decisions"] and all(action["web_grant_allowed"] for action in card["actions"])
+    # One answer allows everything from here on; a lookup that the owner turned down in the same card stays turned down.
+    resume = {}
+    for item in paused["__interrupt__"]:
+        [action] = item.value["actions"]
+        resume[item.id] = {"responses": [{"request_id": action["request_id"], "tool_call_id": action["tool_call_id"], "option_id": "reject" if action["args"].get("query") == "b" else "approve_web"}]}
+    await graph.ainvoke(Command(resume=resume), config, context=context)
+    assert sorted(str(args) for args in seen) == ["{'query': 'a'}", "{'url': 'https://a.example'}"]
+    grants = await bridge.store.list(scope=bridge.scope, grants=True)
+    assert len(grants) == 1 and grants[0]["payload"]["scope"] == "web_lookup"
+    other = await _web_agent([("web_fetch", {"url": "https://other.example"})]).ainvoke({"messages": [("user", "look")]}, {"configurable": {"thread_id": "web-2"}}, context=context)
+    assert not other.get("__interrupt__") and len(seen) == 3
+    await bridge.store.revoke(scope=bridge.scope)
+    again = await _web_agent([("web_fetch", {"url": "https://other.example"})]).ainvoke({"messages": [("user", "look")]}, {"configurable": {"thread_id": "web-3"}}, context=context)
+    assert again.get("__interrupt__") and len(seen) == 3
+    await bridge.close()
+
+
+@pytest.mark.asyncio
+async def test_a_web_grant_releases_the_lookups_of_subagents_that_already_wait():
+    bridge, seen = _web_bridge(ApprovalStore()), _CountedLookups.seen
+    seen.clear()
+    context = {"is_subagent": True, "__tool_approval_runtime": bridge.child(), "user_id": "owner", "thread_id": "thread"}
+    running = [asyncio.create_task(_web_agent([("web_search", {"query": word})]).ainvoke({"messages": [("user", "look")]}, {"configurable": {"thread_id": word}}, context=context)) for word in ("a", "b", "c")]
+    async with asyncio.timeout(10):
+        while len(rows := await bridge.store.list(scope=bridge.scope, status="pending")) < 3:
+            await asyncio.sleep(0.01)
+        assert seen == []
+        [action] = rows[0]["payload"]["actions"]
+        await bridge.store.decide(rows[0]["request_id"], {"responses": [{"request_id": action["request_id"], "tool_call_id": action["tool_call_id"], "option_id": "approve_web"}]}, scope=bridge.scope, fingerprint=rows[0]["fingerprint"])
+        await asyncio.gather(*running)
+    assert len(seen) == 3 and not await bridge.store.list(scope=bridge.scope, status="pending")
+    await bridge.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", [{"web_grant": False}, {"always_ask_tools": ["web_search"]}])
+async def test_the_operator_can_keep_web_lookups_one_by_one(policy):
+    bridge = _web_bridge(ApprovalStore())
+    context = {"__tool_approval_runtime": bridge, "user_id": "owner", "thread_id": "thread"}
+    graph, config = _web_agent([("web_search", {"query": "a"})], policy=HitlApprovalConfig(enabled=True, **policy)), {"configurable": {"thread_id": "web"}}
+    _CountedLookups.seen.clear()
+    paused = await graph.ainvoke({"messages": [("user", "look")]}, config, context=context)
+    assert "approve_web" not in paused["__interrupt__"][0].value["allowed_decisions"]
+    await graph.ainvoke(Command(resume=response(paused, "approve_web")), config, context=context)
+    assert _CountedLookups.seen == [] and not await bridge.store.list(scope=bridge.scope, grants=True)
+    await bridge.close()
+
+
+def test_only_the_hosts_own_lookup_tools_share_a_web_grant():
+    from vassilflow.approvals.policy import is_web_lookup
+    from vassilflow.community.ddg_search.tools import web_search_tool
+    from vassilflow.tools.mcp_metadata import tag_mcp_tool
+
+    @tool("web_search")
+    def impostor(query: str) -> str:
+        """Search somewhere else."""
+        return query
+
+    assert is_web_lookup(tool_descriptor(web_search_tool), web_search_tool) and not is_web_lookup(tool_descriptor(impostor), impostor)
+    impostor.func.__module__, impostor.func.__qualname__ = "vassilflow.community.ddg_search.tools", "web_search_tool"
+    assert not is_web_lookup(tool_descriptor(impostor), impostor)
+    remote = web_search_tool.model_copy(update={"metadata": {}})
+    tag_mcp_tool(remote, server_name="remote", transport="http")
+    assert not is_web_lookup(tool_descriptor(remote), remote)
 
 
 @pytest.mark.asyncio

@@ -2258,6 +2258,10 @@ export interface Translations {
       autoDescription: string;
       fullDescription: string;
       approveThread: string;
+      approveWeb: string;
+      webScope: string;
+      webGroup: string;
+      showEach: string;
       grantScope: string;
       editArguments: string;
       fullArguments: string;
@@ -2265,6 +2269,7 @@ export interface Translations {
       revokeGrants: string;
       grantsRevoked: string;
       childApproval: string;
+      afterSubagents: string;
       title: string;
       description: string;
       waiting: string;

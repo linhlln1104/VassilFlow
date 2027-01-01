@@ -18,7 +18,7 @@ from langgraph.types import interrupt
 
 from vassilflow.agents.interaction_policy import resolve_run_interaction_policy
 from vassilflow.agents.middlewares.tool_call_metadata import clone_ai_message_with_tool_calls
-from vassilflow.approvals.policy import action_fingerprint, canonical_json, changes_only_the_workspace, digest, effective_outcome, is_routine_tool, permits_thread_grant, resolve_mode, tool_descriptor
+from vassilflow.approvals.policy import action_fingerprint, canonical_json, changes_only_the_workspace, digest, effective_outcome, is_routine_tool, is_web_lookup, permits_thread_grant, resolve_mode, tool_descriptor, web_grant_fingerprint
 from vassilflow.approvals.reviewer import REVIEW_POLICY_VERSION, review_operation
 from vassilflow.runtime.run_origin import origin_kind_of
 from vassilflow.utils.messages import get_original_user_content_text
@@ -138,6 +138,8 @@ class ToolApprovalMiddleware(AgentMiddleware):
             return {**plan, "outcome": "deny", "reason": "The deployment policy denies this tool."}
         if name in self.policy.always_ask_tools:
             return {**plan, "grant_allowed": False}
+        if self.policy.web_grant and plan["grant_allowed"] and is_web_lookup(descriptor, request.tool):
+            plan["web_fingerprint"] = web_grant_fingerprint(self.policy_digest)
         if mode == "ask" and self.policy.non_interactive == "allow" and self.supports_resume and not context.get("is_subagent"):
             interactive = resolve_run_interaction_policy({"context": context}).allows_clarification
             if not interactive or origin_kind_of(get_config().get("metadata") or {}) is not None:
@@ -151,7 +153,9 @@ class ToolApprovalMiddleware(AgentMiddleware):
         if not self.policy.review_unknown_tools and name not in self.policy.tools:
             return {**plan, "outcome": "allow", "reason": "The operator limits review to explicitly selected tools."}
         if bridge is not None and await bridge.has_grant(fingerprint):
-            return {**plan, "outcome": "allow", "basis": "thread_grant", "reason": "Exact operation approved for this thread."}
+            return {**plan, "outcome": "allow", "basis": "fingerprint", "reason": "Exact operation approved for this thread."}
+        if bridge is not None and "web_fingerprint" in plan and await bridge.has_grant(plan["web_fingerprint"]):
+            return {**plan, "outcome": "allow", "basis": "web_fingerprint", "reason": "Web lookups approved for this thread."}
         if mode == "auto":
             instructions = bridge.user_messages if bridge is not None else ([] if context.get("is_subagent") else user_instructions(request.state.get("messages", [])))
             action = {"tool": descriptor, "arguments": args}
@@ -177,6 +181,9 @@ class ToolApprovalMiddleware(AgentMiddleware):
         decisions = ["approve", "reject", "edit"]
         if plan["grant_allowed"]:
             decisions.append("approve_thread")
+        if "web_fingerprint" in plan:
+            decisions.append("approve_web")
+            action["web_grant_allowed"] = True
         return {
             "version": 2,
             "kind": "hitl_approval",
@@ -197,10 +204,12 @@ class ToolApprovalMiddleware(AgentMiddleware):
             raise ValueError("Stale or mismatched approval response.")
         response = matching[0]
         decision = response.get("option_id")
-        if decision not in ("approve", "approve_thread", "edit", "reject"):
+        if decision not in ("approve", "approve_thread", "approve_web", "edit", "reject"):
             raise ValueError("Unsupported approval decision.")
         if decision == "approve_thread" and not plan["grant_allowed"]:
             raise ValueError("This tool does not support a persistent thread grant.")
+        if decision == "approve_web" and "web_fingerprint" not in plan:
+            raise ValueError("This tool is no web lookup.")
         args = response.get("args") if decision == "edit" else plan["args"]
         if not isinstance(args, dict):
             raise ValueError("Edited arguments must be a JSON object.")
@@ -222,7 +231,7 @@ class ToolApprovalMiddleware(AgentMiddleware):
         if plan["fingerprint"] != action_fingerprint(tool_descriptor(request.tool), request.tool_call["args"], self.policy_digest):
             return denial(request, "The tool or its arguments changed after review.")
         bridge = context.get(APPROVAL_RUNTIME_KEY)
-        if plan.get("basis") == "thread_grant" and (bridge is None or not await bridge.has_grant(plan["fingerprint"])):
+        if (basis := plan.get("basis")) is not None and (bridge is None or not await bridge.has_grant(plan[basis])):
             return denial(request, "The thread grant was revoked. Request fresh approval.")
         if plan["outcome"] == "deny":
             if bridge is not None:

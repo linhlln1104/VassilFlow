@@ -2728,6 +2728,11 @@ export const enUS: Translations = {
       fullDescription:
         "Skip operation approvals. Deployment restrictions and account permissions still apply.",
       approveThread: "Allow for this chat",
+      approveWeb: "Allow web lookups in this conversation",
+      webScope:
+        "Covers every search and every address in this conversation. An address that the agent opens can carry text of the conversation. Revoke it under Tool permissions.",
+      webGroup: "Web lookups",
+      showEach: "Show one by one",
       grantScope:
         "Applies only to this tool with these exact arguments. Revoke from Tool permissions.",
       editArguments: "Edit arguments",
@@ -2737,6 +2742,7 @@ export const enUS: Translations = {
       revokeGrants: "Revoke chat approvals",
       grantsRevoked: "Chat approvals revoked",
       childApproval: "A subagent is waiting for your approval.",
+      afterSubagents: "You can answer this one after the subagents finish.",
       title: "Tool approval required",
       description:
         "Review every action before continuing. Long values may be truncated for display, but omitted content still executes in full. Approving will attempt to execute the tool; other execution checks still apply.",

@@ -2647,6 +2647,9 @@ hitl_approval:
   non_interactive: deny
   # Maximum matching tool calls in one approval batch; 0 disables the count limit.
   max_actions: 32
+  # Offer to allow every web search and page read of one chat at once. An address
+  # that the agent opens can carry text of the conversation.
+  web_grant: true
 
 # ============================================================================
 # Computer Use (optional desktop automation)

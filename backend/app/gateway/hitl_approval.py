@@ -289,11 +289,13 @@ async def validate_resume_request(*, request: Any, thread_id: str, accessor: Any
             raise _error(422, "invalid_approval_response", "duplicate tool_call_id")
         seen_ids.add(response_id)
         action = action_by_request[response["request_id"]]
-        supported = ("approve", "reject", "edit", "approve_thread") if all(payload.get("version") == 2 for payload in payloads) else ("approve", "reject")
+        supported = ("approve", "reject", "edit", "approve_thread", "approve_web") if all(payload.get("version") == 2 for payload in payloads) else ("approve", "reject")
         if response.get("option_id") not in supported:
             raise _error(422, "invalid_approval_response", f"unsupported option_id; expected one of {', '.join(repr(option) for option in supported)}")
         if response.get("option_id") == "approve_thread" and not action.get("grant_allowed"):
             raise _error(422, "invalid_approval_response", "This operation does not permit a thread grant")
+        if response.get("option_id") == "approve_web" and not action.get("web_grant_allowed"):
+            raise _error(422, "invalid_approval_response", "This operation is no web lookup")
         if response.get("option_id") == "edit":
             from jsonschema import Draft202012Validator
 

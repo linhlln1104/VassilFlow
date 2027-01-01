@@ -3285,6 +3285,7 @@ hitl_approval:
   child_approval_timeout_seconds: 300
   non_interactive: deny
   max_actions: 32
+  web_grant: true
 ```
 
 | Mode | Behavior |
@@ -3322,6 +3323,14 @@ runtime fields cannot be edited. Grants bind owner, thread incarnation, tool
 implementation/schema/connection, arguments, and policy. A changed MCP connection
 requires fresh approval. Revoke grants from the Tool permissions menu. SQL-backed
 deployments persist grants; memory-only deployments keep them for the process.
+
+With `web_grant` the card of a web lookup also offers to allow all lookups of the
+chat at once: `web_search`, `web_fetch` and `image_search` of VassilFlow itself,
+with any words and addresses, also in the chat's subagents and for lookups that
+already wait. Tools of MCP servers and tools in `always_ask_tools` are never part
+of it. An address that an agent opens can carry text of the conversation, for
+example when a page it read tells it to. Set `web_grant: false` to ask for each
+address. Such a grant is revoked in the same menu and ends when the policy changes.
 
 Root pauses use native checkpoints and block fresh runs until resolved. Native
 parallel interrupts resume by their individual IDs; decisions cannot approve a

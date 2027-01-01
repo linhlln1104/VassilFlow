@@ -26,5 +26,9 @@ def combine_approval_payloads(payloads):
         **first,
         "actions": [action for payload in payloads for action in payload.get("actions", [])],
         "pending_tool_call_ids": [call_id for payload in payloads for call_id in payload.get("pending_tool_call_ids", [])],
-        "allowed_decisions": [decision for decision in allowed if all(decision in payload.get("allowed_decisions", []) for payload in payloads)],
+        # Each action says itself whether it is a web lookup, so a mixed batch keeps that choice.
+        "allowed_decisions": [
+            *(decision for decision in allowed if decision != "approve_web" and all(decision in payload.get("allowed_decisions", []) for payload in payloads)),
+            *(["approve_web"] if any("approve_web" in payload.get("allowed_decisions", []) for payload in payloads) else []),
+        ],
     }

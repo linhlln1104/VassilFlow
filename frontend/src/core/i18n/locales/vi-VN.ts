@@ -2751,6 +2751,11 @@ export const viVN: Translations = {
       fullDescription:
         "Bỏ qua phê duyệt thao tác. Các giới hạn triển khai và quyền tài khoản vẫn được áp dụng.",
       approveThread: "Cho phép trong cuộc trò chuyện này",
+      approveWeb: "Cho phép tra cứu web trong cuộc trò chuyện này",
+      webScope:
+        "Áp dụng cho mọi từ khóa và địa chỉ trong cuộc trò chuyện này. Địa chỉ mà agent mở có thể mang theo nội dung cuộc trò chuyện. Thu hồi trong Quyền công cụ.",
+      webGroup: "Tra cứu web",
+      showEach: "Xem từng mục",
       grantScope:
         "Chỉ áp dụng cho công cụ này với đúng các đối số này. Thu hồi trong Quyền công cụ.",
       editArguments: "Sửa đối số",
@@ -2760,6 +2765,8 @@ export const viVN: Translations = {
       revokeGrants: "Thu hồi phê duyệt trong cuộc trò chuyện",
       grantsRevoked: "Đã thu hồi phê duyệt trong cuộc trò chuyện",
       childApproval: "Một agent con đang chờ bạn phê duyệt.",
+      afterSubagents:
+        "Bạn trả lời được thẻ này sau khi các agent con làm xong.",
       title: "Cần phê duyệt công cụ",
       description:
         "Hãy xem xét mọi hành động trước khi tiếp tục. Các giá trị dài có thể bị cắt bớt khi hiển thị, nhưng phần bị lược bỏ vẫn được thực thi đầy đủ. Khi phê duyệt, hệ thống sẽ thử thực thi công cụ; các bước kiểm tra thực thi khác vẫn được áp dụng.",
