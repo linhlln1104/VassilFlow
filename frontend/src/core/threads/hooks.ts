@@ -507,6 +507,18 @@ const EMPTY_RUN_MESSAGES: RunMessage[] = [];
 const EMPTY_MESSAGE_IDENTITIES: readonly string[] = [];
 const EMPTY_MESSAGE_IDENTITIES_SET: ReadonlySet<string> = new Set<string>();
 const ACTIVE_RUN_STATUSES = new Set(["pending", "running"]);
+
+/** Whether a server restart ended the newest run, which leaves no message in the chat. */
+export function lastRunCutOffByRestart(
+  runs: readonly AppRun[] | undefined,
+): boolean {
+  const last = runs?.reduce<AppRun | undefined>(
+    (newest, run) =>
+      !newest || run.created_at > newest.created_at ? run : newest,
+    undefined,
+  ) as (Run & { stop_reason?: string | null }) | undefined;
+  return last?.status === "error" && last.stop_reason === "orphan_recovered";
+}
 const ACTIVE_RUN_REJOIN_RETRY_DELAYS_MS = [1_000, 2_000] as const;
 const MAX_ACTIVE_RUN_REJOIN_ATTEMPTS =
   ACTIVE_RUN_REJOIN_RETRY_DELAYS_MS.length + 1;
@@ -2346,6 +2358,10 @@ export function useThreadStream({
     () =>
       runsQuery.data?.find((run) => ACTIVE_RUN_STATUSES.has(String(run.status)))
         ?.run_id,
+    [runsQuery.data],
+  );
+  const cutOffByRestart = useMemo(
+    () => lastRunCutOffByRestart(runsQuery.data),
     [runsQuery.data],
   );
   const waitingForInputRunIds = useMemo(
@@ -4242,6 +4258,7 @@ export function useThreadStream({
       submissionError?.threadId === currentViewThreadId
         ? submissionError.message
         : null,
+    cutOffByRestart: cutOffByRestart && !mergedThread.isLoading,
     recoverableMessage: submissionError
       ? visibleOptimisticMessages.find((message) => message.type === "human")
       : undefined,

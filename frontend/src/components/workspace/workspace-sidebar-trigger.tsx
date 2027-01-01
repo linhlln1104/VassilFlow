@@ -4,6 +4,7 @@ import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
+import { useI18n } from "@/core/i18n/hooks";
 import { cn } from "@/lib/utils";
 
 export function WorkspaceSidebarTrigger({
@@ -12,6 +13,7 @@ export function WorkspaceSidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button> & { hideWhenRailVisible?: boolean }) {
+  const { t } = useI18n();
   const { isMobile, open, openMobile, toggleSidebar } = useSidebar();
   // WorkspaceSidebarFrame keeps the collapsed icon rail (and its own trigger)
   // mounted on phones when the desktop sidebar preference is collapsed.
@@ -38,7 +40,7 @@ export function WorkspaceSidebarTrigger({
       }}
     >
       {expanded ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{t.sidebar.toggle}</span>
     </Button>
   );
 }

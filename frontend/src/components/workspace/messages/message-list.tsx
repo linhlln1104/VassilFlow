@@ -107,6 +107,7 @@ import { useUpdateSubtask } from "@/core/tasks/context";
 import {
   collectRenderedSubtasks,
   findSubtaskResultMessage,
+  runningTurnStart,
 } from "@/core/tasks/subtask-render";
 import type { AgentThreadState } from "@/core/threads";
 import { LOCAL_HUMAN_MESSAGE_ID_PREFIX } from "@/core/threads/hooks";
@@ -750,28 +751,26 @@ export function MessageList({
   }, [groupedMessages]);
   const updateSubtask = useUpdateSubtask();
   const lastGroupIndex = groupedMessages.length - 1;
+  const turnStart = useMemo(
+    () =>
+      runningTurnStart(
+        groupedMessages,
+        (m) => getMessageRunId(m) ?? m.additional_kwargs?.run_id,
+        activeRunId,
+      ),
+    [groupedMessages, activeRunId],
+  );
   const renderedSubtasks = useMemo(
     () =>
       collectRenderedSubtasks(
         groupedMessages,
-        (groupIndex) =>
-          thread.isLoading &&
-          (groupIndex === lastGroupIndex ||
-            (!!activeRunId &&
-              Boolean(
-                groupedMessages[groupIndex]?.messages.some(
-                  (m) =>
-                    (getMessageRunId(m) ?? m.additional_kwargs?.run_id) ===
-                    activeRunId,
-                ),
-              ))),
+        (groupIndex) => thread.isLoading && groupIndex >= turnStart,
         t.subtasks.failed,
         t.subtasks.subtask,
       ),
     [
       groupedMessages,
-      activeRunId,
-      lastGroupIndex,
+      turnStart,
       t.subtasks.failed,
       t.subtasks.subtask,
       thread.isLoading,

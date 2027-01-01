@@ -130,6 +130,20 @@ describe("computeNextSubtask", () => {
     expect(becameTerminal).toBe(false);
   });
 
+  it("takes back a presumed failure, but never a reported one", () => {
+    const base = { id: "t1", status: "failed", error: "Failed" } as Subtask;
+    const running = { id: "t1", status: "in_progress" } as const;
+    const back = computeNextSubtask({ ...base, presumed: true }, running);
+    expect(back.next).toMatchObject({ status: "in_progress" });
+    expect([back.next.error, back.revived]).toEqual([undefined, true]);
+    expect(subtaskNotification(running, back)).toBe("eager");
+    const reported = computeNextSubtask(
+      { ...base, presumed: true },
+      { id: "t1", status: "failed" },
+    ).next;
+    expect(computeNextSubtask(reported, running).next.status).toBe("failed");
+  });
+
   it("flags becameTerminal on the first transition to a terminal status", () => {
     const previous = baseTask({ status: "in_progress" });
 

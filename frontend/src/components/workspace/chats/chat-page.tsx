@@ -324,6 +324,7 @@ export default function ChatPage() {
     historyError,
     retryHistory,
     submissionError,
+    cutOffByRestart,
     recoverableMessage,
     submitHitlApproval,
     waitingForInputRunIds,
@@ -551,6 +552,7 @@ export default function ChatPage() {
     useFailedSubmission({
       threadId,
       submissionError,
+      cutOffByRestart,
       recoverableMessage,
       disabled: !canCreateRuns || isUploading || hasPendingApproval,
     });

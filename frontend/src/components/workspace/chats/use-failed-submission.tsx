@@ -17,11 +17,13 @@ import { textOfMessage } from "@/core/threads/utils";
 export function useFailedSubmission({
   threadId,
   submissionError,
+  cutOffByRestart = false,
   recoverableMessage,
   disabled,
 }: {
   threadId: string;
   submissionError: string | null;
+  cutOffByRestart?: boolean;
   recoverableMessage: Message | undefined;
   disabled: boolean;
 }) {
@@ -45,8 +47,16 @@ export function useFailedSubmission({
   }, [restoredFiles]);
 
   const notice =
-    submissionError || restoredFiles.length > 0 ? (
+    submissionError || cutOffByRestart || restoredFiles.length > 0 ? (
       <>
+        {cutOffByRestart && !submissionError && (
+          <Alert className="mb-3">
+            <AlertTitle>{t.conversation.cutOffByRestart}</AlertTitle>
+            <AlertDescription>
+              {t.conversation.cutOffByRestartHelp}
+            </AlertDescription>
+          </Alert>
+        )}
         {submissionError && (
           <Alert variant="destructive" className="mb-3">
             <AlertTitle>{t.conversation.runFailed}</AlertTitle>

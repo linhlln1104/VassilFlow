@@ -1,10 +1,11 @@
 import type { Message } from "@langchain/langgraph-sdk";
-import { expect, test } from "@rstest/core";
+import { describe, expect, it, test } from "@rstest/core";
 
 import { enUS } from "@/core/i18n/locales/en-US";
 import {
   buildThreadSubmitMessages,
   getVisibleOptimisticMessages,
+  lastRunCutOffByRestart,
   mergeMessages,
 } from "@/core/threads/hooks";
 import {
@@ -80,4 +81,18 @@ test("validation exceptions are mapped to fixed actionable copy without disclosi
   expect(classifySubmissionError(new Error("Failed to fetch"))).toBe(
     "connection",
   );
+});
+
+describe("lastRunCutOffByRestart", () => {
+  const run = (created_at: string, stop_reason: string | null) =>
+    ({ created_at, stop_reason, status: "error" }) as never;
+
+  it("speaks only for the newest run", () => {
+    const old = run("2027-01-01T10:00:00Z", "orphan_recovered");
+    expect(lastRunCutOffByRestart(undefined)).toBe(false);
+    expect(lastRunCutOffByRestart([old])).toBe(true);
+    expect(
+      lastRunCutOffByRestart([run("2027-01-01T11:00:00Z", null), old]),
+    ).toBe(false);
+  });
 });

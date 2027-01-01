@@ -252,6 +252,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
     historyError,
     retryHistory,
     submissionError,
+    cutOffByRestart,
     recoverableMessage,
     submitHitlApproval,
     waitingForInputRunIds,
@@ -337,6 +338,7 @@ function AgentChat({ extension }: { extension: AgentChatExtensionValue }) {
     useFailedSubmission({
       threadId,
       submissionError,
+      cutOffByRestart,
       recoverableMessage,
       disabled:
         agentUnavailable || !canCreateRuns || isUploading || hasPendingApproval,

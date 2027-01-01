@@ -6,6 +6,7 @@ import {
   collectRenderedSubtasks,
   findSubtaskResultMessage,
   resolveRenderedSubtask,
+  runningTurnStart,
 } from "@/core/tasks/subtask-render";
 import type { Subtask } from "@/core/tasks/types";
 
@@ -27,6 +28,30 @@ function subagentGroup(messages: Message[]) {
     messages,
   } as const;
 }
+
+describe("runningTurnStart", () => {
+  const group = (type: string, run_id?: string) =>
+    ({ id: type, type, messages: [{ type, run_id }] }) as never;
+  const runIdOf = (message: Message) =>
+    (message as unknown as { run_id?: string }).run_id;
+  const groups = [
+    group("human", "old"),
+    group("assistant:subagent"),
+    group("human", "now"),
+    group("assistant:subagent"),
+    group("human", "now"),
+    group("assistant:processing"),
+  ];
+
+  it("starts at the message that opened the run, not at one added later", () => {
+    expect(runningTurnStart(groups, runIdOf, "now")).toBe(2);
+  });
+
+  it("falls back to the last human message when the run is unknown", () => {
+    expect(runningTurnStart(groups, runIdOf)).toBe(4);
+    expect(runningTurnStart(groups.slice(0, 4), runIdOf, "other")).toBe(2);
+  });
+});
 
 describe("collectRenderedSubtasks", () => {
   it("limits report evidence to the matching result after its invocation in this group", () => {

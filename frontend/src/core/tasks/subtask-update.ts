@@ -27,8 +27,18 @@ export function computeNextSubtask(
   previous: Subtask | undefined,
   task: Partial<Subtask> & { id: string },
   { stepSource = "live" }: SubtaskUpdateOptions = {},
-): { next: Subtask; becameTerminal: boolean; changed: boolean } {
+): {
+  next: Subtask;
+  becameTerminal: boolean;
+  revived: boolean;
+  changed: boolean;
+} {
   const previousStatus = previous?.status;
+  // A page that opens on a live run first takes its subtasks for abandoned.
+  const revived =
+    task.status === "in_progress" &&
+    previousStatus === "failed" &&
+    previous?.presumed === true;
 
   // MessageList writes the pending task tool-call state before parsing the
   // matching ToolMessage in the same render. Keep terminal results stable
@@ -36,9 +46,12 @@ export function computeNextSubtask(
   const next = {
     ...previous,
     ...task,
-    ...(task.status === "in_progress" && isTerminalSubtaskStatus(previousStatus)
-      ? { status: previousStatus }
-      : {}),
+    ...(task.status ? { presumed: task.presumed } : {}),
+    ...(revived
+      ? { error: undefined }
+      : task.status === "in_progress" && isTerminalSubtaskStatus(previousStatus)
+        ? { status: previousStatus, presumed: previous?.presumed }
+        : {}),
   } as Subtask;
 
   if (task.steps) {
@@ -63,7 +76,12 @@ export function computeNextSubtask(
   const becameTerminal =
     isTerminalSubtaskStatus(next.status) && previousStatus !== next.status;
 
-  return { next, becameTerminal, changed: subtaskChanged(previous, next) };
+  return {
+    next,
+    becameTerminal,
+    revived,
+    changed: subtaskChanged(previous, next),
+  };
 }
 
 /**
@@ -116,18 +134,21 @@ export type SubtaskNotification = "eager" | "deferred" | "none";
  * - `deferred`: a terminal transition. These arrive while MessageList renders
  *   (it parses the ToolMessage inline), so we must not `setTasks` mid-render;
  *   the hook flips a ref and publishes in an after-render effect instead.
- * - `eager`: a live SSE update (steps / latestMessage / model / usage) that
- *   actually changed state — publish immediately from the async callback.
+ * - `eager`: a subtask that turns out to run after all, or a live SSE update
+ *   (steps / latestMessage / model / usage) that actually changed state — publish immediately from the async callback.
  * - `none`: nothing changed. Critically, a re-parsed terminal result still
  *   carries `modelName`/`usage`, so gating on `changed` (not mere presence) is
  *   what stops the render loop.
  */
 export function subtaskNotification(
   task: Partial<Subtask> & { id: string },
-  transition: { becameTerminal: boolean; changed: boolean },
+  transition: { becameTerminal: boolean; revived?: boolean; changed: boolean },
 ): SubtaskNotification {
   if (transition.becameTerminal) {
     return "deferred";
+  }
+  if (transition.revived) {
+    return "eager";
   }
   if (
     transition.changed &&

@@ -1032,6 +1032,7 @@ export const zhCN: Translations = {
 
   // Sidebar
   sidebar: {
+    toggle: "切换侧边栏",
     newChat: "新对话",
     chats: "对话",
     channels: "渠道",
@@ -2226,6 +2227,9 @@ export const zhCN: Translations = {
     historyFailed: "无法加载较早的消息。当前对话仍然可用。",
     retryHistory: "重试加载历史",
     runFailed: "智能体未能完成此请求",
+    cutOffByRestart: "服务器在此回答完成前重新启动了",
+    cutOffByRestartHelp: "以上内容已保留。发送“继续”之类的消息即可接着进行。",
+    todos: "待办事项",
     restoreMessage: "恢复消息",
     restoredFiles: "包含已上传文件",
     submissionErrors: {

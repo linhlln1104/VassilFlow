@@ -4385,7 +4385,8 @@ export function InputBox({
               className="rounded-full"
               disabled={
                 (status === "streaming"
-                  ? isComposerDisabled ||
+                  ? // A pending approval locks the input, but the run stays stoppable.
+                    (isComposerDisabled && !inputLocked) ||
                     polishingInput ||
                     mentionBusy ||
                     runInputSending

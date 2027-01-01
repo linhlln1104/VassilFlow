@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "@rstest/core";
 import { cleanup, render, screen } from "@testing-library/react";
 
 import { TodoList } from "@/components/workspace/todo-list";
+import { I18nProvider } from "@/core/i18n/context";
 import type { Todo } from "@/core/todos";
 
 afterEach(cleanup);
@@ -12,6 +13,11 @@ test("keeps todo rows mounted when distinct items move past duplicate labels", (
   const completedDraft: Todo = { content: "Draft", status: "completed" };
   const { rerender } = render(
     <TodoList todos={[draft, review, completedDraft]} collapsed={false} />,
+    {
+      wrapper: ({ children }) => (
+        <I18nProvider initialLocale="en-US">{children}</I18nProvider>
+      ),
+    },
   );
   const reviewRow = screen.getByText("Review").closest("li");
   const draftRows = screen

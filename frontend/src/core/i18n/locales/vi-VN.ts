@@ -1123,6 +1123,7 @@ export const viVN: Translations = {
 
   // Thanh bên
   sidebar: {
+    toggle: "Ẩn hoặc hiện thanh bên",
     newChat: "Cuộc trò chuyện mới",
     chats: "Cuộc trò chuyện",
     channels: "Kênh",
@@ -2405,6 +2406,10 @@ export const viVN: Translations = {
       "Không thể tải các tin nhắn trước đó. Cuộc trò chuyện hiện tại của bạn vẫn khả dụng.",
     retryHistory: "Tải lại lịch sử",
     runFailed: "Agent không thể hoàn thành yêu cầu này",
+    cutOffByRestart: "Máy chủ khởi động lại khi câu trả lời này chưa xong",
+    cutOffByRestartHelp:
+      "Phần ở trên vẫn còn. Gửi một tin như “làm tiếp” để agent chạy tiếp.",
+    todos: "Việc cần làm",
     restoreMessage: "Khôi phục tin nhắn",
     restoredFiles: "Đã bao gồm các tệp đã tải lên",
     submissionErrors: {

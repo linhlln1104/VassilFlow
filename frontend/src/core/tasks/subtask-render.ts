@@ -74,6 +74,27 @@ export function resolveRenderedSubtask(
   };
 }
 
+/**
+ * First group of the turn that is running now. Streamed AI messages carry no
+ * run id, so the turn is found by the human message that started it. A message
+ * added while the run works has the same run id and does not start a new turn.
+ */
+export function runningTurnStart(
+  groups: MessageGroup[],
+  runIdOf: (message: Message) => unknown,
+  activeRunId?: string,
+): number {
+  const isHuman = (group: MessageGroup) => group.type === "human";
+  const started = activeRunId
+    ? groups.findIndex(
+        (group) =>
+          isHuman(group) &&
+          group.messages.some((message) => runIdOf(message) === activeRunId),
+      )
+    : -1;
+  return started >= 0 ? started : groups.map(isHuman).lastIndexOf(true);
+}
+
 export function collectRenderedSubtasks(
   groups: MessageGroup[],
   isGroupLoading: (groupIndex: number) => boolean,
@@ -113,7 +134,9 @@ export function collectRenderedSubtasks(
             ),
             prompt: args.prompt as string,
             status,
-            ...(status === "failed" ? { error: failedLabel } : {}),
+            ...(status === "failed"
+              ? { error: failedLabel, presumed: true }
+              : {}),
           };
           tasks.set(task.id, { ...(tasks.get(task.id) ?? {}), ...task });
           updates.push(task);

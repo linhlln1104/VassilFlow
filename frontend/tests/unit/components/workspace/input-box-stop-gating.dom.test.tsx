@@ -63,6 +63,7 @@ function renderComposer({
   onStop,
   onBusySubmit,
   canCreateRuns,
+  awaitingApproval,
 }: {
   canStopStreaming?: boolean;
   onStop: () => void;
@@ -72,6 +73,7 @@ function renderComposer({
     files: File[],
   ) => Promise<unknown>;
   canCreateRuns?: boolean;
+  awaitingApproval?: boolean;
 }) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -99,6 +101,8 @@ function renderComposer({
                 onStop={onStopProp}
                 canStopStreaming={canStopStreaming}
                 canCreateRuns={canCreateRuns}
+                disabled={awaitingApproval}
+                inputLocked={awaitingApproval}
                 onBusySubmit={onBusySubmit}
               />
             </PromptInputProvider>
@@ -248,6 +252,13 @@ describe("InputBox stop gating (runs:cancel)", () => {
     const submit = getSubmitButton(container);
     expect(submit.getAttribute("aria-label")).toContain("not permitted");
     expect(submit.title).toContain("not permitted");
+  });
+
+  it("keeps stop enabled while an approval locks the input", () => {
+    const onStop = rs.fn();
+    renderComposer({ onStop, awaitingApproval: true });
+    fireEvent.click(screen.getByRole("button", { name: "Stop current task" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it("keeps stop enabled for an unresolved permission list (default)", () => {

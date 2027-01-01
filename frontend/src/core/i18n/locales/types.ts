@@ -924,6 +924,7 @@ export interface Translations {
 
   // Sidebar
   sidebar: {
+    toggle: string;
     recentChats: string;
     newChat: string;
     chats: string;
@@ -1953,6 +1954,9 @@ export interface Translations {
     historyFailed: string;
     retryHistory: string;
     runFailed: string;
+    cutOffByRestart: string;
+    cutOffByRestartHelp: string;
+    todos: string;
     restoreMessage: string;
     restoredFiles: string;
     submissionErrors: {

@@ -23,6 +23,8 @@ export interface Subtask {
   prompt: string;
   result?: string;
   error?: string;
+  /** ``failed`` is only inferred from a run that no longer seems to work, not reported. */
+  presumed?: boolean;
   /**
    * Why a guardrail cap ended the run early (``token_capped`` / ``turn_capped``
    * / ``loop_capped`` / ``model_length_capped`` /

@@ -81,7 +81,7 @@ export function useUpdateSubtask() {
       // fetchSubtaskSteps().then(updateSubtask) resolving late would write a stale
       // map, clobbering SSE steps/status and sibling subtasks added meanwhile (#3779).
       const current = tasksRef.current;
-      const { next, becameTerminal, changed } = computeNextSubtask(
+      const { next, becameTerminal, revived, changed } = computeNextSubtask(
         current[task.id],
         task,
         options,
@@ -95,7 +95,11 @@ export function useUpdateSubtask() {
       // reference each render — an infinite loop. `subtaskNotification` routes a
       // terminal transition through the deferred (after-render) path and skips
       // no-op re-parses entirely.
-      const notify = subtaskNotification(task, { becameTerminal, changed });
+      const notify = subtaskNotification(task, {
+        becameTerminal,
+        revived,
+        changed,
+      });
       if (notify === "eager") {
         setTasks({ ...current });
       } else if (notify === "deferred") {

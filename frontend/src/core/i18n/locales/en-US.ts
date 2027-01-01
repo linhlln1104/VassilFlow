@@ -1114,6 +1114,7 @@ export const enUS: Translations = {
 
   // Sidebar
   sidebar: {
+    toggle: "Toggle Sidebar",
     newChat: "New chat",
     chats: "Chats",
     channels: "Channels",
@@ -2386,6 +2387,10 @@ export const enUS: Translations = {
       "Earlier messages could not be loaded. Your current conversation is still available.",
     retryHistory: "Retry history",
     runFailed: "The agent could not finish this request",
+    cutOffByRestart: "The server restarted before this answer was finished",
+    cutOffByRestartHelp:
+      "What is above is kept. Send a message such as “continue” to go on.",
+    todos: "To-dos",
     restoreMessage: "Restore message",
     restoredFiles: "Included uploaded files",
     submissionErrors: {
