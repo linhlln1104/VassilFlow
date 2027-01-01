@@ -440,7 +440,9 @@ def test_a_step_role_drops_the_tools_the_step_has_no_use_for(monkeypatch, sectio
     result = lead_agent_module._make_lead_agent(config, app_config=_make_app_config([_make_model("safe-model", supports_thinking=False)]))
 
     active = bool(missing) and key == STEP_ROLE_CONTEXT_KEY
-    assert {tool.name for tool in result["tools"]} == names - missing
+    # Who may write a file may delete one, but not in a harness-search run or one of its sessions.
+    deletes = {"delete_file"} if role not in ("read", "edit", "inspect", "harness run") or section == "configurable" else set()
+    assert {tool.name for tool in result["tools"]} == (names - missing) | deletes
     assert prompt.call_args.kwargs["step_role"] == (role if active else None)
     assert prompt.call_args.kwargs["interaction_policy"].allows_clarification is ("ask_clarification" not in missing)
     # A step sees skill names and loads what it needs, whatever the chat setting is.
