@@ -309,10 +309,10 @@ describe("TaskDetail", () => {
         expect(notice.textContent).toContain("16:48 的运行中"),
       );
       expect(notice.textContent).toMatch(
-        /在(今天|昨天|\d+月\d+日) 16:48 的运行中，智能体判断停止条件已满足/,
+        /在(今天|昨天|(\d+年)?\d+月\d+日) 16:48 的运行中，智能体判断停止条件已满足/,
       );
       const stops = screen.getByTestId("scheduled-task-stops-when").textContent;
-      expect(stops).toMatch(/✓ 已于(今天|昨天|\d+月\d+日) 16:48 满足$/);
+      expect(stops).toMatch(/✓ 已于(今天|昨天|(\d+年)?\d+月\d+日) 16:48 满足$/);
       for (const text of [notice.textContent, stops]) {
         // No time runs straight into the Chinese after it ("16:48满足").
         expect(text).not.toMatch(/\d{2}:\d{2}[一-龥]/);
